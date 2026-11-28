@@ -1,7 +1,34 @@
-/* ==========================================================================
-   MÓDULO DE VISTA: EVALUACIONES TRIMESTRALES
-   Estilos institucionales para panel administrativo, selector y seguimiento
-   ========================================================================== */
+/**
+ * ============================================================================
+ * ARCHIVO: css/evaluaciones-trimestrales.css
+ * MÓDULO: Estilos Institucionales — Evaluaciones Trimestrales
+ * PROPÓSITO GENERAL:
+ *   Provee las reglas visuales, diseño responsivo (móvil, tableta y escritorio),
+ *   dimensiones táctiles mínimas (44x44px), modales accesibles y badges de estado
+ *   para el módulo de Evaluaciones Trimestrales (Etapas 1 a 7B).
+ * 
+ * FECHA DE CREACIÓN: 27/11/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 27/11/2026
+ * 
+ * ÍNDICE DE SECCIONES:
+ *   1. Selector de Periodo y Trimestres (Etapa 1).
+ *   2. Pills de estado del periodo y badges de seguimiento.
+ *   3. Controles táctiles y navegación responsiva (Etapa 2 y 3).
+ *   4. Tablas de captura, matrices y desgloses (Etapa 4 y 5).
+ *   5. Desempeño integral (23 indicadores) y mensajes (Etapa 6).
+ *   6. Indicadores de sincronización y alertas (Etapa 7A).
+ *   7. Cierre trimestral, bloqueo, reapertura justificada e historial (Etapa 7B).
+ * 
+ * DEPENDENCIAS:
+ *   Variables institucionales globales (--navy, --teal, --blue, --line, --shadow).
+ * 
+ * HISTORIAL ACUMULATIVO DE MODIFICACIONES:
+ *   - 27/11/2026 (Creación inicial - Etapas 1 a 6): Estilos base, captura, matrices y mensajes.
+ *   - 27/11/2026 (Etapa 7A.3): Indicadores de sincronización atómica y alertas de migración de borradores.
+ *   - 27/11/2026 (Etapa 7B): Estilos para cierre individual/grupal, bloqueo visual con candado,
+ *     banners de evaluación cerrada y en corrección, modales de vista previa y botones táctiles >= 44x44px.
+ * ============================================================================
+ */
 
 /* Selector de Periodo y Trimestres */
 .eval-period-selector-panel {
@@ -2247,4 +2274,269 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px;
+}
+
+/* ==========================================================================
+   SECCIÓN 7: CIERRE TRIMESTRAL, BLOQUEO, REAPERTURA E HISTORIAL (ETAPA 7B)
+   ========================================================================== */
+
+/* Botones táctiles optimizados para móvil, tablet y escritorio (mínimo 44 × 44 px) */
+.eval-btn-tactile,
+.btn.eval-btn-tactile,
+.eval-modal-footer .btn,
+.eval-closure-btn {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 10px 18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 700;
+  border-radius: 8px;
+  touch-action: manipulation;
+  cursor: pointer;
+  transition: all 0.15s ease-in-out;
+}
+
+/* Toolbar superior del panel de seguimiento */
+.eval-tracking-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+  flex-wrap: wrap;
+  background: #f8fafc;
+  border: 1px solid var(--line);
+  padding: 12px 16px;
+  border-radius: 12px;
+}
+
+.eval-tracking-actions-group {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+/* Indicadores de bloqueo y candado */
+.eval-student-locked-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: #edf8f1;
+  color: #1b7c4b;
+  border: 1px solid #b8e5cb;
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.eval-cell-locked {
+  background-color: #f8fafc !important;
+  color: #94a3b8 !important;
+  cursor: not-allowed !important;
+  pointer-events: none;
+  opacity: 0.75;
+}
+
+.eval-locked-banner {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background: #edf8f1;
+  border: 1px solid #b8e5cb;
+  border-radius: 10px;
+  padding: 14px 18px;
+  margin-bottom: 16px;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.eval-correction-banner {
+  background: #fff8e6;
+  border: 1px solid #fae19d;
+  border-radius: 10px;
+  padding: 14px 18px;
+  margin-bottom: 16px;
+  gap: 12px;
+}
+
+/* Pills de estado de cierre */
+.status-correction {
+  background: #fff1f2;
+  color: #e11d48;
+  border: 1px solid #fecdd3;
+}
+
+.status-ready {
+  background: #eff6ff;
+  color: #1d4ed8;
+  border: 1px solid #bfdbfe;
+}
+
+.status-incomplete {
+  background: #fffbeb;
+  color: #b45309;
+  border: 1px solid #fde68a;
+}
+
+/* Modales de Cierre, Reapertura e Historial (Etapa 7B) */
+.eval-custom-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.6);
+  backdrop-filter: blur(4px);
+  z-index: 1050;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  overflow-y: auto;
+}
+
+.eval-custom-modal {
+  background: #ffffff;
+  border-radius: 16px;
+  box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04);
+  width: 100%;
+  max-width: 680px;
+  max-height: 90vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  animation: evalModalFadeIn 0.2s ease-out;
+}
+
+.eval-custom-modal-header {
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background: #f8fafc;
+}
+
+.eval-custom-modal-header h3 {
+  margin: 0;
+  font-size: 16px;
+  color: var(--navy);
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.eval-custom-modal-body {
+  padding: 20px;
+  overflow-y: auto;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.eval-custom-modal-footer {
+  padding: 16px 20px;
+  border-top: 1px solid var(--line);
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  background: #f8fafc;
+  flex-wrap: wrap;
+}
+
+@keyframes evalModalFadeIn {
+  from { opacity: 0; transform: scale(0.97); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+/* Modos de Cierre Grupal Tabs */
+.eval-group-close-tabs {
+  display: flex;
+  border-bottom: 2px solid var(--line);
+  margin-bottom: 16px;
+  gap: 8px;
+}
+
+.eval-group-close-tab-btn {
+  padding: 8px 14px;
+  font-size: 12px;
+  font-weight: 700;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  border-bottom: 3px solid transparent;
+  margin-bottom: -2px;
+  transition: all 0.15s ease-in-out;
+}
+
+.eval-group-close-tab-btn.active {
+  color: var(--teal);
+  border-bottom-color: var(--teal);
+}
+
+/* Historial Timeline y Tabla */
+.eval-history-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.eval-history-table th {
+  background: #f1f5f9;
+  padding: 8px 10px;
+  text-align: left;
+  color: var(--navy);
+  font-weight: 700;
+  border-bottom: 1px solid var(--line);
+}
+
+.eval-history-table td {
+  padding: 8px 10px;
+  border-bottom: 1px solid #f1f5f9;
+  vertical-align: top;
+}
+
+.eval-history-op-pill {
+  display: inline-block;
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.eval-op-cierre_individual { background: #edf8f1; color: #166534; }
+.eval-op-cierre_grupal { background: #eff6ff; color: #1e40af; }
+.eval-op-cierre_trimestre { background: #fdf2f8; color: #9d174d; }
+.eval-op-reapertura_individual { background: #fff1f2; color: #be123c; }
+.eval-op-sincronizacion_evaluacion { background: #f8fafc; color: #475569; }
+
+/* Responsive adaptativo para pantalla táctil */
+@media (max-width: 640px) {
+  .eval-custom-modal {
+    max-height: 95vh;
+    border-radius: 12px;
+  }
+  .eval-tracking-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .eval-tracking-actions-group {
+    flex-direction: column;
+    width: 100%;
+  }
+  .eval-tracking-actions-group .btn {
+    width: 100%;
+  }
+  .eval-custom-modal-footer {
+    flex-direction: column-reverse;
+  }
+  .eval-custom-modal-footer .btn {
+    width: 100%;
+  }
 }

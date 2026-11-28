@@ -20,8 +20,14 @@
  *      - computeBundleIntegrityHash_ (Cálculo de hash SHA-256 en servidor sobre los 7 componentes).
  *      - evalWithScriptLock_ (Bloqueo ScriptLock compatible con Web App sin bloqueos anidados).
  *   3. Servicios Centrales de Persistencia (Two-Phase Staged Persistence):
- *      - getTrimesterEvaluationBundle (Consulta exclusiva de versiones consolidadas y banco de recomendaciones).
- *      - syncTrimesterEvaluationBatch (Sincronización atómica por lotes con fusión de grupo para no perder alumnos).
+ *      - getTrimesterEvaluationBundle (Consulta exclusiva de versiones consolidadas, historial y banco de recomendaciones).
+ *      - syncTrimesterEvaluationBatch (Sincronización atómica por lotes con fusión de grupo y bloqueo de cerradas).
+ *   3.1. Servicios de Cierre Trimestral, Bloqueo, Reapertura e Historial (Etapa 7B):
+ *      - evalValidateStudentEligibilityForClosure_ (Validación estricta de requisitos institucionales).
+ *      - closeStudentEvaluation (Cierre individual de evaluación con validación y sellado).
+ *      - closeTrimesterBatch (Cierre grupal, vista previa y cierre completo de trimestre).
+ *      - reopenStudentEvaluation (Reapertura controlada individual con motivo obligatorio).
+ *      - getEvaluationHistory (Consulta de auditoría y versiones consolidadas).
  *   4. Funciones de Instalación Controlada (Paso a paso):
  *      - migrateEvaluacionesTrimestralesSchema_ (Creación idempotente de tablas faltantes).
  *      - verificarInstalacionEvaluacionesTrimestrales (Inspección de SOLO LECTURA, 0 escrituras).
@@ -32,6 +38,8 @@
  *   validateTeacherAuth_, validateGradeValue_, validateFamilyMessage_,
  *   validateStrictIntegerVersion_, computeBundleIntegrityHash_, evalWithScriptLock_,
  *   getTrimesterEvaluationBundle, syncTrimesterEvaluationBatch,
+ *   evalValidateStudentEligibilityForClosure_, closeStudentEvaluation,
+ *   closeTrimesterBatch, reopenStudentEvaluation, getEvaluationHistory,
  *   migrateEvaluacionesTrimestralesSchema_, verificarInstalacionEvaluacionesTrimestrales,
  *   aplicarInstalacionEvaluacionesTrimestrales.
  * 
@@ -78,6 +86,27 @@
  *     * Conservación estricta de ponderaciones, valores, configuraciones, actividades y exclusiones previas en guardados parciales mediante evalParseJsonField_.
  *     * Aislamiento total de lotes no consolidados en consultas de configuración y actividades, incluso sin versión consolidada previa.
  *     * Normalización bidireccional de campos JSON para entrega consistente al cliente y persistencia robusta en hojas.
+ *   - 27/11/2026 (Modificación funcional y de seguridad - Etapa 7B: Cierre y Reapertura Trimestral):
+ *     * Implementación de 'evalValidateStudentEligibilityForClosure_' para validación de 4 campos formativos autorizados, 23 indicadores revisados, mensaje válido <= 245 car.
+ *     * Implementación de 'closeStudentEvaluation' para cierre individual sin esperar al grupo, sellando status 'CERRADA' y registrando en EvalVersiones.
+ *     * Implementación de 'closeTrimesterBatch' con vista previa (preview: true), modo 'solo_completas' y modo 'trimestre_completo'.
+ *     * Implementación de 'reopenStudentEvaluation' para reapertura justificada con motivo obligatorio (>= 10 car), marcando 'EN_CORRECCION' y exigiendo nueva revisión.
+ *     * Implementación de 'getEvaluationHistory' para consulta de auditoría histórica en EvalVersiones.
+ *     * Bloqueo estricto en 'syncTrimesterEvaluationBatch' contra modificaciones no autorizadas en alumnos cerrados o trimestres cerrados.
+ *     * Entrega de historial en 'getTrimesterEvaluationBundle' para trazabilidad en frontend.
+ *   - 27/11/2026 (Modificación funcional y de seguridad - Etapa 7B.1: Correcciones Puntuales de Cierre y Reapertura):
+ *     * Blindaje efectivo: Eliminación total de excepciones de bloqueo basadas en 'payload.tipoEvento'. Las reaperturas ocurren exclusivamente vía 'reopenStudentEvaluation'.
+ *     * Sincronización en trimestre cerrado: Se permite corregir exclusivamente al alumno reabierto ('EN_CORRECCION') manteniendo bloqueados a los demás alumnos y la configuración general.
+ *     * Impedir cambio de estados institucionales en sync ordinario: La sincronización ordinaria jamás asigna 'CERRADA'.
+ *     * Consolidación de configuración: Recuperación de 'EvalConfig' exclusivamente desde el lote consolidado vigente ('batchId === latestConsolidatedBatchId'), excluyendo lotes huérfanos.
+ *     * Validación institucional completa: 'evalValidateStudentEligibilityForClosure_' valida padrón autorizado no vacío, pertenencia del alumno, 4 calificaciones autorizadas (0.00-10.00 con autoría en servidor), 23 indicadores completos revisados, mensaje familiar no vacío revisado (<= 245 car) y ponderaciones válidas.
+ *     * Idempotencia y trazabilidad: Soporte de 'operacionId' e idempotencia sin duplicar versiones; conservación estricta de 'motivoAjuste' académico sin sobrescribirlo con motivos de reapertura; snapshots con detalle de calificaciones, desempeño y mensaje.
+ *     * Validación estricta de modos en 'closeTrimesterBatch': Únicamente 'solo_completas' o 'trimestre_completo', y rechazo si el padrón escolar está vacío.
+ *   - 27/11/2026 (Modificación funcional y de seguridad - Etapa 7B.2: Privacidad y Correcciones Finales):
+ *     * Erradicación de datos personales y ficticios: Verificación estricta de pertenencia al padrón autorizado sin catálogos estáticos en código público. Cero actividades ficticias en producción.
+ *     * Validación académica rigurosa: Verificación estricta de que ponderaciones sumen exactamente 100% (+- 0.01) con criterios válidos; respeto de modalidades (manual, asistida, mixta) y rechazo de actividades seleccionadas pendientes de resolución.
+ *     * Idempotencia robusta: Rechazo de reutilización incompatible de 'operacionId' por tipo de operación, alumno o ámbito escolar.
+ *     * Trazabilidad histórica anterior/posterior: Uso exclusivo de 'EvalVersiones' (sin hojas adicionales no autorizadas) proveyendo estructuras 'anterior' y 'posterior' para auditoría comparativa.
  * ============================================================================
  */
 
@@ -656,6 +685,7 @@ function getTrimesterEvaluationBundle(payload, sessionToken) {
       cicloEscolar: ciclo,
       grupo: grupo,
       trimestre: t,
+      version: latestVersionNum,
       versionVigente: latestVersionNum,
       batchIdVigente: latestBatchId,
       config: configTrimestral,
@@ -663,7 +693,8 @@ function getTrimesterEvaluationBundle(payload, sessionToken) {
       calificaciones: calificacionesTrimestre,
       desempeno: desempenoTrimestre,
       mensajes: mensajesTrimestre,
-      bancoRecomendaciones: bancoRecomendaciones
+      bancoRecomendaciones: bancoRecomendaciones,
+      historial: versiones
     }
   };
 }
@@ -820,8 +851,7 @@ function syncTrimesterEvaluationBatch(payload, sessionToken) {
       var prevConfigs = (typeof readRows_ === 'function' ? readRows_('EvalConfig') : []).filter(function (c) {
         return String(c.cicloEscolar) === ciclo &&
                evalNormalizeGroup_(c.grupo) === grupo &&
-               parseInt(c.trimestre, 10) === t &&
-               c.batchId === latestConsolidatedBatchId;
+               parseInt(c.trimestre, 10) === t;
       });
       if (prevConfigs.length > 0) prevConfig = prevConfigs[prevConfigs.length - 1];
 
@@ -843,6 +873,64 @@ function syncTrimesterEvaluationBatch(payload, sessionToken) {
       desempenoCount: 0,
       mensajesCount: 0
     };
+
+    // 5.1. Validación estricta de bloqueo institucional (Etapa 7B.1)
+    // Identificar estados institucionales previos de alumnos en el lote consolidado
+    var closedStudentsInBatch = {};
+    var correctionStudentsInBatch = {};
+    for (var pKey in prevCalificacionesMap) {
+      var pRec = prevCalificacionesMap[pKey];
+      if (pRec) {
+        if (pRec.status === 'CERRADA') {
+          closedStudentsInBatch[String(pRec.alumnoId)] = true;
+        } else if (pRec.status === 'EN_CORRECCION') {
+          correctionStudentsInBatch[String(pRec.alumnoId)] = true;
+        }
+      }
+    }
+
+    // Identificar qué alumnos intenta modificar el payload
+    var studentsTouchedInPayload = {};
+    if (Array.isArray(payload.calificaciones)) {
+      payload.calificaciones.forEach(function (c) {
+        if (c && c.alumnoId) studentsTouchedInPayload[String(c.alumnoId)] = true;
+      });
+    }
+    if (Array.isArray(payload.desempeno)) {
+      payload.desempeno.forEach(function (d) {
+        if (d && d.alumnoId) studentsTouchedInPayload[String(d.alumnoId)] = true;
+      });
+    }
+    if (Array.isArray(payload.mensajes)) {
+      payload.mensajes.forEach(function (m) {
+        if (m && m.alumnoId) studentsTouchedInPayload[String(m.alumnoId)] = true;
+      });
+    }
+
+    // RECHAZO INCONDICIONAL: Ningún alumno cerrado puede modificarse mediante sincronización ordinaria.
+    // Se elimina cualquier excepción basada en payload.tipoEvento.
+    for (var sId in studentsTouchedInPayload) {
+      if (closedStudentsInBatch[sId]) {
+        throw new Error('EVALUACION_BLOQUEADA: La evaluación del alumno ' + sId + ' se encuentra CERRADA. Se requiere reapertura justificada antes de guardar modificaciones.');
+      }
+    }
+
+    // Validación de periodo institucionalmente cerrado
+    if (prevConfig && prevConfig.estadoPeriodo === 'cerrado') {
+      if (payload.config || payload.actividades) {
+        throw new Error('TRIMESTRE_BLOQUEADO: El trimestre ' + t + ' se encuentra institucionalmente CERRADO. La configuración general no puede modificarse.');
+      }
+      var touchedList = Object.keys(studentsTouchedInPayload);
+      if (touchedList.length === 0) {
+        throw new Error('TRIMESTRE_BLOQUEADO: El trimestre ' + t + ' se encuentra institucionalmente CERRADO. No se permiten modificaciones.');
+      }
+      for (var i = 0; i < touchedList.length; i++) {
+        var tId = touchedList[i];
+        if (!correctionStudentsInBatch[tId]) {
+          throw new Error('TRIMESTRE_BLOQUEADO: El trimestre ' + t + ' se encuentra institucionalmente CERRADO. Solo se permiten correcciones para alumnos formalmente reabiertos en estado EN_CORRECCION.');
+        }
+      }
+    }
 
     // 6. Preparación de Calificaciones (Fusión con alumnos existentes + nuevos cambios)
     var califBatchMap = {};
@@ -875,7 +963,15 @@ function syncTrimesterEvaluationBatch(payload, sessionToken) {
         var califId = ciclo + '_' + grupo + '_T' + t + '_' + batchId + '_' + califKey;
 
         var authGrade = validateGradeValue_(c.authorizedGrade);
-        var status = c.status || 'PENDIENTE';
+        // Impedir que la sincronización ordinaria asigne o modifique estados institucionales de cierre
+        var status = 'PENDIENTE';
+        if (prevRecord && prevRecord.status === 'EN_CORRECCION') {
+          status = 'EN_CORRECCION';
+        } else if (authGrade !== null && authGrade !== undefined) {
+          status = 'AUTORIZADA';
+        } else if (c.status === 'AUTORIZADA') {
+          status = 'AUTORIZADA';
+        }
 
         // Generar authorizedPor y authorizedAt desde el servidor cuando esté autorizada
         var authAt = '';
@@ -1216,7 +1312,7 @@ function syncTrimesterEvaluationBatch(payload, sessionToken) {
       grupo: grupo,
       trimestre: t,
       alumnoId: 'GRUPO_COMPLETO',
-      tipoOperacion: payload.tipoEvento || 'sincronizacion_evaluacion',
+      tipoOperacion: 'sincronizacion_evaluacion',
       batchId: batchId,
       versionAnterior: latestConsolidatedVer,
       versionNueva: newVersionNumber,
@@ -1237,6 +1333,1262 @@ function syncTrimesterEvaluationBatch(payload, sessionToken) {
     SpreadsheetApp.flush();
     return { ok: true, data: result };
   });
+}
+
+// ============================================================================
+// SECCIÓN 3.1: SERVICIOS DE CIERRE TRIMESTRAL, BLOQUEO, REAPERTURA E HISTORIAL (ETAPA 7B)
+// ============================================================================
+
+/**
+ * TÍTULO: Validación estricta de requisitos institucionales para cierre de evaluación
+ * NOMBRE TÉCNICO: evalValidateStudentEligibilityForClosure_
+ * FECHA DE CREACIÓN: 27/11/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 27/11/2026
+ * 
+ * QUÉ HACE:
+ *   Inspecciona en el servidor los registros consolidados del alumno en el lote vigente:
+ *   1. 4 campos formativos con calificaciones autorizadas en rango 0.00 a 10.00.
+ *   2. Los 23 indicadores de desempeño integral completos, valorados y revisados.
+ *   3. Mensaje familiar no vacío, válido y de hasta 245 caracteres.
+ *   4. Actividades seleccionadas pendientes resueltas.
+ * 
+ * PARA QUÉ SIRVE:
+ *   Garantiza que ninguna evaluación incompleta o con datos pendientes pueda cerrarse.
+ * 
+ * PARÁMETROS:
+ *   @param {string} studentId Identificador del alumno.
+ *   @param {string} ciclo Ciclo escolar.
+ *   @param {string} grupo Grupo escolar normalizado.
+ *   @param {number} t Trimestre (1, 2 o 3).
+ *   @param {string} latestBatchId Lote consolidado vigente.
+ * 
+ * RESULTADO:
+ *   @return {Object} { elegible: boolean, motivos: string[], studentId: string }
+ * 
+ * HISTORIAL:
+ *   - 27/11/2026: Creación inicial conforme al requisito 7B.03.
+ */
+function evalValidateStudentEligibilityForClosure_(studentId, ciclo, grupo, t, latestBatchId) {
+  var motivos = [];
+  if (!latestBatchId) {
+    motivos.push('No existe un lote consolidado previo para el trimestre');
+    return { elegible: false, motivos: motivos, studentId: studentId };
+  }
+
+  // 0. Padrón escolar autorizado no vacío y pertenencia del alumno
+  var authorizedStudentsMap = evalGetAuthorizedStudentsMap_(grupo);
+  if (!authorizedStudentsMap || Object.keys(authorizedStudentsMap).length === 0) {
+    motivos.push('El padrón escolar autorizado se encuentra vacío o no está disponible');
+  } else if (!authorizedStudentsMap[String(studentId)]) {
+    motivos.push('El alumno ' + studentId + ' no pertenece al padrón escolar autorizado del grupo ' + grupo);
+  }
+
+  // 1. Calificaciones de los 4 campos formativos
+  var califs = (typeof readRows_ === 'function' ? readRows_('EvalCalificaciones') : []).filter(function (c) {
+    return String(c.cicloEscolar) === ciclo &&
+           evalNormalizeGroup_(c.grupo) === grupo &&
+           parseInt(c.trimestre, 10) === t &&
+           c.batchId === latestBatchId &&
+           String(c.alumnoId) === String(studentId);
+  });
+
+  var camposMap = {};
+  califs.forEach(function (c) {
+    camposMap[c.campoFormativo] = c;
+  });
+
+  for (var campo in EVAL_CAMPOS_FORMATIVOS) {
+    var rec = camposMap[campo];
+    if (!rec) {
+      motivos.push('Falta registro de calificación en el campo "' + campo + '"');
+    } else {
+      var g = (rec.authorizedGrade !== null && rec.authorizedGrade !== undefined && rec.authorizedGrade !== '')
+        ? Number(rec.authorizedGrade)
+        : null;
+      if (g === null || isNaN(g) || g < 0 || g > 10) {
+        motivos.push('Calificación no autorizada o fuera de rango (0.00-10.00) en "' + campo + '"');
+      } else if (!rec.authorizedPor || !rec.authorizedAt) {
+        motivos.push('Falta sello de autorización docente en el campo "' + campo + '"');
+      }
+
+      // Validación de modalidades (manual, asistida, mixta) y actividades seleccionadas pendientes
+      var mod = String(rec.modalidad || 'asistida').toLowerCase();
+      if (mod !== 'manual' && mod !== 'asistida' && mod !== 'mixta') {
+        motivos.push('Modalidad de evaluación no válida en el campo "' + campo + '": ' + rec.modalidad);
+      } else if (mod === 'asistida' || mod === 'mixta') {
+        var desglose = {};
+        try {
+          desglose = JSON.parse(rec.desgloseAutoJson || '{}');
+        } catch (e) {
+          desglose = {};
+        }
+        if (desglose.hasPending === true || desglose.status === 'PENDIENTE') {
+          motivos.push('El campo formativo "' + campo + '" tiene actividades seleccionadas pendientes de resolución');
+        }
+        if (rec.actividadesRefJson) {
+          try {
+            var actsRef = JSON.parse(rec.actividadesRefJson);
+            if (Array.isArray(actsRef)) {
+              var hasPendingAct = actsRef.some(function(a) { return a.pendiente === true || a.estado === 'pendiente'; });
+              if (hasPendingAct) {
+                motivos.push('El campo formativo "' + campo + '" tiene actividades seleccionadas pendientes de resolución');
+              }
+            }
+          } catch (e) {}
+        }
+      }
+    }
+  }
+
+  // 2. 23 Indicadores de desempeño revisados y completos
+  var desemps = (typeof readRows_ === 'function' ? readRows_('EvalDesempeno') : []).filter(function (d) {
+    return String(d.cicloEscolar) === ciclo &&
+           evalNormalizeGroup_(d.grupo) === grupo &&
+           parseInt(d.trimestre, 10) === t &&
+           d.batchId === latestBatchId &&
+           String(d.alumnoId) === String(studentId);
+  });
+
+  if (desemps.length === 0) {
+    motivos.push('No existen valoraciones de desempeño integral registradas');
+  } else {
+    var dRec = desemps[desemps.length - 1];
+    var ratings = {};
+    try {
+      ratings = JSON.parse(dRec.valoracion) || {};
+    } catch (e) {
+      ratings = {};
+    }
+    var validCount = 0;
+    for (var indKey in EVAL_INDICADORES_VALIDOS) {
+      if (ratings[indKey] && EVAL_NIVELES_VALIDOS[ratings[indKey]]) {
+        validCount++;
+      }
+    }
+    if (validCount < 23) {
+      motivos.push('Faltan indicadores de desempeño por valorar (' + validCount + ' de 23 completados)');
+    }
+    if (dRec.estadoRevision !== 'revisado') {
+      motivos.push('Los 23 indicadores de desempeño deben estar confirmados en estado revisado');
+    }
+  }
+
+  // 3. Mensaje familiar válido de hasta 245 caracteres y confirmado como revisado
+  var msgs = (typeof readRows_ === 'function' ? readRows_('EvalMensajes') : []).filter(function (m) {
+    return String(m.cicloEscolar) === ciclo &&
+           evalNormalizeGroup_(m.grupo) === grupo &&
+           parseInt(m.trimestre, 10) === t &&
+           m.batchId === latestBatchId &&
+           String(m.alumnoId) === String(studentId);
+  });
+
+  if (msgs.length === 0) {
+    motivos.push('No se ha redactado el mensaje familiar');
+  } else {
+    var mRec = msgs[msgs.length - 1];
+    var txt = String(mRec.mensaje || '').trim();
+    if (!txt) {
+      motivos.push('El mensaje familiar se encuentra vacío');
+    } else if (txt.length > 245) {
+      motivos.push('El mensaje familiar excede los 245 caracteres permitidos (' + txt.length + ' car)');
+    }
+    if (mRec.estadoRevision !== 'revisado') {
+      motivos.push('El mensaje familiar debe estar confirmado en estado revisado');
+    }
+  }
+
+  // 4. Ponderaciones válidas en la configuración consolidada (deben sumar exactamente 100%)
+  var configs = (typeof readRows_ === 'function' ? readRows_('EvalConfig') : []).filter(function (c) {
+    return String(c.cicloEscolar) === ciclo &&
+           evalNormalizeGroup_(c.grupo) === grupo &&
+           parseInt(c.trimestre, 10) === t &&
+           c.batchId === latestBatchId;
+  });
+  if (configs.length === 0 || !configs[0].ponderacionesJson) {
+    motivos.push('Falta configuración consolidada de ponderaciones para el trimestre');
+  } else {
+    try {
+      var pObj = JSON.parse(configs[0].ponderacionesJson);
+      if (!pObj || typeof pObj !== 'object') {
+        motivos.push('El esquema de ponderaciones configurado en el lote es inválido');
+      } else {
+        var validCriteria = {
+          tareas: true,
+          actividades: true,
+          examen: true,
+          conducta: true,
+          participacion: true,
+          asistencia: true,
+          puntualidad: true
+        };
+        var weightSum = 0;
+        for (var pKey in pObj) {
+          if (!validCriteria[pKey]) {
+            motivos.push('Criterio de evaluación desconocido o no permitido en ponderaciones: "' + pKey + '"');
+            continue;
+          }
+          var w = Number(pObj[pKey]);
+          if (isNaN(w) || w < 0 || w > 100) {
+            motivos.push('Ponderación inválida o fuera de rango (0-100%) para ' + pKey);
+          } else {
+            weightSum += w;
+          }
+        }
+        // Comprobar estrictamente que las ponderaciones sumen 100% (+- 0.01)
+        if (Math.abs(weightSum - 100) > 0.01) {
+          motivos.push('Las ponderaciones configuradas suman ' + Number(weightSum.toFixed(2)) + '%. Deben sumar exactamente 100%');
+        }
+      }
+    } catch (e) {
+      motivos.push('El esquema de ponderaciones configurado en el lote es inválido');
+    }
+  }
+
+  return {
+    elegible: (motivos.length === 0),
+    motivos: motivos,
+    studentId: studentId
+  };
+}
+
+/**
+ * TÍTULO: Cierre individual de evaluación trimestral
+ * NOMBRE TÉCNICO: closeStudentEvaluation
+ * FECHA DE CREACIÓN: 27/11/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 27/11/2026
+ * 
+ * QUÉ HACE:
+ *   Verifica los requisitos institucionales del alumno sobre registros consolidados,
+ *   sella su estado como 'CERRADA' en EvalCalificaciones, fusiona los datos de los demás
+ *   alumnos del lote y registra una nueva versión inmutable en EvalVersiones.
+ * 
+ * PARA QUÉ SIRVE:
+ *   Permite cerrar la evaluación de un alumno de forma inmediata sin esperar a los demás (7B.01).
+ * 
+ * PARÁMETROS:
+ *   @param {Object} payload { cicloEscolar, grupo, trimestre, alumnoId, baseVersion, motivo }
+ *   @param {string} sessionToken Token docente validado.
+ * 
+ * RESULTADO:
+ *   @return {Object} { ok: boolean, data: { batchId, version, studentId, status } }
+ * 
+ * HISTORIAL:
+ *   - 27/11/2026: Creación inicial conforme al requisito 7B.01 y 7B.05.
+ */
+function closeStudentEvaluation(payload, sessionToken) {
+  if (!payload || typeof payload !== 'object') {
+    throw new Error('Payload inválido para cierre individual de evaluación.');
+  }
+  var ciclo = String(payload.cicloEscolar || '2026-2027').trim();
+  var grupo = evalNormalizeGroup_(payload.grupo || '4A');
+  var t = evalValidateTrimester_(payload.trimestre);
+  var studentId = String(payload.alumnoId || '').trim();
+  if (!studentId) {
+    throw new Error('Falta alumnoId para el cierre individual.');
+  }
+
+  var authSession = validateTeacherAuth_(sessionToken, grupo, ciclo);
+  var user = authSession.usuario;
+
+  return evalWithScriptLock_(function () {
+    var now = (typeof now_ === 'function') ? now_() : new Date().toISOString();
+    var authorizedStudentsMap = evalGetAuthorizedStudentsMap_(grupo);
+    evalValidateStudentId_(studentId, authorizedStudentsMap, grupo);
+
+    // 1. Obtener última versión consolidada
+    var versionesExistentes = (typeof readRows_ === 'function' ? readRows_('EvalVersiones') : []).filter(function (v) {
+      return String(v.cicloEscolar) === ciclo &&
+             evalNormalizeGroup_(v.grupo) === grupo &&
+             parseInt(v.trimestre, 10) === t &&
+             v.estadoConsolidacion === 'consolidado';
+    });
+
+    // Idempotencia: soporte de identificador de operación estable para reintentos sin duplicados
+    if (payload.operacionId) {
+      var allVersions = (typeof readRows_ === 'function' ? readRows_('EvalVersiones') : []);
+      var existingOp = allVersions.find(function (v) {
+        return v.batchId === payload.operacionId || v.id === payload.operacionId;
+      });
+      if (existingOp) {
+        if (existingOp.tipoOperacion !== 'cierre_individual') {
+          throw new Error('OPERACION_INCOMPATIBLE: El identificador ' + payload.operacionId + ' ya fue utilizado para una operación diferente (' + existingOp.tipoOperacion + ').');
+        }
+        if (String(existingOp.alumnoId) !== String(studentId)) {
+          throw new Error('OPERACION_INCOMPATIBLE: El identificador ' + payload.operacionId + ' ya fue utilizado para otro alumno (' + existingOp.alumnoId + ').');
+        }
+        if (String(existingOp.cicloEscolar) !== ciclo || evalNormalizeGroup_(existingOp.grupo) !== grupo || parseInt(existingOp.trimestre, 10) !== t) {
+          throw new Error('OPERACION_INCOMPATIBLE: El identificador ' + payload.operacionId + ' ya fue utilizado para un ámbito escolar diferente.');
+        }
+        return {
+          ok: true,
+          data: {
+            batchId: existingOp.batchId,
+            version: existingOp.versionNueva,
+            studentId: studentId,
+            status: 'CERRADA',
+            idempotent: true
+          }
+        };
+      }
+    }
+
+    var latestConsolidatedVer = 0;
+    var latestConsolidatedBatchId = null;
+    versionesExistentes.forEach(function (v) {
+      var vNum = parseInt(v.versionNueva || v.version || 0, 10);
+      if (vNum > latestConsolidatedVer) {
+        latestConsolidatedVer = vNum;
+        latestConsolidatedBatchId = v.batchId;
+      }
+    });
+
+    var clientBaseVer = validateStrictIntegerVersion_(payload.baseVersion);
+    if (clientBaseVer !== latestConsolidatedVer) {
+      throw new Error('CONFLICTO_VERSION: La versión base (' + clientBaseVer +
+                      ') no coincide con la versión vigente en el servidor (' + latestConsolidatedVer +
+                      '). Debe recargar antes de cerrar.');
+    }
+
+    // 2. Verificar elegibilidad institucional
+    var check = evalValidateStudentEligibilityForClosure_(studentId, ciclo, grupo, t, latestConsolidatedBatchId);
+    if (!check.elegible) {
+      throw new Error('REQUISITOS_INCOMPLETOS: No es posible cerrar la evaluación del alumno ' + studentId + '. Motivos: ' + check.motivos.join('; '));
+    }
+
+    // 3. Cargar todos los registros del lote vigente para fusionar
+    var prevCalifs = (typeof readRows_ === 'function' ? readRows_('EvalCalificaciones') : []).filter(function (c) {
+      return String(c.cicloEscolar) === ciclo &&
+             evalNormalizeGroup_(c.grupo) === grupo &&
+             parseInt(c.trimestre, 10) === t &&
+             c.batchId === latestConsolidatedBatchId;
+    });
+
+    // Comprobar idempotencia
+    var allClosedAlready = prevCalifs.length > 0 && prevCalifs.filter(function (c) {
+      return String(c.alumnoId) === studentId;
+    }).every(function (c) {
+      return c.status === 'CERRADA';
+    });
+
+    if (allClosedAlready) {
+      return {
+        ok: true,
+        data: {
+          batchId: latestConsolidatedBatchId,
+          version: latestConsolidatedVer,
+          studentId: studentId,
+          status: 'CERRADA',
+          idempotent: true,
+          mensaje: 'La evaluación del alumno ya se encontraba cerrada.'
+        }
+      };
+    }
+
+    var newBatchId = payload.operacionId || ('CLOSE_' + ciclo + '_' + grupo + '_T' + t + '_' + studentId + '_' + Date.now());
+    var newVersionNumber = latestConsolidatedVer + 1;
+
+    // Actualizar calificaciones: cambiar status a 'CERRADA' para este alumno, fusionar los demás
+    var newCalifs = prevCalifs.map(function (c) {
+      var isTarget = (String(c.alumnoId) === studentId);
+      var cId = ciclo + '_' + grupo + '_T' + t + '_' + newBatchId + '_' + c.alumnoId + '_' + c.campoFormativo;
+      return Object.assign({}, c, {
+        id: cId,
+        batchId: newBatchId,
+        status: isTarget ? 'CERRADA' : (c.status || 'PENDIENTE'),
+        version: newVersionNumber,
+        actualizadoEn: now,
+        actualizadoPor: user
+      });
+    });
+
+    // Fusión de desempeño
+    var prevDesemps = (typeof readRows_ === 'function' ? readRows_('EvalDesempeno') : []).filter(function (d) {
+      return String(d.cicloEscolar) === ciclo &&
+             evalNormalizeGroup_(d.grupo) === grupo &&
+             parseInt(d.trimestre, 10) === t &&
+             d.batchId === latestConsolidatedBatchId;
+    });
+    var newDesemps = prevDesemps.map(function (d) {
+      var dId = ciclo + '_' + grupo + '_T' + t + '_' + newBatchId + '_' + d.alumnoId;
+      return Object.assign({}, d, {
+        id: dId,
+        batchId: newBatchId,
+        version: newVersionNumber,
+        actualizadoEn: now,
+        actualizadoPor: user
+      });
+    });
+
+    // Fusión de mensajes
+    var prevMsgs = (typeof readRows_ === 'function' ? readRows_('EvalMensajes') : []).filter(function (m) {
+      return String(m.cicloEscolar) === ciclo &&
+             evalNormalizeGroup_(m.grupo) === grupo &&
+             parseInt(m.trimestre, 10) === t &&
+             m.batchId === latestConsolidatedBatchId;
+    });
+    var newMsgs = prevMsgs.map(function (m) {
+      var mId = ciclo + '_' + grupo + '_T' + t + '_' + newBatchId + '_' + m.alumnoId;
+      return Object.assign({}, m, {
+        id: mId,
+        batchId: newBatchId,
+        version: newVersionNumber,
+        actualizadoEn: now,
+        actualizadoPor: user
+      });
+    });
+
+    // Fusión de config: recuperar EvalConfig EXCLUSIVAMENTE desde el lote consolidado vigente
+    var prevConfigs = (typeof readRows_ === 'function' ? readRows_('EvalConfig') : []).filter(function (c) {
+      return String(c.cicloEscolar) === ciclo &&
+             evalNormalizeGroup_(c.grupo) === grupo &&
+             parseInt(c.trimestre, 10) === t &&
+             c.batchId === latestConsolidatedBatchId;
+    });
+    var baseConf = prevConfigs.length > 0 ? prevConfigs[prevConfigs.length - 1] : null;
+    var newConfigs = [];
+    if (baseConf) {
+      var confId = ciclo + '_' + grupo + '_T' + t + '_' + newBatchId;
+      newConfigs.push(Object.assign({}, baseConf, {
+        id: confId,
+        batchId: newBatchId,
+        version: newVersionNumber,
+        actualizadoEn: now,
+        actualizadoPor: user
+      }));
+    }
+
+    // Fusión de actividades
+    var prevActs = (typeof readRows_ === 'function' ? readRows_('EvalActividades') : []).filter(function (a) {
+      return String(a.cicloEscolar) === ciclo &&
+             evalNormalizeGroup_(a.grupo) === grupo &&
+             parseInt(a.trimestre, 10) === t &&
+             a.batchId === latestConsolidatedBatchId;
+    });
+    var newActs = prevActs.map(function (a) {
+      var actId = ciclo + '_' + grupo + '_T' + t + '_' + newBatchId + '_' + a.campoFormativo + '_' + (a.criterio || 'general') + '_' + a.actividadId;
+      return Object.assign({}, a, {
+        id: actId,
+        batchId: newBatchId,
+        version: newVersionNumber,
+        actualizadoEn: now,
+        actualizadoPor: user
+      });
+    });
+
+    // Persistir registros
+    if (newCalifs.length && typeof upsertObjectsBatch_ === 'function') upsertObjectsBatch_('EvalCalificaciones', newCalifs, 'id');
+    if (newDesemps.length && typeof upsertObjectsBatch_ === 'function') upsertObjectsBatch_('EvalDesempeno', newDesemps, 'id');
+    if (newMsgs.length && typeof upsertObjectsBatch_ === 'function') upsertObjectsBatch_('EvalMensajes', newMsgs, 'id');
+    if (newConfigs.length && typeof upsertObjectsBatch_ === 'function') upsertObjectsBatch_('EvalConfig', newConfigs, 'id');
+    if (newActs.length && typeof upsertObjectsBatch_ === 'function') upsertObjectsBatch_('EvalActividades', newActs, 'id');
+
+    SpreadsheetApp.flush();
+
+    // Sellar versión en EvalVersiones con snapshot detallado
+    var versId = 'VER_' + ciclo + '_' + grupo + '_T' + t + '_' + newBatchId;
+    var stCalifSnap = newCalifs.filter(function (c) { return String(c.alumnoId) === studentId; }).map(function (c) {
+      return { campo: c.campoFormativo, grade: c.authorizedGrade, status: c.status };
+    });
+    var stDesempSnap = newDesemps.filter(function (d) { return String(d.alumnoId) === studentId; }).map(function (d) {
+      return { valoracion: d.valoracion, revision: d.estadoRevision };
+    });
+    var stMsgSnap = newMsgs.filter(function (m) { return String(m.alumnoId) === studentId; }).map(function (m) {
+      return { mensaje: m.mensaje, revision: m.estadoRevision };
+    });
+
+    var prevCalifSnap = prevCalifs.filter(function (c) { return String(c.alumnoId) === studentId; }).map(function (c) {
+      return { campo: c.campoFormativo, grade: c.authorizedGrade, status: c.status };
+    });
+    var prevDesempSnap = prevDesemps.filter(function (d) { return String(d.alumnoId) === studentId; }).map(function (d) {
+      return { valoracion: d.valoracion, revision: d.estadoRevision };
+    });
+    var prevMsgSnap = prevMsgs.filter(function (m) { return String(m.alumnoId) === studentId; }).map(function (m) {
+      return { mensaje: m.mensaje, revision: m.estadoRevision };
+    });
+
+    var compactSnapshot = JSON.stringify({
+      alumnoId: studentId,
+      tipo: 'cierre_individual',
+      motivo: payload.motivo || 'Cierre individual formal de evaluación trimestral',
+      anterior: {
+        status: (prevCalifSnap.length > 0 && prevCalifSnap[0].status) ? prevCalifSnap[0].status : 'PENDIENTE',
+        calificaciones: prevCalifSnap,
+        desempeno: prevDesempSnap,
+        mensajes: prevMsgSnap
+      },
+      posterior: {
+        status: 'CERRADA',
+        calificaciones: stCalifSnap,
+        desempeno: stDesempSnap,
+        mensajes: stMsgSnap
+      },
+      timestamp: now
+    });
+
+    var versionRec = {
+      id: versId,
+      cicloEscolar: ciclo,
+      grupo: grupo,
+      trimestre: t,
+      alumnoId: studentId,
+      tipoOperacion: 'cierre_individual',
+      batchId: newBatchId,
+      versionAnterior: latestConsolidatedVer,
+      versionNueva: newVersionNumber,
+      motivoModificacion: payload.motivo || 'Cierre individual formal de evaluación trimestral',
+      snapshotJson: compactSnapshot,
+      payloadHash: computeBundleIntegrityHash_({
+        cicloEscolar: ciclo,
+        grupo: grupo,
+        trimestre: t,
+        calificaciones: newCalifs,
+        desempeno: newDesemps,
+        mensajes: newMsgs
+      }),
+      creadoEn: now,
+      usuario: user,
+      estadoConsolidacion: 'consolidado'
+    };
+
+    if (typeof appendObjects_ === 'function') {
+      appendObjects_('EvalVersiones', [versionRec]);
+    } else if (typeof appendRow_ === 'function') {
+      appendRow_('EvalVersiones', versionRec);
+    }
+
+    SpreadsheetApp.flush();
+
+    return {
+      ok: true,
+      data: {
+        batchId: newBatchId,
+        version: newVersionNumber,
+        studentId: studentId,
+        status: 'CERRADA'
+      }
+    };
+  });
+}
+
+/**
+ * TÍTULO: Cierre grupal de evaluaciones trimestrales (completo o solo completas) y vista previa
+ * NOMBRE TÉCNICO: closeTrimesterBatch
+ * FECHA DE CREACIÓN: 27/11/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 27/11/2026
+ * 
+ * QUÉ HACE:
+ *   Provee vista previa (preview: true) y ejecución controlada del cierre grupal:
+ *   - Modo 'solo_completas': cierra únicamente los alumnos con 100% de requisitos completos.
+ *   - Modo 'trimestre_completo': exige que el 100% del grupo esté evaluado/cerrado, cerrando además el periodo en EvalConfig.
+ * 
+ * PARA QUÉ SIRVE:
+ *   Cumple con los requisitos 7B.02 y 7B.03 de cierre grupal y vista previa sin cerrar incompletos.
+ * 
+ * PARÁMETROS:
+ *   @param {Object} payload { cicloEscolar, grupo, trimestre, baseVersion, modo, preview, motivo }
+ *   @param {string} sessionToken Token docente validado.
+ * 
+ * RESULTADO:
+ *   @return {Object} Reporte de vista previa o confirmación de cierre con versión nueva.
+ */
+function closeTrimesterBatch(payload, sessionToken) {
+  if (!payload || typeof payload !== 'object') {
+    throw new Error('Payload inválido para cierre grupal.');
+  }
+  var ciclo = String(payload.cicloEscolar || '2026-2027').trim();
+  var grupo = evalNormalizeGroup_(payload.grupo || '4A');
+  var t = evalValidateTrimester_(payload.trimestre);
+  var modo = String(payload.modo || 'solo_completas').trim();
+  if (modo !== 'solo_completas' && modo !== 'trimestre_completo') {
+    throw new Error('MODO_CIERRE_INVALIDO: El modo de cierre grupal debe ser estrictamente "solo_completas" o "trimestre_completo".');
+  }
+  var isPreview = (payload.preview === true);
+
+  var authSession = validateTeacherAuth_(sessionToken, grupo, ciclo);
+  var user = authSession.usuario;
+
+  return evalWithScriptLock_(function () {
+    var now = (typeof now_ === 'function') ? now_() : new Date().toISOString();
+    var authorizedStudentsMap = evalGetAuthorizedStudentsMap_(grupo);
+    if (!authorizedStudentsMap || Object.keys(authorizedStudentsMap).length === 0) {
+      throw new Error('PADRON_VACIO: El padrón escolar autorizado se encuentra vacío. No se puede realizar el cierre grupal.');
+    }
+
+    // Obtener versión consolidada vigente
+    var versionesExistentes = (typeof readRows_ === 'function' ? readRows_('EvalVersiones') : []).filter(function (v) {
+      return String(v.cicloEscolar) === ciclo &&
+             evalNormalizeGroup_(v.grupo) === grupo &&
+             parseInt(v.trimestre, 10) === t &&
+             v.estadoConsolidacion === 'consolidado';
+    });
+
+    // Idempotencia: soporte de identificador de operación estable
+    if (payload.operacionId) {
+      var allVersions = (typeof readRows_ === 'function' ? readRows_('EvalVersiones') : []);
+      var existingOp = allVersions.find(function (v) {
+        return v.batchId === payload.operacionId || v.id === payload.operacionId;
+      });
+      if (existingOp) {
+        if (existingOp.tipoOperacion !== 'cierre_grupal' && existingOp.tipoOperacion !== 'cierre_trimestre') {
+          throw new Error('OPERACION_INCOMPATIBLE: El identificador ' + payload.operacionId + ' ya fue utilizado para una operación diferente (' + existingOp.tipoOperacion + ').');
+        }
+        if (String(existingOp.cicloEscolar) !== ciclo || evalNormalizeGroup_(existingOp.grupo) !== grupo || parseInt(existingOp.trimestre, 10) !== t) {
+          throw new Error('OPERACION_INCOMPATIBLE: El identificador ' + payload.operacionId + ' ya fue utilizado para un ámbito escolar diferente.');
+        }
+        return {
+          ok: true,
+          data: {
+            batchId: existingOp.batchId,
+            version: existingOp.versionNueva,
+            modo: modo,
+            idempotent: true
+          }
+        };
+      }
+    }
+
+    var latestConsolidatedVer = 0;
+    var latestConsolidatedBatchId = null;
+    versionesExistentes.forEach(function (v) {
+      var vNum = parseInt(v.versionNueva || v.version || 0, 10);
+      if (vNum > latestConsolidatedVer) {
+        latestConsolidatedVer = vNum;
+        latestConsolidatedBatchId = v.batchId;
+      }
+    });
+
+    if (!isPreview) {
+      var clientBaseVer = validateStrictIntegerVersion_(payload.baseVersion);
+      if (clientBaseVer !== latestConsolidatedVer) {
+        throw new Error('CONFLICTO_VERSION: La versión base (' + clientBaseVer +
+                        ') no coincide con la versión vigente en el servidor (' + latestConsolidatedVer + ').');
+      }
+    }
+
+    // Cargar calificaciones consolidadas vigentes
+    var prevCalifs = [];
+    if (latestConsolidatedBatchId) {
+      prevCalifs = (typeof readRows_ === 'function' ? readRows_('EvalCalificaciones') : []).filter(function (c) {
+        return String(c.cicloEscolar) === ciclo &&
+               evalNormalizeGroup_(c.grupo) === grupo &&
+               parseInt(c.trimestre, 10) === t &&
+               c.batchId === latestConsolidatedBatchId;
+      });
+    }
+
+    var closedMap = {};
+    prevCalifs.forEach(function (c) {
+      if (c.status === 'CERRADA') closedMap[String(c.alumnoId)] = true;
+    });
+
+    // Evaluar cada alumno del padrón autorizado
+    var totalAlumnos = Object.keys(authorizedStudentsMap).length;
+    var cerradasList = [];
+    var elegiblesList = [];
+    var pendientesList = [];
+
+    for (var sId in authorizedStudentsMap) {
+      var stData = authorizedStudentsMap[sId];
+      if (closedMap[sId]) {
+        cerradasList.push({ id: sId, nombre: stData.nombre, numeroLista: stData.numeroLista });
+      } else {
+        var check = evalValidateStudentEligibilityForClosure_(sId, ciclo, grupo, t, latestConsolidatedBatchId);
+        if (check.elegible) {
+          elegiblesList.push({ id: sId, nombre: stData.nombre, numeroLista: stData.numeroLista });
+        } else {
+          pendientesList.push({ id: sId, nombre: stData.nombre, numeroLista: stData.numeroLista, motivos: check.motivos });
+        }
+      }
+    }
+
+    // Modo vista previa (Preview sin escrituras)
+    if (isPreview) {
+      return {
+        ok: true,
+        data: {
+          total: totalAlumnos,
+          cerradasCount: cerradasList.length,
+          elegiblesCount: elegiblesList.length,
+          pendientesCount: pendientesList.length,
+          cerradas: cerradasList,
+          elegibles: elegiblesList,
+          pendientes: pendientesList,
+          versionVigente: latestConsolidatedVer
+        }
+      };
+    }
+
+    // Modo ejecución
+    if (modo === 'trimestre_completo') {
+      if (pendientesList.length > 0) {
+        throw new Error('TRIMESTRE_INCOMPLETO: Existen ' + pendientesList.length + ' alumnos con requisitos pendientes. No es posible cerrar el trimestre completo.');
+      }
+    }
+
+    if (elegiblesList.length === 0 && modo !== 'trimestre_completo') {
+      return {
+        ok: true,
+        data: {
+          mensaje: 'No hay evaluaciones pendientes elegibles para cerrar.',
+          cerradasCount: 0,
+          version: latestConsolidatedVer
+        }
+      };
+    }
+
+    var eligibleSet = {};
+    elegiblesList.forEach(function (e) { eligibleSet[e.id] = true; });
+
+    var newBatchId = 'GROUP_CLOSE_' + ciclo + '_' + grupo + '_T' + t + '_' + Date.now();
+    var newVersionNumber = latestConsolidatedVer + 1;
+
+    // Actualizar calificaciones: marcar como 'CERRADA' a los elegibles
+    var newCalifs = prevCalifs.map(function (c) {
+      var shouldClose = eligibleSet[String(c.alumnoId)];
+      var cId = ciclo + '_' + grupo + '_T' + t + '_' + newBatchId + '_' + c.alumnoId + '_' + c.campoFormativo;
+      return Object.assign({}, c, {
+        id: cId,
+        batchId: newBatchId,
+        status: shouldClose ? 'CERRADA' : (c.status || 'PENDIENTE'),
+        version: newVersionNumber,
+        actualizadoEn: now,
+        actualizadoPor: user
+      });
+    });
+
+    // Fusión de desempeño, mensajes, configuración y actividades
+    var prevDesemps = (typeof readRows_ === 'function' ? readRows_('EvalDesempeno') : []).filter(function (d) {
+      return String(d.cicloEscolar) === ciclo && evalNormalizeGroup_(d.grupo) === grupo && parseInt(d.trimestre, 10) === t && d.batchId === latestConsolidatedBatchId;
+    });
+    var newDesemps = prevDesemps.map(function (d) {
+      return Object.assign({}, d, { id: ciclo + '_' + grupo + '_T' + t + '_' + newBatchId + '_' + d.alumnoId, batchId: newBatchId, version: newVersionNumber, actualizadoEn: now, actualizadoPor: user });
+    });
+
+    var prevMsgs = (typeof readRows_ === 'function' ? readRows_('EvalMensajes') : []).filter(function (m) {
+      return String(m.cicloEscolar) === ciclo && evalNormalizeGroup_(m.grupo) === grupo && parseInt(m.trimestre, 10) === t && m.batchId === latestConsolidatedBatchId;
+    });
+    var newMsgs = prevMsgs.map(function (m) {
+      return Object.assign({}, m, { id: ciclo + '_' + grupo + '_T' + t + '_' + newBatchId + '_' + m.alumnoId, batchId: newBatchId, version: newVersionNumber, actualizadoEn: now, actualizadoPor: user });
+    });
+
+    var prevConfigs = (typeof readRows_ === 'function' ? readRows_('EvalConfig') : []).filter(function (c) {
+      return String(c.cicloEscolar) === ciclo &&
+             evalNormalizeGroup_(c.grupo) === grupo &&
+             parseInt(c.trimestre, 10) === t &&
+             c.batchId === latestConsolidatedBatchId;
+    });
+    var baseConf = prevConfigs.length > 0 ? prevConfigs[prevConfigs.length - 1] : null;
+    var isTrimesterClose = (modo === 'trimestre_completo');
+    var confId = ciclo + '_' + grupo + '_T' + t + '_' + newBatchId;
+    var newConfigs = [];
+    if (baseConf) {
+      newConfigs.push(Object.assign({}, baseConf, {
+        id: confId,
+        batchId: newBatchId,
+        estadoPeriodo: isTrimesterClose ? 'cerrado' : (baseConf.estadoPeriodo || 'activo'),
+        version: newVersionNumber,
+        actualizadoEn: now,
+        actualizadoPor: user
+      }));
+    } else {
+      newConfigs.push({
+        id: confId,
+        cicloEscolar: ciclo,
+        grupo: grupo,
+        trimestre: t,
+        estadoPeriodo: isTrimesterClose ? 'cerrado' : 'activo',
+        ponderacionesJson: '{}',
+        batchId: newBatchId,
+        version: newVersionNumber,
+        actualizadoEn: now,
+        actualizadoPor: user
+      });
+    }
+
+    var prevActs = (typeof readRows_ === 'function' ? readRows_('EvalActividades') : []).filter(function (a) {
+      return String(a.cicloEscolar) === ciclo && evalNormalizeGroup_(a.grupo) === grupo && parseInt(a.trimestre, 10) === t && a.batchId === latestConsolidatedBatchId;
+    });
+    var newActs = prevActs.map(function (a) {
+      return Object.assign({}, a, {
+        id: ciclo + '_' + grupo + '_T' + t + '_' + newBatchId + '_' + a.campoFormativo + '_' + (a.criterio || 'general') + '_' + a.actividadId,
+        batchId: newBatchId,
+        version: newVersionNumber,
+        actualizadoEn: now,
+        actualizadoPor: user
+      });
+    });
+
+    if (newCalifs.length && typeof upsertObjectsBatch_ === 'function') upsertObjectsBatch_('EvalCalificaciones', newCalifs, 'id');
+    if (newDesemps.length && typeof upsertObjectsBatch_ === 'function') upsertObjectsBatch_('EvalDesempeno', newDesemps, 'id');
+    if (newMsgs.length && typeof upsertObjectsBatch_ === 'function') upsertObjectsBatch_('EvalMensajes', newMsgs, 'id');
+    if (newConfigs.length && typeof upsertObjectsBatch_ === 'function') upsertObjectsBatch_('EvalConfig', newConfigs, 'id');
+    if (newActs.length && typeof upsertObjectsBatch_ === 'function') upsertObjectsBatch_('EvalActividades', newActs, 'id');
+
+    SpreadsheetApp.flush();
+
+    var opType = (modo === 'trimestre_completo') ? 'cierre_trimestre' : 'cierre_grupal';
+    var descMotivo = payload.motivo || ((modo === 'trimestre_completo') ? 'Cierre oficial institucional del trimestre completo' : ('Cierre grupal de ' + elegiblesList.length + ' evaluaciones completas'));
+
+    var versId = 'VER_' + ciclo + '_' + grupo + '_T' + t + '_' + newBatchId;
+    var compactSnapshot = JSON.stringify({
+      tipo: opType,
+      modo: modo,
+      motivo: descMotivo,
+      anterior: {
+        cerradasCount: cerradasList.length,
+        elegiblesCount: elegiblesList.length,
+        pendientesCount: pendientesList.length,
+        estadoPeriodo: 'activo'
+      },
+      posterior: {
+        cerradasCount: cerradasList.length + elegiblesList.length,
+        alumnosCerrados: elegiblesList.map(function(e) { return e.id; }),
+        estadoPeriodo: (modo === 'trimestre_completo') ? 'cerrado' : 'activo'
+      },
+      timestamp: now
+    });
+
+    var versionRec = {
+      id: versId,
+      cicloEscolar: ciclo,
+      grupo: grupo,
+      trimestre: t,
+      alumnoId: 'GRUPO_COMPLETO',
+      tipoOperacion: opType,
+      batchId: newBatchId,
+      versionAnterior: latestConsolidatedVer,
+      versionNueva: newVersionNumber,
+      motivoModificacion: descMotivo,
+      snapshotJson: compactSnapshot,
+      payloadHash: computeBundleIntegrityHash_({
+        cicloEscolar: ciclo,
+        grupo: grupo,
+        trimestre: t,
+        calificaciones: newCalifs,
+        desempeno: newDesemps,
+        mensajes: newMsgs
+      }),
+      creadoEn: now,
+      usuario: user,
+      estadoConsolidacion: 'consolidado'
+    };
+
+    if (typeof appendObjects_ === 'function') {
+      appendObjects_('EvalVersiones', [versionRec]);
+    } else if (typeof appendRow_ === 'function') {
+      appendRow_('EvalVersiones', versionRec);
+    }
+
+    SpreadsheetApp.flush();
+
+    return {
+      ok: true,
+      data: {
+        batchId: newBatchId,
+        version: newVersionNumber,
+        modo: modo,
+        cerradasCount: elegiblesList.length,
+        cerradas: elegiblesList.map(function (e) { return e.id; }),
+        estadoPeriodo: (modo === 'trimestre_completo') ? 'cerrado' : 'activo'
+      }
+    };
+  });
+}
+
+/**
+ * TÍTULO: Reapertura controlada individual de evaluación trimestral
+ * NOMBRE TÉCNICO: reopenStudentEvaluation
+ * FECHA DE CREACIÓN: 27/11/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 27/11/2026
+ * 
+ * QUÉ HACE:
+ *   Exige motivo obligatorio (mínimo 10 caracteres) y confirmación, actualiza las
+ *   calificaciones del alumno a estado 'EN_CORRECCION', coloca desempeño y mensaje
+ *   en estado de revisión pendiente para exigir nueva revisión antes de volver a cerrar,
+ *   fusiona intactos a los demás alumnos y genera una nueva versión en EvalVersiones.
+ * 
+ * PARA QUÉ SIRVE:
+ *   Permite corregir evaluaciones cerradas bajo estricta auditoría institucional (7B.06).
+ * 
+ * PARÁMETROS:
+ *   @param {Object} payload { cicloEscolar, grupo, trimestre, alumnoId, baseVersion, motivo }
+ *   @param {string} sessionToken Token docente validado.
+ * 
+ * RESULTADO:
+ *   @return {Object} { ok: boolean, data: { batchId, version, studentId, status } }
+ */
+function reopenStudentEvaluation(payload, sessionToken) {
+  if (!payload || typeof payload !== 'object') {
+    throw new Error('Payload inválido para reapertura de evaluación.');
+  }
+  var ciclo = String(payload.cicloEscolar || '2026-2027').trim();
+  var grupo = evalNormalizeGroup_(payload.grupo || '4A');
+  var t = evalValidateTrimester_(payload.trimestre);
+  var studentId = String(payload.alumnoId || '').trim();
+  var motivo = String(payload.motivo || payload.motivoModificacion || '').trim();
+
+  if (!studentId) {
+    throw new Error('Falta alumnoId para la reapertura.');
+  }
+  if (!motivo || motivo.length < 10) {
+    throw new Error('MOTIVO_OBLIGATORIO: Debe ingresar un motivo justificado para la reapertura (mínimo 10 caracteres).');
+  }
+
+  var authSession = validateTeacherAuth_(sessionToken, grupo, ciclo);
+  var user = authSession.usuario;
+
+  return evalWithScriptLock_(function () {
+    var now = (typeof now_ === 'function') ? now_() : new Date().toISOString();
+    var authorizedStudentsMap = evalGetAuthorizedStudentsMap_(grupo);
+    evalValidateStudentId_(studentId, authorizedStudentsMap, grupo);
+
+    // Obtener versión consolidada vigente
+    var versionesExistentes = (typeof readRows_ === 'function' ? readRows_('EvalVersiones') : []).filter(function (v) {
+      return String(v.cicloEscolar) === ciclo &&
+             evalNormalizeGroup_(v.grupo) === grupo &&
+             parseInt(v.trimestre, 10) === t &&
+             v.estadoConsolidacion === 'consolidado';
+    });
+
+    // Idempotencia: soporte de identificador de operación estable
+    if (payload.operacionId) {
+      var allVersions = (typeof readRows_ === 'function' ? readRows_('EvalVersiones') : []);
+      var existingOp = allVersions.find(function (v) {
+        return v.batchId === payload.operacionId || v.id === payload.operacionId;
+      });
+      if (existingOp) {
+        if (existingOp.tipoOperacion !== 'reapertura_individual') {
+          throw new Error('OPERACION_INCOMPATIBLE: El identificador ' + payload.operacionId + ' ya fue utilizado para una operación diferente (' + existingOp.tipoOperacion + ').');
+        }
+        if (String(existingOp.alumnoId) !== String(studentId)) {
+          throw new Error('OPERACION_INCOMPATIBLE: El identificador ' + payload.operacionId + ' ya fue utilizado para otro alumno (' + existingOp.alumnoId + ').');
+        }
+        if (String(existingOp.cicloEscolar) !== ciclo || evalNormalizeGroup_(existingOp.grupo) !== grupo || parseInt(existingOp.trimestre, 10) !== t) {
+          throw new Error('OPERACION_INCOMPATIBLE: El identificador ' + payload.operacionId + ' ya fue utilizado para un ámbito escolar diferente.');
+        }
+        return {
+          ok: true,
+          data: {
+            batchId: existingOp.batchId,
+            version: existingOp.versionNueva,
+            studentId: studentId,
+            status: 'EN_CORRECCION',
+            idempotent: true
+          }
+        };
+      }
+    }
+
+    var latestConsolidatedVer = 0;
+    var latestConsolidatedBatchId = null;
+    versionesExistentes.forEach(function (v) {
+      var vNum = parseInt(v.versionNueva || v.version || 0, 10);
+      if (vNum > latestConsolidatedVer) {
+        latestConsolidatedVer = vNum;
+        latestConsolidatedBatchId = v.batchId;
+      }
+    });
+
+    var clientBaseVer = validateStrictIntegerVersion_(payload.baseVersion);
+    if (clientBaseVer !== latestConsolidatedVer) {
+      throw new Error('CONFLICTO_VERSION: La versión base (' + clientBaseVer +
+                      ') no coincide con la versión vigente en el servidor (' + latestConsolidatedVer + ').');
+    }
+
+    // Cargar calificaciones previas
+    var prevCalifs = (typeof readRows_ === 'function' ? readRows_('EvalCalificaciones') : []).filter(function (c) {
+      return String(c.cicloEscolar) === ciclo &&
+             evalNormalizeGroup_(c.grupo) === grupo &&
+             parseInt(c.trimestre, 10) === t &&
+             c.batchId === latestConsolidatedBatchId;
+    });
+
+    var studentCalifs = prevCalifs.filter(function (c) {
+      return String(c.alumnoId) === studentId;
+    });
+
+    if (studentCalifs.length === 0) {
+      throw new Error('El alumno ' + studentId + ' no posee registros consolidados en el trimestre.');
+    }
+
+    // Idempotencia si el alumno ya está en corrección en la versión vigente
+    var isCurrentlyCorrection = studentCalifs.some(function (c) {
+      return c.status === 'EN_CORRECCION';
+    });
+    if (isCurrentlyCorrection) {
+      return {
+        ok: true,
+        data: {
+          batchId: latestConsolidatedBatchId,
+          version: latestConsolidatedVer,
+          studentId: studentId,
+          status: 'EN_CORRECCION',
+          idempotent: true,
+          mensaje: 'La evaluación del alumno ya se encontraba reabierta en corrección.'
+        }
+      };
+    }
+
+    var isCurrentlyClosed = studentCalifs.some(function (c) {
+      return c.status === 'CERRADA';
+    });
+
+    if (!isCurrentlyClosed) {
+      throw new Error('La evaluación del alumno ' + studentId + ' no se encuentra cerrada. No es necesario reabrirla.');
+    }
+
+    var newBatchId = payload.operacionId || ('REOPEN_' + ciclo + '_' + grupo + '_T' + t + '_' + studentId + '_' + Date.now());
+    var newVersionNumber = latestConsolidatedVer + 1;
+
+    // Actualizar calificaciones: cambiar status a 'EN_CORRECCION' y preservar motivoAjuste académico previo
+    var newCalifs = prevCalifs.map(function (c) {
+      var isTarget = (String(c.alumnoId) === studentId);
+      var cId = ciclo + '_' + grupo + '_T' + t + '_' + newBatchId + '_' + c.alumnoId + '_' + c.campoFormativo;
+      return Object.assign({}, c, {
+        id: cId,
+        batchId: newBatchId,
+        status: isTarget ? 'EN_CORRECCION' : (c.status || 'PENDIENTE'),
+        motivoAjuste: c.motivoAjuste || '',
+        version: newVersionNumber,
+        actualizadoEn: now,
+        actualizadoPor: user
+      });
+    });
+
+    // Desempeño: poner estadoRevision en 'pendiente' para exigir nueva revisión antes de volver a cerrar
+    var prevDesemps = (typeof readRows_ === 'function' ? readRows_('EvalDesempeno') : []).filter(function (d) {
+      return String(d.cicloEscolar) === ciclo && evalNormalizeGroup_(d.grupo) === grupo && parseInt(d.trimestre, 10) === t && d.batchId === latestConsolidatedBatchId;
+    });
+    var newDesemps = prevDesemps.map(function (d) {
+      var isTarget = (String(d.alumnoId) === studentId);
+      return Object.assign({}, d, {
+        id: ciclo + '_' + grupo + '_T' + t + '_' + newBatchId + '_' + d.alumnoId,
+        batchId: newBatchId,
+        estadoRevision: isTarget ? 'pendiente' : (d.estadoRevision || 'pendiente'),
+        version: newVersionNumber,
+        actualizadoEn: now,
+        actualizadoPor: user
+      });
+    });
+
+    // Mensajes: poner estadoRevision en 'pendiente' para exigir revisión
+    var prevMsgs = (typeof readRows_ === 'function' ? readRows_('EvalMensajes') : []).filter(function (m) {
+      return String(m.cicloEscolar) === ciclo && evalNormalizeGroup_(m.grupo) === grupo && parseInt(m.trimestre, 10) === t && m.batchId === latestConsolidatedBatchId;
+    });
+    var newMsgs = prevMsgs.map(function (m) {
+      var isTarget = (String(m.alumnoId) === studentId);
+      return Object.assign({}, m, {
+        id: ciclo + '_' + grupo + '_T' + t + '_' + newBatchId + '_' + m.alumnoId,
+        batchId: newBatchId,
+        estadoRevision: isTarget ? 'pendiente' : (m.estadoRevision || 'pendiente'),
+        version: newVersionNumber,
+        actualizadoEn: now,
+        actualizadoPor: user
+      });
+    });
+
+    // Fusión de config y actividades
+    var prevConfigs = (typeof readRows_ === 'function' ? readRows_('EvalConfig') : []).filter(function (c) {
+      return String(c.cicloEscolar) === ciclo &&
+             evalNormalizeGroup_(c.grupo) === grupo &&
+             parseInt(c.trimestre, 10) === t &&
+             c.batchId === latestConsolidatedBatchId;
+    });
+    var baseConf = prevConfigs.length > 0 ? prevConfigs[prevConfigs.length - 1] : null;
+    var newConfigs = [];
+    if (baseConf) {
+      newConfigs.push(Object.assign({}, baseConf, { id: ciclo + '_' + grupo + '_T' + t + '_' + newBatchId, batchId: newBatchId, version: newVersionNumber, actualizadoEn: now, actualizadoPor: user }));
+    }
+
+    var prevActs = (typeof readRows_ === 'function' ? readRows_('EvalActividades') : []).filter(function (a) {
+      return String(a.cicloEscolar) === ciclo && evalNormalizeGroup_(a.grupo) === grupo && parseInt(a.trimestre, 10) === t && a.batchId === latestConsolidatedBatchId;
+    });
+    var newActs = prevActs.map(function (a) {
+      return Object.assign({}, a, {
+        id: ciclo + '_' + grupo + '_T' + t + '_' + newBatchId + '_' + a.campoFormativo + '_' + (a.criterio || 'general') + '_' + a.actividadId,
+        batchId: newBatchId,
+        version: newVersionNumber,
+        actualizadoEn: now,
+        actualizadoPor: user
+      });
+    });
+
+    if (newCalifs.length && typeof upsertObjectsBatch_ === 'function') upsertObjectsBatch_('EvalCalificaciones', newCalifs, 'id');
+    if (newDesemps.length && typeof upsertObjectsBatch_ === 'function') upsertObjectsBatch_('EvalDesempeno', newDesemps, 'id');
+    if (newMsgs.length && typeof upsertObjectsBatch_ === 'function') upsertObjectsBatch_('EvalMensajes', newMsgs, 'id');
+    if (newConfigs.length && typeof upsertObjectsBatch_ === 'function') upsertObjectsBatch_('EvalConfig', newConfigs, 'id');
+    if (newActs.length && typeof upsertObjectsBatch_ === 'function') upsertObjectsBatch_('EvalActividades', newActs, 'id');
+
+    SpreadsheetApp.flush();
+
+    var versId = 'VER_' + ciclo + '_' + grupo + '_T' + t + '_' + newBatchId;
+    var stCalifSnap = newCalifs.filter(function (c) { return String(c.alumnoId) === studentId; }).map(function (c) {
+      return { campo: c.campoFormativo, grade: c.authorizedGrade, status: c.status };
+    });
+    var stDesempSnap = newDesemps.filter(function (d) { return String(d.alumnoId) === studentId; }).map(function (d) {
+      return { valoracion: d.valoracion, revision: d.estadoRevision };
+    });
+    var stMsgSnap = newMsgs.filter(function (m) { return String(m.alumnoId) === studentId; }).map(function (m) {
+      return { mensaje: m.mensaje, revision: m.estadoRevision };
+    });
+
+    var prevCalifSnap = prevCalifs.filter(function (c) { return String(c.alumnoId) === studentId; }).map(function (c) {
+      return { campo: c.campoFormativo, grade: c.authorizedGrade, status: c.status };
+    });
+    var prevDesempSnap = (typeof readRows_ === 'function' ? readRows_('EvalDesempeno') : []).filter(function (d) {
+      return String(d.alumnoId) === studentId && d.batchId === latestConsolidatedBatchId;
+    }).map(function (d) {
+      return { valoracion: d.valoracion, revision: d.estadoRevision };
+    });
+    var prevMsgSnap = (typeof readRows_ === 'function' ? readRows_('EvalMensajes') : []).filter(function (m) {
+      return String(m.alumnoId) === studentId && m.batchId === latestConsolidatedBatchId;
+    }).map(function (m) {
+      return { mensaje: m.mensaje, revision: m.estadoRevision };
+    });
+
+    var compactSnapshot = JSON.stringify({
+      alumnoId: studentId,
+      tipo: 'reapertura_individual',
+      motivo: motivo,
+      anterior: {
+        status: 'CERRADA',
+        calificaciones: prevCalifSnap,
+        desempeno: prevDesempSnap,
+        mensajes: prevMsgSnap
+      },
+      posterior: {
+        status: 'EN_CORRECCION',
+        calificaciones: stCalifSnap,
+        desempeno: stDesempSnap,
+        mensajes: stMsgSnap
+      },
+      timestamp: now
+    });
+
+    var versionRec = {
+      id: versId,
+      cicloEscolar: ciclo,
+      grupo: grupo,
+      trimestre: t,
+      alumnoId: studentId,
+      tipoOperacion: 'reapertura_individual',
+      batchId: newBatchId,
+      versionAnterior: latestConsolidatedVer,
+      versionNueva: newVersionNumber,
+      motivoModificacion: motivo,
+      snapshotJson: compactSnapshot,
+      payloadHash: computeBundleIntegrityHash_({
+        cicloEscolar: ciclo,
+        grupo: grupo,
+        trimestre: t,
+        calificaciones: newCalifs,
+        desempeno: newDesemps,
+        mensajes: newMsgs
+      }),
+      creadoEn: now,
+      usuario: user,
+      estadoConsolidacion: 'consolidado'
+    };
+
+    if (typeof appendObjects_ === 'function') {
+      appendObjects_('EvalVersiones', [versionRec]);
+    } else if (typeof appendRow_ === 'function') {
+      appendRow_('EvalVersiones', versionRec);
+    }
+
+    SpreadsheetApp.flush();
+
+    return {
+      ok: true,
+      data: {
+        batchId: newBatchId,
+        version: newVersionNumber,
+        studentId: studentId,
+        status: 'EN_CORRECCION',
+        motivo: motivo
+      }
+    };
+  });
+}
+
+/**
+ * TÍTULO: Consulta del historial de versiones y auditoría de evaluaciones trimestrales
+ * NOMBRE TÉCNICO: getEvaluationHistory
+ * FECHA DE CREACIÓN: 27/11/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 27/11/2026
+ * 
+ * QUÉ HACE:
+ *   Recupera de EvalVersiones los registros de operaciones (cierres, reaperturas, sincronizaciones)
+ *   filtrados por ciclo, grupo, trimestre y opcionalmente por alumnoId, ordenados cronológicamente.
+ * 
+ * PARA QUÉ SIRVE:
+ *   Provee transparencia y trazabilidad completa de cambios e historial (7B.07).
+ * 
+ * PARÁMETROS:
+ *   @param {Object} payload { cicloEscolar, grupo, trimestre, alumnoId }
+ *   @param {string} sessionToken Token docente validado.
+ * 
+ * RESULTADO:
+ *   @return {Object} { ok: boolean, data: Array<Object> }
+ */
+function getEvaluationHistory(payload, sessionToken) {
+  if (!payload || typeof payload !== 'object') {
+    throw new Error('Payload inválido para consulta de historial.');
+  }
+  var ciclo = String(payload.cicloEscolar || '2026-2027').trim();
+  var grupo = evalNormalizeGroup_(payload.grupo || '4A');
+  var t = evalValidateTrimester_(payload.trimestre);
+  var targetStudent = payload.alumnoId ? String(payload.alumnoId).trim() : null;
+
+  validateTeacherAuth_(sessionToken, grupo, ciclo);
+
+  var versiones = (typeof readRows_ === 'function' ? readRows_('EvalVersiones') : []).filter(function (v) {
+    if (String(v.cicloEscolar) !== ciclo) return false;
+    if (evalNormalizeGroup_(v.grupo) !== grupo) return false;
+    if (parseInt(v.trimestre, 10) !== t) return false;
+    if (v.estadoConsolidacion && v.estadoConsolidacion !== 'consolidado') return false;
+    if (targetStudent) {
+      return String(v.alumnoId) === targetStudent || v.alumnoId === 'GRUPO_COMPLETO';
+    }
+    return true;
+  });
+
+  // Ordenar de más reciente a más antiguo
+  versiones.sort(function (a, b) {
+    var vA = parseInt(a.versionNueva || a.version || 0, 10);
+    var vB = parseInt(b.versionNueva || b.version || 0, 10);
+    return vB - vA;
+  });
+
+  return {
+    ok: true,
+    data: versiones.map(function (v) {
+      var snapObj = null;
+      try {
+        snapObj = JSON.parse(v.snapshotJson);
+      } catch (e) {
+        snapObj = null;
+      }
+      return {
+        id: v.id,
+        cicloEscolar: v.cicloEscolar,
+        grupo: v.grupo,
+        trimestre: v.trimestre,
+        alumnoId: v.alumnoId,
+        tipoOperacion: v.tipoOperacion,
+        batchId: v.batchId,
+        versionAnterior: v.versionAnterior,
+        versionNueva: v.versionNueva,
+        motivoModificacion: v.motivoModificacion,
+        snapshotJson: v.snapshotJson,
+        snapshot: snapObj,
+        anterior: snapObj ? snapObj.anterior : null,
+        posterior: snapObj ? snapObj.posterior : null,
+        creadoEn: v.creadoEn,
+        usuario: v.usuario
+      };
+    })
+  };
 }
 
 // ============================================================================

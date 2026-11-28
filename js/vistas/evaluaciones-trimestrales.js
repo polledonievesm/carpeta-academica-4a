@@ -1,9 +1,73 @@
-/* ==========================================================================
-   MÓDULO DE VISTA: EVALUACIONES TRIMESTRALES
-   ETAPA 1: Estructura, navegación modular y panel de seguimiento
-   ETAPA 2: Almacenamiento, configuración de periodos, criterios y valores
-   ETAPA 3: Recuperación y selección de registros académicos (actividades, conducta, participación, asistencia)
-   ========================================================================== */
+/**
+ * ============================================================================
+ * ARCHIVO: js/vistas/evaluaciones-trimestrales.js
+ * MÓDULO: Módulo de Vista — Evaluaciones Trimestrales
+ * PROPÓSITO GENERAL:
+ *   Provee la lógica completa de la Single Page Application (SPA) para la gestión
+ *   modular de las evaluaciones trimestrales: panel de seguimiento con avance en tiempo
+ *   real, configuración de ponderaciones, selección de actividades, cálculo preliminar,
+ *   captura individual y grupal, matriz de los 23 indicadores de desempeño integral,
+ *   mensajes personalizados para familias, sincronización con Two-Phase Staged Persistence,
+ *   cierre individual/grupal, bloqueo bidireccional, reapertura justificada e historial.
+ * 
+ * FECHA DE CREACIÓN: 27/11/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 27/11/2026
+ * 
+ * ÍNDICE DE SECCIONES:
+ *   1. Catálogos Institucionales y Constantes Canónicas.
+ *   2. Estado Local en Memoria y Persistencia Local (STORAGE_KEYS).
+ *   3. Navegación, Subvistas y Pestañas.
+ *   4. Panel de Seguimiento y Métricas (Etapa 1 y 7B).
+ *   5. Gestión y Selección de Actividades (Etapa 3).
+ *   6. Motor de Cálculo y Vista Preliminar (Etapa 4).
+ *   7. Captura Individual y Grupal (Etapa 5).
+ *   8. Desempeño Integral (23 Indicadores) y Mensajes Familiares (Etapa 6).
+ *   9. Motor de Sincronización Staged (Etapa 7A).
+ *   10. Motor de Cierre, Bloqueo, Reapertura e Historial (Etapa 7B).
+ *   11. Registro Desacoplado de Acciones en window.actions.
+ * 
+ * FUNCIONES PRINCIPALES:
+ *   initEvaluacionesTrimestrales, renderSeguimientoTab, updateTrackingStats, renderTrackingTable,
+ *   renderIndividualStudentView, renderResumenIndividual, calculateStudentFullEvaluation,
+ *   getStudentClosureStatus, evalValidateStudentEligibilityClient, EvalClosureEngine,
+ *   EvalSyncEngine, DesempenoEngine.
+ * 
+ * DEPENDENCIAS:
+ *   window.actions (registro desacoplado), window.server (transporte RPC),
+ *   window.dailyState, fullName, escapeHtml, toast.
+ * 
+ * HISTORIAL ACUMULATIVO DE MODIFICACIONES:
+ *   - 27/11/2026 (Creación inicial - Etapas 1 a 6): Estructura, panel, criterios, actividades,
+ *     cálculo, captura, matriz de desempeño (23 indicadores) y mensajes familiares.
+ *   - 27/11/2026 (Etapa 7A.3): Sincronización atómica por lotes con Two-Phase Staged Persistence,
+ *     detección de versión vigente y migración segura de borradores.
+ *   - 27/11/2026 (Etapa 7B: Cierre Trimestral Individual y Grupal):
+ *     * Implementación de 'getStudentClosureStatus' y 'evalValidateStudentEligibilityClient'.
+ *     * Creación de 'EvalClosureEngine' para cierre individual, grupal con vista previa, reapertura y auditoría.
+ *     * Actualización del panel de seguimiento para reflejar los 5 estados obligatorios (total, incompletas,
+ *       listas para cerrar, cerradas, en corrección) y porcentaje de avance.
+ *     * Bloqueo visual e interactivo de celdas y controles en captura individual, grupal y pegado masivo.
+ *     * Modales accesibles y botones táctiles optimizados (mínimo 44x44px).
+ *   - 27/11/2026 (Etapa 7B.1: Correcciones Puntuales de Cierre y Reapertura):
+ *     * Eliminación de simulaciones automáticas en producción: Sin sesión o desconectado, 'EvalClosureEngine'
+ *       rechaza explícitamente sin mutar estados ni crear versiones ficticias.
+ *     * Reconstrucción oficial del estado escolar: Implementación de 'hydrateTrimesterBundleFromServer',
+ *       tomando al servidor como fuente definitiva e inmutable de la verdad.
+ *     * Aislamiento de almacenamiento local: Claves de 'closureStore' aisladas por ciclo y grupo.
+ *     * Respeto a versión cero: Eliminación de 'syncVersion || 1', validando numéricamente versiones enteras exactas.
+ *     * Validación institucional en cliente: Verificación de cero cambios locales pendientes de sincronizar antes de cerrar.
+ *     * Soporte de reapertura individual con trimestre cerrado: Alumno en corrección editable individualmente.
+ *   - 27/11/2026 (Etapa 7B.2: Privacidad y Correcciones Finales):
+ *     * Erradicación de datos personales: Eliminación de 'CANONICAL_STUDENTS_4A' y cualquier matrícula/CURP/nombre
+ *       en archivos estáticos. Recuperación exclusiva vía servicios autenticados en tiempo de ejecución.
+ *     * Cero actividades ficticias: Eliminación de 'CANONICAL_ACTIVITIES_4A' como respaldo automático en producción.
+ *     * Hidratación robusta y aislamiento: 'hydrateTrimesterBundleFromServer' aísla versiones y solicitudes por
+ *       ciclo, grupo y trimestre; previene que respuestas tardías sobrescriban la vista actual; hidrata calificaciones,
+ *       desempeño y mensajes sin destruir borradores locales pendientes.
+ *     * Idempotencia estable: Generación determinista de 'operacionId' conservada entre reintentos; actualización
+ *       de alumnos cerrados en cierre grupal basada en resultados oficiales del servidor ('resData.cerradas').
+ * ============================================================================
+ */
 
 (function () {
   'use strict';
@@ -20,7 +84,8 @@
     desempeno: 'carpeta_eval_desempeno_v6',
     mensajes: 'carpeta_eval_mensajes_v6',
     bancoMensajes: 'carpeta_eval_banco_mensajes_v6',
-    syncMetadata: 'carpeta_eval_sync_meta_v7'
+    syncMetadata: 'carpeta_eval_sync_meta_v7',
+    closureStore: 'carpeta_eval_closure_v8'
   };
 
   // =========================================================================
@@ -152,11 +217,14 @@
     };
   }
 
-  // Actividades académicas de pruebas (desactivadas) (utilizadas si aún no hay conexión con Sheets)
-  const CANONICAL_ACTIVITIES_4A = [];
-
-  // Padrón escolar de pruebas (desactivado) (utilizada cuando aún no hay conexión remota)
-  const CANONICAL_STUDENTS_4A = [];
+  // =========================================================================
+  // PROTECCIÓN ESTRICTA DE DATOS PERSONALES (ETAPA 7B.2)
+  // Prohibido almacenar padrones de alumnos, nombres, CURP o matrículas en
+  // archivos JavaScript estáticos o públicos.
+  // El padrón escolar y las actividades académicas se obtienen EXCLUSIVAMENTE
+  // mediante servicios autenticados en tiempo de ejecución (state.students / backend).
+  // Cero actividades ficticias en producción.
+  // =========================================================================
 
   // Estado local en memoria de la vista
   const evalState = {
@@ -210,7 +278,13 @@
     bancoSearch: '',
     bancoCategory: 'all',
     bancoLevel: 'all',
-    lastDesempenoUndo: null
+    lastDesempenoUndo: null,
+
+    // Estado específico de la Etapa 7B (Cierre trimestral, bloqueo, reapertura e historial)
+    closureStore: loadClosureStore(),
+    historyStore: [],
+    selectedClosureStudentId: null,
+    groupCloseMode: 'solo_completas'
   };
 
   /**
@@ -437,6 +511,154 @@
     }
   }
 
+  // =========================================================================
+  // PERSISTENCIA DE CIERRE, BLOQUEO Y REAPERTURA (ETAPA 7B)
+  // =========================================================================
+
+  /**
+   * Obtiene la clave de almacenamiento local aislada por ciclo y grupo
+   */
+  function getClosureStoreStorageKey() {
+    const ciclo = evalState.config?.cicloEscolar || '2026-2027';
+    const grupo = evalState.config?.grupo || '4A';
+    return `${STORAGE_KEYS.closureStore}_${ciclo}_${grupo}`;
+  }
+
+  /**
+   * Carga el almacén local de estados de cierre por alumno y trimestre
+   */
+  function loadClosureStore() {
+    try {
+      const key = getClosureStoreStorageKey();
+      const raw = localStorage.getItem(key) || localStorage.getItem(STORAGE_KEYS.closureStore);
+      if (raw) return JSON.parse(raw) || { 1: {}, 2: {}, 3: {} };
+    } catch (e) {}
+    return { 1: {}, 2: {}, 3: {} };
+  }
+
+  /**
+   * Guarda el almacén local de cierre en localStorage aislado por ciclo y grupo
+   */
+  function saveClosureStore(store = evalState.closureStore) {
+    try {
+      const key = getClosureStoreStorageKey();
+      localStorage.setItem(key, JSON.stringify(store));
+      localStorage.setItem(STORAGE_KEYS.closureStore, JSON.stringify(store));
+      return true;
+    } catch (e) {
+      console.error('Error al guardar closureStore:', e);
+      return false;
+    }
+  }
+
+  /**
+   * Determina el estado de cierre institucional del alumno para el trimestre
+   * @param {string} studentId Identificador del alumno
+   * @param {number} [trimester] Trimestre
+   * @returns {{ status: string, isClosed: boolean, isCorrection: boolean, data: Object|null }}
+   */
+  function getStudentClosureStatus(studentId, trimester = evalState.trimester) {
+    const t = trimester;
+    const sId = String(studentId);
+    const ciclo = evalState.config?.cicloEscolar || '2026-2027';
+    const grupo = evalState.config?.grupo || '4A';
+    const evalKey = `${ciclo}_${grupo}_T${t}_${sId}`;
+
+    // 1. Revisar en closureStore (hidratado directamente desde los registros del servidor)
+    const cData = evalState.closureStore?.[t]?.[sId];
+    if (cData && cData.status === 'EN_CORRECCION') {
+      return { status: 'en_correccion', isClosed: false, isCorrection: true, data: cData };
+    }
+    if (cData && cData.status === 'CERRADA') {
+      return { status: 'cerrada', isClosed: true, isCorrection: false, data: cData };
+    }
+
+    // 2. Revisar en evalState.evaluations
+    const ev = evalState.evaluations[evalKey];
+    if (ev && (ev.estado === 'en_correccion' || ev.estado === 'reabierta')) {
+      return { status: 'en_correccion', isClosed: false, isCorrection: true, data: ev };
+    }
+    if (ev && ev.estado === 'cerrada') {
+      return { status: 'cerrada', isClosed: true, isCorrection: false, data: ev };
+    }
+
+    // 3. Si el periodo completo está marcado como cerrado en la configuración del trimestre:
+    const isPeriodCompleted = (evalState.config?.periodos?.[t]?.estado === 'completed');
+    if (isPeriodCompleted) {
+      return { status: 'cerrada', isClosed: true, isCorrection: false, data: { periodoCerrado: true } };
+    }
+
+    return { status: 'abierta', isClosed: false, isCorrection: false, data: null };
+  }
+
+  /**
+   * Valida en el cliente los requisitos institucionales obligatorios para el cierre
+   * @param {string} studentId Identificador del alumno
+   * @param {number} [trimester] Trimestre
+   * @returns {{ elegible: boolean, motivos: string[], validIndicatorsCount: number, charCount: number }}
+   */
+  function evalValidateStudentEligibilityClient(studentId, trimester = evalState.trimester) {
+    const t = trimester;
+    const sId = String(studentId);
+    const motivos = [];
+
+    // 0. Comprobar que no existan cambios locales pendientes de sincronizar
+    if (evalState.hasUnsavedChanges || evalState.hasUnsavedCaptura || evalState.hasUnsavedDesempeno || evalState.hasUnsavedMensajes) {
+      motivos.push('Existen cambios locales pendientes de sincronizar con el servidor.');
+    }
+
+    // 1. 4 campos formativos autorizados con calificación válida (0 a 10)
+    const evalData = calculateStudentFullEvaluation(sId, t);
+    if (!evalData || !evalData.subjects) {
+      motivos.push('Faltan calificaciones en campos formativos');
+    } else {
+      EVAL_FIELDS.forEach(f => {
+        const sub = evalData.subjects[f];
+        const grade = (sub && sub.authorizedGrade !== null && sub.authorizedGrade !== undefined)
+          ? Number(sub.authorizedGrade)
+          : null;
+        if (grade === null || isNaN(grade) || grade < 0 || grade > 10) {
+          motivos.push(`Falta calificación autorizada (0.00 a 10.00) en "${f}"`);
+        }
+      });
+    }
+
+    // 2. 23 indicadores de desempeño valorados y revisados
+    const desemp = DesempenoEngine.getStudentEvaluation(sId, t);
+    let validIndicatorsCount = 0;
+    if (desemp && desemp.ratings) {
+      INDICADORES_DESEMPENO.forEach(ind => {
+        const val = desemp.ratings[ind.id];
+        if (val && ['E', 'B', 'R', 'I', 'A'].includes(val)) {
+          validIndicatorsCount++;
+        }
+      });
+    }
+    if (validIndicatorsCount < 23) {
+      motivos.push(`Faltan indicadores de desempeño por valorar (${validIndicatorsCount} de 23 completados)`);
+    }
+    if (!desemp || desemp.isReviewed === false) {
+      motivos.push('Los 23 indicadores de desempeño deben estar confirmados en estado revisado');
+    }
+
+    // 3. Mensaje familiar no vacío y hasta 245 caracteres
+    const msg = DesempenoEngine.getStudentMessage(sId, t);
+    if (!msg || msg.isEmpty) {
+      motivos.push('Falta redactar el mensaje familiar personalizado');
+    } else if (msg.charCount > 245) {
+      motivos.push(`El mensaje familiar excede los 245 caracteres permitidos (${msg.charCount} car)`);
+    } else if (msg.isReviewed === false) {
+      motivos.push('El mensaje familiar debe estar confirmado en estado revisado');
+    }
+
+    return {
+      elegible: (motivos.length === 0),
+      motivos: motivos,
+      validIndicatorsCount,
+      charCount: msg ? msg.charCount : 0
+    };
+  }
+
   /**
    * Obtiene la clave de identificación única para la selección del trimestre actual
    */
@@ -481,9 +703,9 @@
     let classes = gs.classes || gs.activities || window.dailyState?.activities || [];
     let evaluations = gs.evaluations || [];
 
-    // Si aún no hay clases en memoria desde Sheets, usar catálogo canónico de 4.° A
-    if (!Array.isArray(classes) || classes.length === 0) {
-      classes = CANONICAL_ACTIVITIES_4A;
+    // Cero actividades ficticias en producción: si no hay actividades cargadas, permanece como arreglo vacío
+    if (!Array.isArray(classes)) {
+      classes = [];
     }
 
     // Desduplicar estrictamente por id único
@@ -541,8 +763,8 @@
   function getStudentsList() {
     let raw = (typeof state !== 'undefined' && Array.isArray(state.students) && state.students.length > 0)
       ? state.students
-      : CANONICAL_STUDENTS_4A;
-    const active = raw.filter(s => s.baja !== true && s.activo !== false);
+      : [];
+    const active = raw.filter(s => s && s.baja !== true && s.activo !== false);
 
     return active.slice().sort((a, b) => {
       const numA = resolveOfficialListNumber(a);
@@ -584,6 +806,9 @@
     renderActivitiesTab();
     renderConfigTab();
     renderCalculoPreliminar();
+
+    // Hidratar estado oficial de cierre y versiones desde el servidor
+    hydrateTrimesterBundleFromServer(evalState.trimester);
   }
 
   /**
@@ -885,6 +1110,140 @@
     if (status) status.textContent = 'Selección modificada sin guardar';
   }
 
+  let activeHydrationSequence = 0;
+
+  /**
+   * Reconstruye el estado de cierre y sincronización desde los registros consolidados del servidor.
+   * El servidor es la fuente definitiva de la verdad institucional escolar (Etapa 7B.2).
+   */
+  async function hydrateTrimesterBundleFromServer(trimester = evalState.trimester) {
+    const t = Number(trimester) || 1;
+    const ciclo = evalState.config?.cicloEscolar || '2026-2027';
+    const grupo = evalState.config?.grupo || '4A';
+    const hasSession = (typeof sessionToken === 'string' && sessionToken.length >= 8) || (typeof window.sessionToken === 'string' && window.sessionToken.length >= 8);
+    const canCallServer = (typeof window.server === 'function' && hasSession && typeof API_URL === 'string' && API_URL.length > 10);
+
+    if (!canCallServer) return null;
+
+    const currentSeq = ++activeHydrationSequence;
+
+    try {
+      const res = await window.server('getTrimesterEvaluationBundle', {
+        cicloEscolar: ciclo,
+        grupo: grupo,
+        trimestre: t
+      });
+      if (res && res.ok === true && res.data) {
+        const bundle = res.data;
+
+        // Aislar versiones estrictamente por ciclo, grupo y trimestre
+        evalState.syncVersions = evalState.syncVersions || {};
+        const scopeKey = `${ciclo}_${grupo}_T${t}`;
+        if (typeof bundle.version === 'number') {
+          evalState.syncVersions[scopeKey] = bundle.version;
+        }
+        if (evalState.trimester === t) {
+          evalState.syncVersion = (typeof evalState.syncVersions[scopeKey] === 'number') ? evalState.syncVersions[scopeKey] : 0;
+        }
+
+        if (!evalState.closureStore[t]) evalState.closureStore[t] = {};
+
+        // 1. Reconstruir estados institucionales y calificaciones consolidadas
+        if (Array.isArray(bundle.calificaciones)) {
+          const califsByStudent = {};
+          bundle.calificaciones.forEach(c => {
+            if (!califsByStudent[c.alumnoId]) califsByStudent[c.alumnoId] = [];
+            califsByStudent[c.alumnoId].push(c);
+          });
+
+          // Limpiar estados locales obsoletos para alumnos sin registros consolidados
+          for (const sId in evalState.closureStore[t]) {
+            if (!califsByStudent[sId]) {
+              delete evalState.closureStore[t][sId];
+            }
+          }
+
+          for (const sId in califsByStudent) {
+            const list = califsByStudent[sId];
+            const isClosed = list.length > 0 && list.every(c => c.status === 'CERRADA');
+            const isCorrection = list.some(c => c.status === 'EN_CORRECCION');
+            const evalKey = `${ciclo}_${grupo}_T${t}_${sId}`;
+
+            if (isClosed) {
+              evalState.closureStore[t][sId] = { status: 'CERRADA', version: evalState.syncVersions[scopeKey] || 0 };
+              if (!evalState.evaluations[evalKey]) evalState.evaluations[evalKey] = { modalidad: 'Mixta' };
+              evalState.evaluations[evalKey].estado = 'cerrada';
+            } else if (isCorrection) {
+              evalState.closureStore[t][sId] = { status: 'EN_CORRECCION', version: evalState.syncVersions[scopeKey] || 0 };
+              if (!evalState.evaluations[evalKey]) evalState.evaluations[evalKey] = { modalidad: 'Mixta' };
+              evalState.evaluations[evalKey].estado = 'en_correccion';
+            } else {
+              delete evalState.closureStore[t][sId];
+              if (evalState.evaluations[evalKey]) evalState.evaluations[evalKey].estado = 'abierta';
+            }
+          }
+          saveClosureStore();
+        }
+
+        // 2. Hidratar desempeño integral consolidado (sin destruir borradores locales pendientes)
+        if (Array.isArray(bundle.desempeno)) {
+          if (!evalState.desempenoStore) evalState.desempenoStore = {};
+          if (!evalState.desempenoStore[t]) evalState.desempenoStore[t] = {};
+          bundle.desempeno.forEach(d => {
+            const sId = String(d.alumnoId);
+            if (!evalState.desempenoStore[t][sId] || !evalState.desempenoStore[t][sId].isDirty) {
+              let ratings = {};
+              try { ratings = typeof d.valoracion === 'string' ? JSON.parse(d.valoracion) : (d.valoracion || {}); } catch(e) {}
+              evalState.desempenoStore[t][sId] = {
+                ratings: ratings,
+                isReviewed: d.estadoRevision === 'revisado',
+                requiresReview: d.estadoRevision !== 'revisado',
+                updatedAt: d.actualizadoEn || d.creadoEn || new Date().toISOString(),
+                isDirty: false
+              };
+            }
+          });
+          saveDesempenoStore();
+        }
+
+        // 3. Hidratar mensajes familiares consolidados (sin destruir borradores locales pendientes)
+        if (Array.isArray(bundle.mensajes)) {
+          if (!evalState.mensajesStore) evalState.mensajesStore = {};
+          if (!evalState.mensajesStore[t]) evalState.mensajesStore[t] = {};
+          bundle.mensajes.forEach(m => {
+            const sId = String(m.alumnoId);
+            if (!evalState.mensajesStore[t][sId] || !evalState.mensajesStore[t][sId].isDirty) {
+              evalState.mensajesStore[t][sId] = {
+                mensaje: String(m.mensaje || ''),
+                isReviewed: m.estadoRevision === 'revisado',
+                updatedAt: m.actualizadoEn || m.creadoEn || new Date().toISOString(),
+                isDirty: false
+              };
+            }
+          });
+          saveMensajesStore();
+        }
+
+        // 4. Si la configuración consolidada marca el periodo como cerrado:
+        if (bundle.config && bundle.config.estadoPeriodo === 'cerrado' && evalState.config?.periodos?.[t]) {
+          evalState.config.periodos[t].estado = 'completed';
+          saveConfigStore();
+        }
+
+        // 5. Independencia de solicitudes entre trimestres:
+        // Solo actualizar vistas interactivas si la respuesta coincide con la solicitud más reciente y el trimestre visible
+        if (currentSeq === activeHydrationSequence && evalState.trimester === t) {
+          renderTrackingPanel();
+          renderTrimesterSelector();
+        }
+        return bundle;
+      }
+    } catch (err) {
+      console.warn('[EvaluacionesTrimestrales] No se pudo hidratar bundle desde servidor:', err);
+    }
+    return null;
+  }
+
   /**
    * Cambia de trimestre seleccionado en la barra superior
    * @param {number} trimesterNum 
@@ -904,6 +1263,9 @@
     } else if (evalState.activeTab === 'captura-individual') {
       renderCapturaIndividual();
     }
+
+    // Hidratar en segundo plano desde el servidor si hay sesión activa
+    hydrateTrimesterBundleFromServer(num);
 
     if (typeof toast === 'function') {
       toast(`Mostrando registros del ${evalState.config.periodos[num].nombre}.`);
@@ -1024,7 +1386,45 @@
     });
   }
 
+  /**
+   * Garantiza que la barra de herramientas táctil de acciones de cierre esté presente en el DOM
+   */
+  function ensureTrackingToolbarInDom() {
+    const tableContainer = document.getElementById('evalStudentsTableBody')?.closest('.card') || document.querySelector('.eval-table-container');
+    if (!tableContainer) return;
+    let toolbar = document.getElementById('evalTrackingToolbarContainer');
+    if (!toolbar) {
+      toolbar = document.createElement('div');
+      toolbar.id = 'evalTrackingToolbarContainer';
+      toolbar.className = 'eval-tracking-toolbar';
+      tableContainer.parentNode.insertBefore(toolbar, tableContainer);
+    }
+
+    const t = evalState.trimester;
+    const isTrimesterClosed = (evalState.config?.periodos?.[t]?.estado === 'completed' || evalState.config?.periodos?.[t]?.estado === 'cerrado');
+
+    toolbar.innerHTML = `
+      <div style="display: flex; align-items: center; gap: 8px;">
+        <span style="font-size: 13px; font-weight: 800; color: var(--navy);">Gestión de Cierre · Trimestre ${t}:</span>
+        ${isTrimesterClosed ? '<span class="eval-student-locked-badge">🔒 Trimestre Cerrado Oficialmente</span>' : ''}
+      </div>
+      <div class="eval-tracking-actions-group">
+        <button type="button" class="btn eval-btn-tactile" data-action="eval-open-pending-modal" title="Consultar requisitos pendientes de los alumnos">
+          📋 Consultar Pendientes
+        </button>
+        <button type="button" class="btn primary eval-btn-tactile" data-action="eval-open-group-close-modal" title="Abrir asistente de cierre grupal con vista previa">
+          ⚙️ Cierre Grupal
+        </button>
+        <button type="button" class="btn secondary eval-btn-tactile" data-action="eval-view-trimester-history" title="Consultar historial inmutable de auditoría del trimestre">
+          📜 Historial
+        </button>
+      </div>
+    `;
+  }
+
   function renderTrackingPanel() {
+    ensureClosureModalsInDom();
+    ensureTrackingToolbarInDom();
     updateTrackingStats();
     renderTrackingTable();
   }
@@ -1033,38 +1433,33 @@
     const students = getStudentsList();
     const total = students.length;
 
-    let evaluados = 0;
-    let pendientes = total;
-    let incompletas = 0;
+    let cerradas = 0;
+    let enCorreccion = 0;
     let listas = 0;
-    let publicadas = 0;
+    let incompletas = 0;
+    let pendientes = 0;
 
     const t = evalState.trimester;
-    const ciclo = evalState.config.cicloEscolar;
-    const grupo = evalState.config.grupo;
 
     students.forEach(s => {
-      const evalKey = `${ciclo}_${grupo}_T${t}_${s.id}`;
-      const ev = evalState.evaluations[evalKey];
-      if (ev) {
-        if (ev.estado === 'publicada') {
-          publicadas++;
-          evaluados++;
-          pendientes--;
-        } else if (ev.estado === 'cerrada') {
-          evaluados++;
-          pendientes--;
-        } else if (ev.estado === 'lista') {
+      const cStatus = getStudentClosureStatus(s.id, t);
+      if (cStatus.isClosed) {
+        cerradas++;
+      } else if (cStatus.isCorrection) {
+        enCorreccion++;
+      } else {
+        const overall = DesempenoEngine.getStudentOverallStatus(s.id, t);
+        if (overall.isReadyToClose) {
           listas++;
-          pendientes--;
-        } else if (ev.estado === 'borrador') {
+        } else if (overall.code === 'incompleta') {
           incompletas++;
-          pendientes--;
+        } else {
+          pendientes++;
         }
       }
     });
 
-    const pct = total > 0 ? Math.round((evaluados / total) * 100) : 0;
+    const pct = total > 0 ? Math.round((cerradas / total) * 100) : 0;
 
     const setTxt = (id, txt) => {
       const el = document.getElementById(id);
@@ -1072,12 +1467,12 @@
     };
 
     setTxt('evalStatTotal', total);
-    setTxt('evalStatEvaluados', evaluados);
-    setTxt('evalStatEvaluadosPct', `${pct}% del grupo`);
+    setTxt('evalStatEvaluados', cerradas);
+    setTxt('evalStatEvaluadosPct', `${pct}% cerradas`);
     setTxt('evalStatPendientes', pendientes);
     setTxt('evalStatIncompletas', incompletas);
     setTxt('evalStatListas', listas);
-    setTxt('evalStatPublicadas', publicadas);
+    setTxt('evalStatPublicadas', enCorreccion);
 
     setTxt('evalProgressText', `${pct}%`);
     const progressFill = document.getElementById('evalProgressBarFill');
@@ -1093,19 +1488,23 @@
     const filter = evalState.statusFilter;
 
     const t = evalState.trimester;
-    const ciclo = evalState.config.cicloEscolar;
-    const grupo = evalState.config.grupo;
+    const ciclo = evalState.config?.cicloEscolar || '2026-2027';
+    const grupo = evalState.config?.grupo || '4A';
 
     const filtered = students.filter(s => {
       const name = (typeof fullName === 'function' ? fullName(s) : (s.nombreCompleto || s.nombres || '')).toLowerCase();
       const num = String(resolveOfficialListNumber(s));
       if (q && !name.includes(q) && num !== q) return false;
 
-      const evalKey = `${ciclo}_${grupo}_T${t}_${s.id}`;
-      const ev = evalState.evaluations[evalKey];
-      const status = ev ? ev.estado : 'pendiente';
-      if (filter && status !== filter) return false;
+      const cStatus = getStudentClosureStatus(s.id, t);
+      const overall = DesempenoEngine.getStudentOverallStatus(s.id, t);
+      let resolvedStatus = 'pendiente';
+      if (cStatus.isClosed) resolvedStatus = 'cerrada';
+      else if (cStatus.isCorrection) resolvedStatus = 'en_correccion';
+      else if (overall.isReadyToClose) resolvedStatus = 'lista';
+      else if (overall.code === 'incompleta') resolvedStatus = 'borrador';
 
+      if (filter && resolvedStatus !== filter) return false;
       return true;
     });
 
@@ -1125,28 +1524,35 @@
       const initials = (s.nombres ? s.nombres[0] : (sName[0] || 'A')).toUpperCase();
       const numLista = resolveOfficialListNumber(s);
 
-      const evalKey = `${ciclo}_${grupo}_T${t}_${s.id}`;
-      const ev = evalState.evaluations[evalKey] || {
-        modalidad: 'Mixta',
-        campos: { lenguajes: false, saberes: false, etica: false, humano: false },
-        indicadores: 0,
-        mensaje: false,
-        estado: 'pendiente'
-      };
+      const cStatus = getStudentClosureStatus(s.id, t);
+      const evalData = calculateStudentFullEvaluation(s.id, t);
+      const desemp = DesempenoEngine.getStudentEvaluation(s.id, t);
+      const msg = DesempenoEngine.getStudentMessage(s.id, t);
+      const overall = DesempenoEngine.getStudentOverallStatus(s.id, t);
 
-      const statusMap = {
-        'pendiente': { label: 'Pendiente', cls: 'status-pending' },
-        'borrador': { label: 'En borrador', cls: 'status-review' },
-        'lista': { label: 'Lista para cerrar', cls: 'status-in-progress' },
-        'cerrada': { label: 'Cerrada', cls: 'status-completed' },
-        'publicada': { label: 'Publicada', cls: 'status-published' }
-      };
+      let statusObj = { label: 'Pendiente', cls: 'status-pending' };
+      if (cStatus.isClosed) {
+        statusObj = { label: '🔒 Cerrada', cls: 'status-completed' };
+      } else if (cStatus.isCorrection) {
+        statusObj = { label: '⚠️ En corrección', cls: 'status-correction' };
+      } else if (overall.isReadyToClose) {
+        statusObj = { label: '✓ Lista para cerrar', cls: 'status-ready' };
+      } else if (overall.code === 'incompleta') {
+        statusObj = { label: 'Incompleta', cls: 'status-incomplete' };
+      }
 
-      const currentStatus = statusMap[ev.estado] || statusMap['pendiente'];
+      const isL = Boolean(evalData?.subjects?.['Lenguajes']?.isAuthorized);
+      const isS = Boolean(evalData?.subjects?.['Saberes y Pensamiento Científico']?.isAuthorized);
+      const isE = Boolean(evalData?.subjects?.['Ética, Naturaleza y Sociedades']?.isAuthorized);
+      const isH = Boolean(evalData?.subjects?.['De lo Humano y lo Comunitario']?.isAuthorized);
+
+      const indicatorsDone = desemp ? desemp.completedCount : 0;
+      const isIndicatorsReviewed = desemp ? (desemp.isReviewed !== false) : false;
+      const isMsgWritten = Boolean(msg && !msg.isEmpty && msg.isValid);
 
       return `
         <tr data-student-id="${s.id}">
-          <td style="font-weight: 800; color: var(--navy);">${numLista}</td>
+          <td style="font-weight: 800; color: var(--navy);">${numLista < 10 ? '0' + numLista : numLista}</td>
           <td>
             <div class="eval-student-cell">
               <span class="eval-student-avatar">${initials}</span>
@@ -1158,36 +1564,51 @@
           </td>
           <td>
             <span class="badge" style="background: #f4f8fb; color: var(--navy); border: 1px solid var(--line); font-size: 11px;">
-              ${ev.modalidad || 'Mixta'}
+              ${evalData?.calcMode?.toUpperCase() || 'MIXTA'}
             </span>
           </td>
           <td>
             <div class="eval-fields-pills" title="L: Lenguajes · S: Saberes · E: Ética · H: De lo Humano">
-              <span class="eval-field-pill ${ev.campos?.lenguajes ? 'completed' : ''}" title="Lenguajes">L</span>
-              <span class="eval-field-pill ${ev.campos?.saberes ? 'completed' : ''}" title="Saberes y Pensamiento Científico">S</span>
-              <span class="eval-field-pill ${ev.campos?.etica ? 'completed' : ''}" title="Ética, Naturaleza y Sociedades">E</span>
-              <span class="eval-field-pill ${ev.campos?.humano ? 'completed' : ''}" title="De lo Humano y lo Comunitario">H</span>
+              <span class="eval-field-pill ${isL ? 'completed' : ''}" title="Lenguajes: ${isL ? 'Autorizada' : 'Pendiente'}">L</span>
+              <span class="eval-field-pill ${isS ? 'completed' : ''}" title="Saberes: ${isS ? 'Autorizada' : 'Pendiente'}">S</span>
+              <span class="eval-field-pill ${isE ? 'completed' : ''}" title="Ética: ${isE ? 'Autorizada' : 'Pendiente'}">E</span>
+              <span class="eval-field-pill ${isH ? 'completed' : ''}" title="De lo Humano: ${isH ? 'Autorizada' : 'Pendiente'}">H</span>
             </div>
           </td>
           <td>
-            <span class="eval-indicators-count ${ev.indicadores === 23 ? 'complete' : ''}" title="${ev.indicadores} de 23 indicadores evaluados">
-              ${ev.indicadores} / 23
+            <span class="eval-indicators-count ${indicatorsDone === 23 && isIndicatorsReviewed ? 'complete' : ''}" 
+                  title="${indicatorsDone} de 23 indicadores evaluados ${isIndicatorsReviewed ? '(Revisados)' : '(Pendiente revisión)'}">
+              ${indicatorsDone} / 23 ${isIndicatorsReviewed ? '✓' : ''}
             </span>
           </td>
           <td>
-            <span class="eval-msg-status ${ev.mensaje ? 'done' : ''}">
-              ${ev.mensaje ? '✓ Redactado' : '— Pendiente'}
+            <span class="eval-msg-status ${isMsgWritten ? 'done' : ''}">
+              ${isMsgWritten ? `✓ ${msg.charCount} car` : '— Pendiente'}
             </span>
           </td>
           <td>
-            <span class="eval-status-pill ${currentStatus.cls}" style="font-size: 11px; padding: 3px 8px;">
-              ${currentStatus.label}
+            <span class="eval-status-pill ${statusObj.cls}" style="font-size: 11px; padding: 4px 8px;">
+              ${statusObj.label}
             </span>
           </td>
           <td style="text-align: right;">
-            <button class="btn small primary" data-action="eval-open-student" data-id="${s.id}" title="Evaluar alumno">
-              Evaluar
-            </button>
+            <div style="display: flex; gap: 4px; justify-content: flex-end; flex-wrap: wrap;">
+              <button class="btn small primary eval-btn-tactile" data-action="eval-open-student" data-id="${s.id}" title="Abrir captura del alumno">
+                Evaluar
+              </button>
+              <button class="btn small eval-btn-tactile" data-action="eval-open-student-requirements" data-student-id="${s.id}" title="Ver requisitos institucionales">
+                📋
+              </button>
+              ${cStatus.isClosed 
+                ? `<button class="btn small eval-btn-tactile" data-action="eval-open-reopen-modal" data-student-id="${s.id}" title="Reabrir evaluación para corrección" style="color: #dc2626; border-color: #fca5a5;">
+                     🔓 Reabrir
+                   </button>` 
+                : (overall.isReadyToClose 
+                    ? `<button class="btn small eval-btn-tactile" data-action="eval-close-individual-student" data-student-id="${s.id}" title="Cerrar evaluación ahora" style="background: #166534; color: #fff;">
+                         🔒 Cerrar
+                       </button>` 
+                    : '')}
+            </div>
           </td>
         </tr>
       `;
@@ -3270,6 +3691,8 @@
       const num = resolveOfficialListNumber(s);
       const name = s.apellidos ? `${s.apellidos} ${s.nombres || ''}` : (s.nombre || 'Alumno');
       const evalData = calculateStudentFullEvaluation(s.id, t);
+      const cStatus = getStudentClosureStatus(s.id, t);
+      const isLocked = Boolean(cStatus && cStatus.isClosed);
 
       let capturedCount = 0;
 
@@ -3283,6 +3706,7 @@
         if (val === '') cellClass += ' cell-empty';
         else if (Number(val) === 0) cellClass += ' cell-zero';
         else if (isAuth) cellClass += ' cell-authorized';
+        if (isLocked) cellClass += ' eval-cell-locked';
 
         return `
           <td style="text-align: center;">
@@ -3294,13 +3718,16 @@
                    data-field="${field}"
                    data-row="${rowIdx}" 
                    data-col="${colIdx}"
-                   title="${field}: ${val !== '' ? val : 'Pendiente de examen'}">
+                   ${isLocked ? 'disabled readonly' : ''}
+                   title="${isLocked ? 'Evaluación cerrada institucionalmente 🔒' : (field + ': ' + (val !== '' ? val : 'Pendiente de examen'))}">
           </td>
         `;
       }).join('');
 
       let statusBadge = '<span class="eval-status-pill status-pending" style="font-size: 11px;">Pendiente</span>';
-      if (capturedCount === 4) {
+      if (isLocked) {
+        statusBadge = '<span class="eval-status-pill status-completed" style="font-size: 11px;">🔒 Cerrada</span>';
+      } else if (capturedCount === 4) {
         statusBadge = '<span class="eval-status-pill status-completed" style="font-size: 11px;">4 exámenes ✓</span>';
       } else if (capturedCount > 0) {
         statusBadge = `<span class="eval-status-pill status-review" style="font-size: 11px;">${capturedCount} de 4</span>`;
@@ -3309,7 +3736,7 @@
       html += `
         <tr>
           <td class="eval-sticky-col" style="text-align: center; font-weight: 800; color: var(--navy);">${num < 10 ? '0' + num : num}</td>
-          <td class="eval-sticky-col" style="font-weight: 700; color: var(--navy);">${name}</td>
+          <td class="eval-sticky-col" style="font-weight: 700; color: var(--navy);">${name}${isLocked ? ' <span title="Cerrada">🔒</span>' : ''}</td>
           ${cellInputsHtml}
           <td style="text-align: center;">${statusBadge}</td>
         </tr>
@@ -3352,6 +3779,8 @@
       const evalData = calculateStudentFullEvaluation(s.id, t);
       const sub = evalData.subjects[subject];
       const fieldData = sub.fieldData;
+      const cStatus = getStudentClosureStatus(s.id, t);
+      const isLocked = Boolean(cStatus && cStatus.isClosed);
 
       const criteriaCells = activeCriteria.map((c, colIdx) => {
         const item = sub.breakdown?.[c.id];
@@ -3361,14 +3790,15 @@
           return `
             <td style="text-align: center;">
               <input type="number" step="0.1" min="0" max="10" 
-                     class="eval-cell-input ${exVal === '' ? 'cell-empty' : ''}" 
+                     class="eval-cell-input ${exVal === '' ? 'cell-empty' : ''} ${isLocked ? 'eval-cell-locked' : ''}" 
                      value="${exVal}" 
                      placeholder="—"
                      data-student-id="${s.id}" 
                      data-field="${subject}"
                      data-row="${rowIdx}" 
                      data-col="${colIdx}"
-                     title="Examen: ${exVal}">
+                     ${isLocked ? 'disabled readonly' : ''}
+                     title="${isLocked ? 'Evaluación cerrada institucionalmente 🔒' : ('Examen: ' + exVal)}">
             </td>
           `;
         }
@@ -3379,7 +3809,9 @@
       }).join('');
 
       let statusPill = '<span class="eval-status-pill status-pending" style="font-size: 11px;">Incompleto</span>';
-      if (sub.isAuthorized) {
+      if (isLocked) {
+        statusPill = '<span class="eval-status-pill status-completed" style="font-size: 11px;">🔒 Cerrado</span>';
+      } else if (sub.isAuthorized) {
         statusPill = '<span class="eval-status-pill status-completed" style="font-size: 11px;">Autorizado ✓</span>';
       } else if (sub.isComplete) {
         statusPill = '<span class="eval-status-pill status-review" style="font-size: 11px;">Calculado</span>';
@@ -3388,7 +3820,7 @@
       html += `
         <tr>
           <td class="eval-sticky-col" style="text-align: center; font-weight: 800; color: var(--navy);">${num < 10 ? '0' + num : num}</td>
-          <td class="eval-sticky-col" style="font-weight: 700; color: var(--navy);">${name}</td>
+          <td class="eval-sticky-col" style="font-weight: 700; color: var(--navy);">${name}${isLocked ? ' <span title="Cerrada">🔒</span>' : ''}</td>
           <td style="text-align: center;">
             <span class="badge" style="font-size: 10px; text-transform: uppercase;">${fieldData.mode}</span>
           </td>
@@ -3564,18 +3996,66 @@
     const profileBar = document.getElementById('evalIndStudentProfileBar');
     const t = evalState.trimester;
     const evalData = calculateStudentFullEvaluation(student.id, t);
+    const cStatus = getStudentClosureStatus(student.id, t);
 
     if (profileBar) {
+      let statusBadgeHtml = '';
+      if (cStatus.isClosed) {
+        statusBadgeHtml = '<span class="eval-status-pill status-completed">🔒 Evaluación Cerrada</span>';
+      } else if (cStatus.isCorrection) {
+        statusBadgeHtml = '<span class="eval-status-pill status-correction">⚠️ En corrección</span>';
+      } else if (evalData.isAllAuthorized) {
+        statusBadgeHtml = '<span class="eval-status-pill status-ready">Calificaciones autorizadas ✓</span>';
+      } else {
+        statusBadgeHtml = '<span class="eval-status-pill status-pending">En proceso de captura</span>';
+      }
+
+      let bannerHtml = '';
+      if (cStatus.isClosed) {
+        bannerHtml = `
+          <div style="width: 100%; margin-top: 10px;">
+            <div class="eval-locked-banner">
+              <div>
+                <b style="color: #1b7c4b; font-size: 13px;">🔒 Evaluación Cerrada Institucionalmente</b>
+                <p style="margin: 2px 0 0; font-size: 11px; color: #166534;">
+                  Esta evaluación está sellada y protegida contra modificaciones accidentales. Para editarla solicite una reapertura justificada.
+                </p>
+              </div>
+              <div style="display: flex; gap: 8px;">
+                <button type="button" class="btn secondary eval-btn-tactile" data-action="eval-view-student-history" data-student-id="${student.id}" title="Ver historial">
+                  📜 Historial
+                </button>
+                <button type="button" class="btn primary eval-btn-tactile" data-action="eval-open-reopen-modal" data-student-id="${student.id}" style="background: #dc2626; border-color: #dc2626;" title="Reabrir evaluación">
+                  🔓 Reabrir
+                </button>
+              </div>
+            </div>
+          </div>
+        `;
+      } else if (cStatus.isCorrection) {
+        bannerHtml = `
+          <div style="width: 100%; margin-top: 10px;">
+            <div class="eval-correction-banner">
+              <b style="color: #a46d00; font-size: 13px;">⚠️ Evaluación en Corrección / Reabierta:</b>
+              <p style="margin: 2px 0 0; font-size: 11px; color: #78350f;">
+                Motivo: <em>${escapeHtml(cStatus.data?.motivoReapertura || 'Reapertura autorizada')}</em>. Es obligatorio revisar y confirmar nuevamente los 23 indicadores antes de volver a cerrar.
+              </p>
+            </div>
+          </div>
+        `;
+      }
+
       profileBar.innerHTML = `
-        <div>
-          <h3 style="margin: 0; font-size: 16px; color: var(--navy);">${num < 10 ? '0' + num : num}. ${fullNameText}</h3>
-          <span class="muted" style="font-size: 12px;">Lista # ${num} · Matrícula / CURP: ${student.curp || student.matricula || student.id}</span>
-        </div>
-        <div style="display: flex; gap: 8px; align-items: center;">
-          <span class="eval-status-pill ${evalData.isAllAuthorized ? 'status-completed' : 'status-pending'}">
-            ${evalData.isAllAuthorized ? 'Evaluación autorizada ✓' : 'En proceso de captura'}
-          </span>
-          <span class="badge">Trimestre ${t}</span>
+        <div style="display: flex; justify-content: space-between; align-items: flex-start; width: 100%; flex-wrap: wrap; gap: 8px;">
+          <div>
+            <h3 style="margin: 0; font-size: 16px; color: var(--navy);">${num < 10 ? '0' + num : num}. ${fullNameText}</h3>
+            <span class="muted" style="font-size: 12px;">Lista # ${num} · Matrícula / CURP: ${student.curp || student.matricula || student.id}</span>
+          </div>
+          <div style="display: flex; gap: 8px; align-items: center;">
+            ${statusBadgeHtml}
+            <span class="badge">Trimestre ${t}</span>
+          </div>
+          ${bannerHtml}
         </div>
       `;
     }
@@ -3588,12 +4068,13 @@
         const fieldData = sub.fieldData;
         const examVal = fieldData.manualExam !== null && fieldData.manualExam !== undefined ? fieldData.manualExam : '';
         const isAuth = sub.isAuthorized;
+        const isLocked = cStatus.isClosed;
 
         return `
-          <div class="eval-ind-subject-card">
+          <div class="eval-ind-subject-card ${isLocked ? 'eval-locked-overlay' : ''}">
             <div class="eval-ind-subject-header">
               <div>
-                <h4 style="margin: 0; font-size: 15px; color: var(--navy);">${field}</h4>
+                <h4 style="margin: 0; font-size: 15px; color: var(--navy);">${field} ${isLocked ? '🔒' : ''}</h4>
                 <span class="muted" style="font-size: 11px;">Modalidad: ${fieldData.mode.toUpperCase()}</span>
               </div>
               <span class="eval-status-pill ${isAuth ? 'status-completed' : (sub.isComplete ? 'status-review' : 'status-pending')}" style="font-size: 11px;">
@@ -3612,9 +4093,10 @@
                 <label for="evalIndExam_${student.id}_${field}" style="font-size: 11px; font-weight: 700; color: var(--muted); display: block;">Examen escrito:</label>
                 <input type="number" step="0.1" min="0" max="10" 
                        id="evalIndExam_${student.id}_${field}"
-                       class="eval-cell-input ${examVal === '' ? 'cell-empty' : ''}" 
+                       class="eval-cell-input ${examVal === '' ? 'cell-empty' : ''} ${isLocked ? 'eval-cell-locked' : ''}" 
                        value="${examVal}" 
                        placeholder="—"
+                       ${isLocked ? 'disabled readonly' : ''}
                        data-action="eval-ind-exam-change" 
                        data-student-id="${student.id}" 
                        data-field="${field}">
@@ -3627,6 +4109,7 @@
                       data-action="eval-authorize-subject" 
                       data-student-id="${student.id}" 
                       data-field="${field}" 
+                      ${isLocked ? 'disabled style="pointer-events: none; opacity: 0.5;"' : ''}
                       title="${isAuth ? 'Calificación autorizada' : 'Autorizar calificación definitiva'}">
                 ${isAuth ? '✓ Autorizada' : 'Autorizar campo'}
               </button>
@@ -4309,7 +4792,7 @@
         ciclo: cfg.cicloEscolar || '2026-2027',
         grupo: cfg.grupo || '4.° A',
         trimestre: t,
-        version: evalState.syncVersion || 1,
+        version: (typeof evalState.syncVersion === 'number') ? evalState.syncVersion : 0,
         config: {
           inicio: cfg.periodos?.[t]?.inicio || '',
           fin: cfg.periodos?.[t]?.fin || '',
@@ -4536,6 +5019,951 @@
     }
   };
 
+  // =========================================================================
+  // SECCIÓN 10: MOTOR DE CIERRE TRIMESTRAL, BLOQUEO, REAPERTURA E HISTORIAL (ETAPA 7B)
+  // =========================================================================
+
+  /**
+   * Motor de gestión institucional de cierres y reaperturas
+   */
+  const EvalClosureEngine = {
+    /**
+     * Genera un identificador idempotente determinista y estable (Etapa 7B.2)
+     */
+    generateOperationId(tipo, ciclo, grupo, t, targetId, fingerprint) {
+      const base = `${tipo}_${ciclo}_${grupo}_T${t}_${targetId || 'ALL'}`;
+      let hash = 0;
+      const str = `${base}_${fingerprint || ''}`;
+      for (let i = 0; i < str.length; i++) {
+        hash = ((hash << 5) - hash) + str.charCodeAt(i);
+        hash |= 0;
+      }
+      const hex = Math.abs(hash).toString(16).padStart(8, '0');
+      return `OP_${base}_${hex}`;
+    },
+    /**
+     * Reconstruye el estado de cierre y sincronización desde el servidor
+     */
+    async hydrateFromServer(trimester = evalState.trimester) {
+      return await hydrateTrimesterBundleFromServer(trimester);
+    },
+
+    /**
+     * Ejecuta el cierre individual de la evaluación de un alumno
+     */
+    async closeIndividual(studentId, motivo = '') {
+      const sId = String(studentId);
+      const t = evalState.trimester;
+      const ciclo = evalState.config?.cicloEscolar || '2026-2027';
+      const grupo = evalState.config?.grupo || '4A';
+
+      // 1. Validar en cliente
+      const check = evalValidateStudentEligibilityClient(sId, t);
+      if (!check.elegible) {
+        if (typeof toast === 'function') {
+          toast('No se puede cerrar la evaluación: ' + check.motivos.join('; '));
+        }
+        openStudentRequirementsModal(sId);
+        return { success: false, motivos: check.motivos };
+      }
+
+      // 2. Ejecutar exclusivamente vía servidor autenticado
+      let serverRes = null;
+      const isTestEnv = (window.__EVAL_TEST_ENV__ === true);
+      const hasSession = (typeof sessionToken === 'string' && sessionToken.length >= 8) || (typeof window.sessionToken === 'string' && window.sessionToken.length >= 8);
+      const canCallServer = (typeof window.server === 'function' && hasSession && typeof API_URL === 'string' && API_URL.length > 10);
+
+      if (!canCallServer && !isTestEnv) {
+        if (typeof toast === 'function') toast('No se puede cerrar la evaluación: Se requiere sesión docente activa y conexión con el servidor.');
+        return { success: false, error: 'NO_SESSION_OR_OFFLINE' };
+      }
+
+      const opId = this.generateOperationId('CLOSE', ciclo, grupo, t, sId, (typeof evalState.syncVersion === 'number' ? evalState.syncVersion : 0) + '_' + (motivo || ''));
+      if (canCallServer) {
+        try {
+          serverRes = await window.server('closeStudentEvaluation', {
+            cicloEscolar: ciclo,
+            grupo: grupo,
+            trimestre: t,
+            alumnoId: sId,
+            baseVersion: (typeof evalState.syncVersion === 'number') ? evalState.syncVersion : 0,
+            motivo: motivo || 'Cierre individual formal de evaluación trimestral',
+            operacionId: opId
+          });
+        } catch (err) {
+          if (typeof toast === 'function') toast('Error al cerrar evaluación: ' + err.message);
+          return { success: false, error: err.message };
+        }
+      } else if (isTestEnv) {
+        const curVer = (typeof evalState.syncVersion === 'number') ? evalState.syncVersion : 0;
+        serverRes = {
+          ok: true,
+          data: {
+            batchId: 'CLOSE_TEST_' + Date.now(),
+            version: curVer + 1,
+            studentId: sId,
+            status: 'CERRADA'
+          }
+        };
+      }
+
+      if (serverRes && serverRes.ok === true && serverRes.data) {
+        const resData = serverRes.data;
+        evalState.syncVersion = (typeof resData.version === 'number') ? resData.version : ((typeof evalState.syncVersion === 'number' ? evalState.syncVersion : 0) + 1);
+
+        if (!evalState.closureStore[t]) evalState.closureStore[t] = {};
+        evalState.closureStore[t][sId] = {
+          status: 'CERRADA',
+          cerradoEn: new Date().toISOString(),
+          version: evalState.syncVersion
+        };
+        saveClosureStore();
+
+        const evalKey = `${ciclo}_${grupo}_T${t}_${sId}`;
+        if (!evalState.evaluations[evalKey]) {
+          evalState.evaluations[evalKey] = { modalidad: 'Mixta', estado: 'cerrada' };
+        } else {
+          evalState.evaluations[evalKey].estado = 'cerrada';
+        }
+        saveEvaluationsStore();
+
+        evalState.historyStore.unshift({
+          id: 'HIST_' + Date.now(),
+          cicloEscolar: ciclo,
+          grupo: grupo,
+          trimestre: t,
+          alumnoId: sId,
+          tipoOperacion: 'cierre_individual',
+          versionAnterior: evalState.syncVersion - 1,
+          versionNueva: evalState.syncVersion,
+          motivoModificacion: motivo || 'Cierre individual formal de evaluación trimestral',
+          creadoEn: new Date().toISOString(),
+          usuario: 'docente'
+        });
+
+        if (typeof toast === 'function') toast('✓ Evaluación del alumno cerrada y sellada exitosamente.');
+        renderTrackingPanel();
+        if (evalState.activeTab === 'captura-individual' && evalState.indStudentId === sId) {
+          const sObj = getStudentsList().find(st => st.id === sId);
+          renderIndividualStudentView(sObj, t);
+        }
+        return { success: true, data: resData };
+      } else {
+        const errMsg = serverRes?.error || 'No se pudo cerrar la evaluación.';
+        if (typeof toast === 'function') toast('Error: ' + errMsg);
+        return { success: false, error: errMsg };
+      }
+    },
+
+    /**
+     * Ejecuta la reapertura controlada con motivo obligatorio
+     */
+    async reopenIndividual(studentId, motivo) {
+      const sId = String(studentId);
+      const t = evalState.trimester;
+      const ciclo = evalState.config?.cicloEscolar || '2026-2027';
+      const grupo = evalState.config?.grupo || '4A';
+
+      if (!motivo || motivo.trim().length < 10) {
+        if (typeof toast === 'function') toast('El motivo de reapertura debe contener al menos 10 caracteres.');
+        return { success: false, error: 'MOTIVO_INVALIDO' };
+      }
+
+      let serverRes = null;
+      const isTestEnv = (window.__EVAL_TEST_ENV__ === true);
+      const hasSession = (typeof sessionToken === 'string' && sessionToken.length >= 8) || (typeof window.sessionToken === 'string' && window.sessionToken.length >= 8);
+      const canCallServer = (typeof window.server === 'function' && hasSession && typeof API_URL === 'string' && API_URL.length > 10);
+
+      if (!canCallServer && !isTestEnv) {
+        if (typeof toast === 'function') toast('No se puede reabrir la evaluación: Se requiere sesión docente activa y conexión con el servidor.');
+        return { success: false, error: 'NO_SESSION_OR_OFFLINE' };
+      }
+
+      const opId = this.generateOperationId('REOPEN', ciclo, grupo, t, sId, (typeof evalState.syncVersion === 'number' ? evalState.syncVersion : 0) + '_' + motivo.trim());
+      if (canCallServer) {
+        try {
+          serverRes = await window.server('reopenStudentEvaluation', {
+            cicloEscolar: ciclo,
+            grupo: grupo,
+            trimestre: t,
+            alumnoId: sId,
+            baseVersion: (typeof evalState.syncVersion === 'number') ? evalState.syncVersion : 0,
+            motivo: motivo.trim(),
+            operacionId: opId
+          });
+        } catch (err) {
+          if (typeof toast === 'function') toast('Error al reabrir evaluación: ' + err.message);
+          return { success: false, error: err.message };
+        }
+      } else if (isTestEnv) {
+        const curVer = (typeof evalState.syncVersion === 'number') ? evalState.syncVersion : 0;
+        serverRes = {
+          ok: true,
+          data: {
+            batchId: 'REOPEN_TEST_' + Date.now(),
+            version: curVer + 1,
+            studentId: sId,
+            status: 'EN_CORRECCION'
+          }
+        };
+      }
+
+      if (serverRes && serverRes.ok === true && serverRes.data) {
+        const resData = serverRes.data;
+        evalState.syncVersion = (typeof resData.version === 'number') ? resData.version : ((typeof evalState.syncVersion === 'number' ? evalState.syncVersion : 0) + 1);
+
+        if (!evalState.closureStore[t]) evalState.closureStore[t] = {};
+        evalState.closureStore[t][sId] = {
+          status: 'EN_CORRECCION',
+          motivoReapertura: motivo.trim(),
+          reabiertoEn: new Date().toISOString(),
+          version: evalState.syncVersion
+        };
+        saveClosureStore();
+
+        if (evalState.desempenoStore?.[t]?.[sId]) {
+          evalState.desempenoStore[t][sId].isReviewed = false;
+          saveDesempenoStore();
+        }
+
+        const evalKey = `${ciclo}_${grupo}_T${t}_${sId}`;
+        if (evalState.evaluations[evalKey]) {
+          evalState.evaluations[evalKey].estado = 'en_correccion';
+          saveEvaluationsStore();
+        }
+
+        evalState.historyStore.unshift({
+          id: 'HIST_' + Date.now(),
+          cicloEscolar: ciclo,
+          grupo: grupo,
+          trimestre: t,
+          alumnoId: sId,
+          tipoOperacion: 'reapertura_individual',
+          versionAnterior: evalState.syncVersion - 1,
+          versionNueva: evalState.syncVersion,
+          motivoModificacion: motivo.trim(),
+          creadoEn: new Date().toISOString(),
+          usuario: 'docente'
+        });
+
+        if (typeof toast === 'function') toast('🔓 Evaluación reabierta en corrección. Se exige nueva revisión de los 23 indicadores.');
+        renderTrackingPanel();
+        if (evalState.activeTab === 'captura-individual' && evalState.indStudentId === sId) {
+          const sObj = getStudentsList().find(st => st.id === sId);
+          renderIndividualStudentView(sObj, t);
+        }
+        return { success: true, data: resData };
+      } else {
+        const errMsg = serverRes?.error || 'No se pudo reabrir la evaluación.';
+        if (typeof toast === 'function') toast('Error: ' + errMsg);
+        return { success: false, error: errMsg };
+      }
+    },
+
+    /**
+     * Genera la vista previa del cierre grupal sin realizar escrituras
+     */
+    async previewGroupClose(trimester = evalState.trimester) {
+      const t = trimester;
+      const students = getStudentsList();
+      const cerradas = [];
+      const elegibles = [];
+      const pendientes = [];
+
+      students.forEach(s => {
+        const cStatus = getStudentClosureStatus(s.id, t);
+        const num = resolveOfficialListNumber(s);
+        const sName = typeof fullName === 'function' ? fullName(s) : (s.nombreCompleto || s.nombres || 'Alumno');
+        if (cStatus.isClosed) {
+          cerradas.push({ id: s.id, nombre: sName, numeroLista: num });
+        } else {
+          const check = evalValidateStudentEligibilityClient(s.id, t);
+          if (check.elegible) {
+            elegibles.push({ id: s.id, nombre: sName, numeroLista: num });
+          } else {
+            pendientes.push({ id: s.id, nombre: sName, numeroLista: num, motivos: check.motivos });
+          }
+        }
+      });
+
+      return {
+        total: students.length,
+        cerradasCount: cerradas.length,
+        elegiblesCount: elegibles.length,
+        pendientesCount: pendientes.length,
+        cerradas,
+        elegibles,
+        pendientes
+      };
+    },
+
+    /**
+     * Ejecuta el cierre grupal según la modalidad seleccionada
+     */
+    async executeGroupClose(modo = 'solo_completas', motivo = '', trimester = evalState.trimester) {
+      const t = trimester;
+      const ciclo = evalState.config?.cicloEscolar || '2026-2027';
+      const grupo = evalState.config?.grupo || '4A';
+
+      const preview = await this.previewGroupClose(t);
+      if (modo === 'trimestre_completo' && preview.pendientesCount > 0) {
+        if (typeof toast === 'function') toast(`No se puede cerrar el trimestre completo: existen ${preview.pendientesCount} alumnos con requisitos pendientes.`);
+        return { success: false, error: 'TRIMESTRE_INCOMPLETO', pendientes: preview.pendientes };
+      }
+      if (preview.elegiblesCount === 0 && modo !== 'trimestre_completo') {
+        if (typeof toast === 'function') toast('No hay evaluaciones pendientes elegibles para cierre.');
+        return { success: false, error: 'SIN_ELEGIBLES' };
+      }
+
+      let serverRes = null;
+      const isTestEnv = (window.__EVAL_TEST_ENV__ === true);
+      const hasSession = (typeof sessionToken === 'string' && sessionToken.length >= 8) || (typeof window.sessionToken === 'string' && window.sessionToken.length >= 8);
+      const canCallServer = (typeof window.server === 'function' && hasSession && typeof API_URL === 'string' && API_URL.length > 10);
+
+      if (!canCallServer && !isTestEnv) {
+        if (typeof toast === 'function') toast('No se puede realizar el cierre grupal: Se requiere sesión docente activa y conexión con el servidor.');
+        return { success: false, error: 'NO_SESSION_OR_OFFLINE' };
+      }
+
+      const opId = this.generateOperationId('GROUP_' + modo, ciclo, grupo, t, 'ALL', (typeof evalState.syncVersion === 'number' ? evalState.syncVersion : 0) + '_' + (motivo || '') + '_' + preview.elegiblesCount);
+      if (canCallServer) {
+        try {
+          serverRes = await window.server('closeTrimesterBatch', {
+            cicloEscolar: ciclo,
+            grupo: grupo,
+            trimestre: t,
+            baseVersion: (typeof evalState.syncVersion === 'number') ? evalState.syncVersion : 0,
+            modo: modo,
+            preview: false,
+            motivo: motivo || (modo === 'trimestre_completo' ? 'Cierre oficial institucional del trimestre completo' : `Cierre grupal de ${preview.elegiblesCount} evaluaciones completas`),
+            operacionId: opId
+          });
+        } catch (err) {
+          if (typeof toast === 'function') toast('Error en cierre grupal: ' + err.message);
+          return { success: false, error: err.message };
+        }
+      } else if (isTestEnv) {
+        const curVer = (typeof evalState.syncVersion === 'number') ? evalState.syncVersion : 0;
+        serverRes = {
+          ok: true,
+          data: {
+            batchId: 'GROUP_CLOSE_TEST_' + Date.now(),
+            version: curVer + 1,
+            modo: modo,
+            cerradasCount: preview.elegiblesCount,
+            cerradas: (preview.elegibles || []).map(e => e.id),
+            estadoPeriodo: modo === 'trimestre_completo' ? 'cerrado' : 'activo'
+          }
+        };
+      }
+
+      if (serverRes && serverRes.ok === true && serverRes.data) {
+        const resData = serverRes.data;
+        evalState.syncVersion = (typeof resData.version === 'number') ? resData.version : ((typeof evalState.syncVersion === 'number' ? evalState.syncVersion : 0) + 1);
+
+        if (!evalState.closureStore[t]) evalState.closureStore[t] = {};
+        const closedIds = (resData && Array.isArray(resData.cerradas))
+          ? resData.cerradas
+          : (preview.elegibles || []).map(e => e.id);
+
+        closedIds.forEach(cId => {
+          evalState.closureStore[t][cId] = {
+            status: 'CERRADA',
+            cerradoEn: new Date().toISOString(),
+            version: evalState.syncVersion
+          };
+          const evalKey = `${ciclo}_${grupo}_T${t}_${cId}`;
+          if (evalState.evaluations[evalKey]) evalState.evaluations[evalKey].estado = 'cerrada';
+        });
+        saveClosureStore();
+        saveEvaluationsStore();
+
+        if (modo === 'trimestre_completo' && evalState.config?.periodos?.[t]) {
+          evalState.config.periodos[t].estado = 'completed';
+          saveConfigStore();
+        }
+
+        evalState.historyStore.unshift({
+          id: 'HIST_' + Date.now(),
+          cicloEscolar: ciclo,
+          grupo: grupo,
+          trimestre: t,
+          alumnoId: 'GRUPO_COMPLETO',
+          tipoOperacion: modo === 'trimestre_completo' ? 'cierre_trimestre' : 'cierre_grupal',
+          versionAnterior: evalState.syncVersion - 1,
+          versionNueva: evalState.syncVersion,
+          motivoModificacion: motivo || `Cierre grupal de ${preview.elegiblesCount} alumnos`,
+          creadoEn: new Date().toISOString(),
+          usuario: 'docente'
+        });
+
+        if (typeof toast === 'function') {
+          toast(modo === 'trimestre_completo' ? '🏆 Trimestre completo cerrado institucionalmente.' : `✓ Cierre grupal completado: ${preview.elegiblesCount} evaluaciones selladas.`);
+        }
+        renderTrackingPanel();
+        renderTrimesterSelector();
+        return { success: true, data: resData };
+      } else {
+        const errMsg = serverRes?.error || 'No se pudo ejecutar el cierre grupal.';
+        if (typeof toast === 'function') toast('Error: ' + errMsg);
+        return { success: false, error: errMsg };
+      }
+    },
+
+    /**
+     * Consulta el historial inmutable de auditoría
+     */
+    async fetchHistory(studentId = null, trimester = evalState.trimester) {
+      const t = trimester;
+      const ciclo = evalState.config?.cicloEscolar || '2026-2027';
+      const grupo = evalState.config?.grupo || '4A';
+
+      const isTestEnv = (window.__EVAL_TEST_ENV__ === true);
+      const hasSession = (typeof sessionToken === 'string' && sessionToken.length >= 8) || (typeof window.sessionToken === 'string' && window.sessionToken.length >= 8);
+      const canCallServer = (typeof window.server === 'function' && hasSession && typeof API_URL === 'string' && API_URL.length > 10);
+
+      if (canCallServer) {
+        try {
+          const res = await window.server('getEvaluationHistory', {
+            cicloEscolar: ciclo,
+            grupo: grupo,
+            trimestre: t,
+            alumnoId: studentId
+          });
+          if (res && res.ok && Array.isArray(res.data)) {
+            evalState.historyStore = res.data;
+            return res.data;
+          }
+        } catch (e) {
+          console.warn('Error al consultar historial remoto:', e);
+        }
+      }
+
+      if (isTestEnv) {
+        return evalState.historyStore.filter(h => {
+          if (studentId && h.alumnoId !== studentId && h.alumnoId !== 'GRUPO_COMPLETO') return false;
+          return true;
+        });
+      }
+
+      return [];
+    }
+  };
+
+  /**
+   * Asegura la existencia en el DOM de los contenedores modales para las acciones de la Etapa 7B
+   */
+  function ensureClosureModalsInDom() {
+    if (document.getElementById('evalClosureModalsRoot')) return;
+
+    const root = document.createElement('div');
+    root.id = 'evalClosureModalsRoot';
+
+    root.innerHTML = `
+      <!-- Modal 1: Cierre Grupal y Vista Previa -->
+      <div id="evalGroupCloseModal" class="eval-custom-modal-backdrop" style="display: none;">
+        <div class="eval-custom-modal" role="dialog" aria-modal="true" aria-labelledby="evalGroupCloseTitle">
+          <div class="eval-custom-modal-header">
+            <h3 id="evalGroupCloseTitle">⚙️ Cierre Grupal de Evaluaciones Trimestrales</h3>
+            <button type="button" class="btn small" data-action="eval-close-group-close-modal" aria-label="Cerrar modal">✕</button>
+          </div>
+          <div class="eval-custom-modal-body">
+            <div class="eval-group-close-tabs">
+              <button type="button" class="eval-group-close-tab-btn active" data-action="eval-tab-group-close-mode" data-mode="solo_completas">
+                Cerrar evaluaciones completas
+              </button>
+              <button type="button" class="eval-group-close-tab-btn" data-action="eval-tab-group-close-mode" data-mode="pendientes">
+                Consultar pendientes
+              </button>
+              <button type="button" class="eval-group-close-tab-btn" data-action="eval-tab-group-close-mode" data-mode="trimestre_completo">
+                Cerrar trimestre completo
+              </button>
+            </div>
+            <div id="evalGroupCloseModalContent">
+              <p class="muted" style="text-align: center; padding: 20px;">Cargando vista previa...</p>
+            </div>
+          </div>
+          <div class="eval-custom-modal-footer">
+            <button type="button" class="btn secondary eval-btn-tactile" data-action="eval-close-group-close-modal">Cancelar</button>
+            <button type="button" class="btn primary eval-btn-tactile" id="evalBtnExecuteGroupClose" data-action="eval-execute-group-close">
+              Confirmar Cierre Grupal
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Modal 2: Requisitos Institucionales de Evaluación -->
+      <div id="evalStudentRequirementsModal" class="eval-custom-modal-backdrop" style="display: none;">
+        <div class="eval-custom-modal" role="dialog" aria-modal="true" aria-labelledby="evalReqModalTitle">
+          <div class="eval-custom-modal-header">
+            <h3 id="evalReqModalTitle">📋 Requisitos de Evaluación</h3>
+            <button type="button" class="btn small" data-action="eval-close-student-requirements" aria-label="Cerrar modal">✕</button>
+          </div>
+          <div class="eval-custom-modal-body" id="evalReqModalBody">
+            <p class="muted" style="text-align: center; padding: 20px;">Cargando requisitos...</p>
+          </div>
+          <div class="eval-custom-modal-footer">
+            <button type="button" class="btn secondary eval-btn-tactile" data-action="eval-close-student-requirements">Cerrar</button>
+            <button type="button" class="btn primary eval-btn-tactile" id="evalBtnReqModalCloseDirectly" style="display: none;">
+              🔒 Cerrar Evaluación Ahora
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Modal 3: Reapertura Justificada -->
+      <div id="evalReopenModal" class="eval-custom-modal-backdrop" style="display: none;">
+        <div class="eval-custom-modal" role="dialog" aria-modal="true" aria-labelledby="evalReopenModalTitle">
+          <div class="eval-custom-modal-header">
+            <h3 id="evalReopenModalTitle">🔓 Reapertura Justificada de Evaluación</h3>
+            <button type="button" class="btn small" data-action="eval-close-reopen-modal" aria-label="Cerrar modal">✕</button>
+          </div>
+          <div class="eval-custom-modal-body">
+            <div style="background: #fff8e6; border: 1px solid #fae19d; padding: 12px; border-radius: 8px; margin-bottom: 14px;">
+              <b style="color: #a46d00; font-size: 13px;">⚠️ Importante para la auditoría institucional:</b>
+              <p style="margin: 4px 0 0; font-size: 12px; color: #78350f;">
+                La reapertura desbloquea las calificaciones del alumno, lo coloca en estado <strong>En Corrección</strong> y exige una nueva revisión de los 23 indicadores antes de poder cerrar nuevamente.
+              </p>
+            </div>
+            <label for="evalReopenMotivoInput" style="display: block; font-weight: 700; margin-bottom: 6px; font-size: 13px; color: var(--navy);">
+              Motivo justificado de la reapertura (mínimo 10 caracteres) *:
+            </label>
+            <textarea id="evalReopenMotivoInput" class="input" rows="4" style="width: 100%; box-sizing: border-box; resize: vertical;"
+                      placeholder="Ejemplo: Se actualiza calificación de examen y se complementan valoraciones de hábitos tras revisión médica justificada..."></textarea>
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 6px; font-size: 11px;">
+              <span id="evalReopenCharCount" class="muted">0 / 10 caracteres mínimos</span>
+              <span class="text-muted">Se registrará en el historial inmutable</span>
+            </div>
+          </div>
+          <div class="eval-custom-modal-footer">
+            <button type="button" class="btn secondary eval-btn-tactile" data-action="eval-close-reopen-modal">Cancelar</button>
+            <button type="button" class="btn primary eval-btn-tactile" id="evalBtnConfirmReopenAction" data-action="eval-confirm-reopen" disabled style="background: #dc2626; border-color: #dc2626;">
+              Confirmar Reapertura
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Modal 4: Historial de Modificaciones y Versiones -->
+      <div id="evalHistoryModal" class="eval-custom-modal-backdrop" style="display: none;">
+        <div class="eval-custom-modal" style="max-width: 780px;" role="dialog" aria-modal="true" aria-labelledby="evalHistoryModalTitle">
+          <div class="eval-custom-modal-header">
+            <h3 id="evalHistoryModalTitle">📜 Historial de Modificaciones y Auditoría</h3>
+            <button type="button" class="btn small" data-action="eval-close-history-modal" aria-label="Cerrar modal">✕</button>
+          </div>
+          <div class="eval-custom-modal-body" id="evalHistoryModalBody">
+            <p class="muted" style="text-align: center; padding: 20px;">Cargando historial...</p>
+          </div>
+          <div class="eval-custom-modal-footer">
+            <button type="button" class="btn secondary eval-btn-tactile" data-action="eval-close-history-modal">Cerrar</button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    const targetContainer = document.getElementById('view-evaluaciones-trimestrales') || document.body;
+    targetContainer.appendChild(root);
+
+    // Event listener para contador de caracteres de reapertura
+    const reopenInput = document.getElementById('evalReopenMotivoInput');
+    if (reopenInput) {
+      reopenInput.addEventListener('input', e => {
+        const val = e.target.value.trim();
+        const countSpan = document.getElementById('evalReopenCharCount');
+        const confirmBtn = document.getElementById('evalBtnConfirmReopenAction');
+        if (countSpan) {
+          countSpan.textContent = `${val.length} / 10 caracteres mínimos`;
+          countSpan.style.color = val.length >= 10 ? '#166534' : '#dc2626';
+          countSpan.style.fontWeight = val.length >= 10 ? '700' : 'normal';
+        }
+        if (confirmBtn) {
+          confirmBtn.disabled = val.length < 10;
+        }
+      });
+    }
+  }
+
+  /**
+   * Abre y renderiza el modal de Cierre Grupal
+   */
+  async function openGroupCloseModal() {
+    ensureClosureModalsInDom();
+    const modal = document.getElementById('evalGroupCloseModal');
+    if (!modal) return;
+    modal.style.display = 'flex';
+    evalState.groupCloseMode = evalState.groupCloseMode || 'solo_completas';
+    await renderGroupCloseModalContent();
+  }
+
+  function closeGroupCloseModal() {
+    const modal = document.getElementById('evalGroupCloseModal');
+    if (modal) modal.style.display = 'none';
+  }
+
+  /**
+   * Renderiza el contenido interno del modal de Cierre Grupal según la pestaña activa
+   */
+  async function renderGroupCloseModalContent() {
+    const content = document.getElementById('evalGroupCloseModalContent');
+    const confirmBtn = document.getElementById('evalBtnExecuteGroupClose');
+    if (!content) return;
+
+    content.innerHTML = '<p class="muted" style="text-align: center; padding: 24px;">Analizando requisitos de los alumnos del grupo...</p>';
+    const t = evalState.trimester;
+    const preview = await EvalClosureEngine.previewGroupClose(t);
+    const mode = evalState.groupCloseMode || 'solo_completas';
+
+    // Actualizar pestañas activas
+    document.querySelectorAll('[data-action="eval-tab-group-close-mode"]').forEach(b => {
+      b.classList.toggle('active', b.dataset.mode === mode);
+    });
+
+    let bodyHtml = `
+      <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 16px; text-align: center;">
+        <div style="background: #f8fafc; border: 1px solid var(--line); padding: 8px; border-radius: 8px;">
+          <span class="muted" style="font-size: 11px;">Total Grupo</span>
+          <b style="display: block; font-size: 18px; color: var(--navy);">${preview.total}</b>
+        </div>
+        <div style="background: #edf8f1; border: 1px solid #b8e5cb; padding: 8px; border-radius: 8px;">
+          <span style="font-size: 11px; color: #166534; font-weight: 700;">Ya Cerradas</span>
+          <b style="display: block; font-size: 18px; color: #166534;">${preview.cerradasCount}</b>
+        </div>
+        <div style="background: #eff6ff; border: 1px solid #bfdbfe; padding: 8px; border-radius: 8px;">
+          <span style="font-size: 11px; color: #1d4ed8; font-weight: 700;">Listas p/ Cerrar</span>
+          <b style="display: block; font-size: 18px; color: #1d4ed8;">${preview.elegiblesCount}</b>
+        </div>
+        <div style="background: #fffbeb; border: 1px solid #fde68a; padding: 8px; border-radius: 8px;">
+          <span style="font-size: 11px; color: #b45309; font-weight: 700;">Pendientes</span>
+          <b style="display: block; font-size: 18px; color: #b45309;">${preview.pendientesCount}</b>
+        </div>
+      </div>
+    `;
+
+    if (mode === 'solo_completas') {
+      bodyHtml += `
+        <div style="margin-bottom: 12px;">
+          <p style="margin: 0 0 10px; font-size: 13px; color: var(--navy);">
+            Esta opción cerrará <strong>únicamente a los ${preview.elegiblesCount} alumnos</strong> que cumplen con todos los requisitos (4 campos formativos autorizados, 23 indicadores revisados y mensaje válido). Los alumnos pendientes se conservarán sin alteración.
+          </p>
+          ${preview.elegiblesCount > 0 ? `
+            <div style="max-height: 220px; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px;">
+              <table style="width: 100%; border-collapse: collapse; font-size: 12px;">
+                <thead style="background: #f8fafc; border-bottom: 1px solid var(--line); position: sticky; top: 0;">
+                  <tr>
+                    <th style="padding: 6px 10px; text-align: left;">No.</th>
+                    <th style="padding: 6px 10px; text-align: left;">Alumno elegible</th>
+                    <th style="padding: 6px 10px; text-align: right;">Estado</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${preview.elegibles.map(e => `
+                    <tr style="border-bottom: 1px solid #f1f5f9;">
+                      <td style="padding: 6px 10px; font-weight: 700;">${e.numeroLista < 10 ? '0' + e.numeroLista : e.numeroLista}</td>
+                      <td style="padding: 6px 10px;">${escapeHtml(e.nombre)}</td>
+                      <td style="padding: 6px 10px; text-align: right; color: #166534; font-weight: 700;">✓ Listo para cerrar</td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+          ` : `
+            <div style="background: #f1f5f9; padding: 14px; border-radius: 8px; text-align: center; color: var(--muted);">
+              No hay evaluaciones pendientes que cumplan con el 100% de los requisitos para cerrar.
+            </div>
+          `}
+        </div>
+      `;
+      if (confirmBtn) {
+        confirmBtn.style.display = 'inline-flex';
+        confirmBtn.disabled = (preview.elegiblesCount === 0);
+        confirmBtn.textContent = `Cerrar ${preview.elegiblesCount} evaluaciones completas`;
+      }
+    } else if (mode === 'pendientes') {
+      bodyHtml += `
+        <div style="margin-bottom: 12px;">
+          <p style="margin: 0 0 10px; font-size: 13px; color: var(--navy);">
+            Desglose de los <strong>${preview.pendientesCount} alumnos</strong> que requieren completar requisitos antes de poder cerrarse:
+          </p>
+          ${preview.pendientesCount > 0 ? `
+            <div style="max-height: 250px; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px;">
+              <table style="width: 100%; border-collapse: collapse; font-size: 12px;">
+                <thead style="background: #f8fafc; border-bottom: 1px solid var(--line); position: sticky; top: 0;">
+                  <tr>
+                    <th style="padding: 6px 10px; text-align: left; width: 40px;">No.</th>
+                    <th style="padding: 6px 10px; text-align: left; width: 180px;">Alumno</th>
+                    <th style="padding: 6px 10px; text-align: left;">Requisitos pendientes</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${preview.pendientes.map(p => `
+                    <tr style="border-bottom: 1px solid #f1f5f9;">
+                      <td style="padding: 6px 10px; font-weight: 700; vertical-align: top;">${p.numeroLista < 10 ? '0' + p.numeroLista : p.numeroLista}</td>
+                      <td style="padding: 6px 10px; vertical-align: top;"><b>${escapeHtml(p.nombre)}</b></td>
+                      <td style="padding: 6px 10px; vertical-align: top; color: #b45309;">
+                        <ul style="margin: 0; padding-left: 16px;">
+                          ${p.motivos.map(m => `<li>${escapeHtml(m)}</li>`).join('')}
+                        </ul>
+                      </td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+          ` : `
+            <div style="background: #edf8f1; padding: 14px; border-radius: 8px; text-align: center; color: #166534; font-weight: 700;">
+              ✓ ¡Excelente! No hay alumnos pendientes de requisitos en este trimestre.
+            </div>
+          `}
+        </div>
+      `;
+      if (confirmBtn) {
+        confirmBtn.style.display = 'none';
+      }
+    } else if (mode === 'trimestre_completo') {
+      const isCompleteGroup = (preview.pendientesCount === 0);
+      bodyHtml += `
+        <div style="margin-bottom: 12px;">
+          <p style="margin: 0 0 10px; font-size: 13px; color: var(--navy);">
+            El cierre de trimestre completo sella la totalidad de las evaluaciones y coloca el periodo en estado <strong>Cerrado Oficialmente</strong> en la configuración escolar.
+          </p>
+          ${isCompleteGroup ? `
+            <div style="background: #edf8f1; border: 1px solid #b8e5cb; padding: 14px; border-radius: 8px; color: #166534;">
+              <b>✓ Todos los alumnos (${preview.total}) están evaluados y cumplen los requisitos.</b>
+              <p style="margin: 4px 0 0; font-size: 12px;">Al confirmar, se sellará el trimestre ${t} para todo el grupo institucionalmente.</p>
+            </div>
+          ` : `
+            <div style="background: #fff1f2; border: 1px solid #fecdd3; padding: 14px; border-radius: 8px; color: #9f1239;">
+              <b>⚠️ No es posible cerrar el trimestre completo:</b>
+              <p style="margin: 4px 0 0; font-size: 12px;">
+                Existen ${preview.pendientesCount} alumnos que aún no tienen completa su evaluación. Debe completarlos o utilizar la opción "Cerrar evaluaciones completas".
+              </p>
+            </div>
+          `}
+        </div>
+      `;
+      if (confirmBtn) {
+        confirmBtn.style.display = 'inline-flex';
+        confirmBtn.disabled = !isCompleteGroup;
+        confirmBtn.textContent = 'Cerrar Trimestre Completo';
+      }
+    }
+
+    content.innerHTML = bodyHtml;
+  }
+
+  /**
+   * Abre el modal de Requisitos Institucionales para un alumno específico
+   */
+  function openStudentRequirementsModal(studentId) {
+    ensureClosureModalsInDom();
+    const modal = document.getElementById('evalStudentRequirementsModal');
+    const title = document.getElementById('evalReqModalTitle');
+    const body = document.getElementById('evalReqModalBody');
+    const directCloseBtn = document.getElementById('evalBtnReqModalCloseDirectly');
+    if (!modal) return;
+
+    evalState.selectedClosureStudentId = studentId;
+    const t = evalState.trimester;
+    const student = getStudentsList().find(s => String(s.id) === String(studentId));
+    const sName = student ? (typeof fullName === 'function' ? fullName(student) : (student.nombreCompleto || student.nombres)) : 'Alumno';
+    const numLista = student ? resolveOfficialListNumber(student) : 0;
+
+    if (title) title.textContent = `📋 Requisitos Institucionales · ${numLista < 10 ? '0' + numLista : numLista}. ${sName}`;
+
+    const check = evalValidateStudentEligibilityClient(studentId, t);
+    const cStatus = getStudentClosureStatus(studentId, t);
+    const evalData = calculateStudentFullEvaluation(studentId, t);
+    const desemp = DesempenoEngine.getStudentEvaluation(studentId, t);
+    const msg = DesempenoEngine.getStudentMessage(studentId, t);
+
+    let html = `
+      <div style="margin-bottom: 14px; display: flex; justify-content: space-between; align-items: center;">
+        <span class="muted" style="font-size: 12px;">Trimestre escolar: <b>T${t}</b></span>
+        <span class="eval-status-pill ${cStatus.isClosed ? 'status-completed' : (check.elegible ? 'status-ready' : 'status-incomplete')}">
+          ${cStatus.isClosed ? '🔒 Evaluación Cerrada' : (check.elegible ? '✓ Lista para cerrar' : '⚠️ Requisitos pendientes')}
+        </span>
+      </div>
+
+      <div style="display: flex; flex-direction: column; gap: 10px;">
+        <!-- Requisito 1: Calificaciones -->
+        <div style="background: #f8fafc; border: 1px solid var(--line); padding: 12px; border-radius: 8px;">
+          <b style="font-size: 13px; color: var(--navy);">1. Calificaciones de los 4 campos formativos:</b>
+          <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; margin-top: 8px; font-size: 12px;">
+            ${EVAL_FIELDS.map(f => {
+              const sub = evalData?.subjects?.[f];
+              const isAuth = Boolean(sub && sub.isAuthorized && sub.authorizedGrade !== null);
+              return `
+                <div style="display: flex; justify-content: space-between; padding: 4px 8px; background: #fff; border-radius: 4px; border: 1px solid #f1f5f9;">
+                  <span>${f.split(' ')[0]}:</span>
+                  <span style="font-weight: 700; color: ${isAuth ? '#166534' : '#dc2626'};">
+                    ${isAuth ? `✓ ${sub.authorizedGrade}` : '✗ Sin autorizar'}
+                  </span>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </div>
+
+        <!-- Requisito 2: Desempeño 23 indicadores -->
+        <div style="background: #f8fafc; border: 1px solid var(--line); padding: 12px; border-radius: 8px;">
+          <b style="font-size: 13px; color: var(--navy);">2. Desempeño integral (23 indicadores oficiales):</b>
+          <div style="margin-top: 6px; font-size: 12px; display: flex; justify-content: space-between;">
+            <span>Indicadores valorados:</span>
+            <b style="color: ${check.validIndicatorsCount === 23 ? '#166534' : '#b45309'};">
+              ${check.validIndicatorsCount} / 23 completados
+            </b>
+          </div>
+          <div style="margin-top: 4px; font-size: 12px; display: flex; justify-content: space-between;">
+            <span>Confirmación de revisión:</span>
+            <b style="color: ${desemp && desemp.isReviewed !== false ? '#166534' : '#dc2626'};">
+              ${desemp && desemp.isReviewed !== false ? '✓ Revisado expresamente' : '✗ Pendiente de revisar'}
+            </b>
+          </div>
+        </div>
+
+        <!-- Requisito 3: Mensaje Familiar -->
+        <div style="background: #f8fafc; border: 1px solid var(--line); padding: 12px; border-radius: 8px;">
+          <b style="font-size: 13px; color: var(--navy);">3. Mensaje personalizado para familias (máximo 245 car):</b>
+          <div style="margin-top: 6px; font-size: 12px; display: flex; justify-content: space-between;">
+            <span>Estado del mensaje:</span>
+            <b style="color: ${msg && !msg.isEmpty && msg.isValid ? '#166534' : '#dc2626'};">
+              ${msg && !msg.isEmpty ? (msg.isValid ? `✓ Válido (${msg.charCount} car)` : `✗ Excede límite (${msg.charCount} car)`) : '✗ Sin redactar'}
+            </b>
+          </div>
+        </div>
+      </div>
+    `;
+
+    if (body) body.innerHTML = html;
+
+    if (directCloseBtn) {
+      if (!cStatus.isClosed && check.elegible) {
+        directCloseBtn.style.display = 'inline-flex';
+        directCloseBtn.onclick = async () => {
+          closeStudentRequirementsModal();
+          await EvalClosureEngine.closeIndividual(studentId);
+        };
+      } else {
+        directCloseBtn.style.display = 'none';
+      }
+    }
+
+    modal.style.display = 'flex';
+  }
+
+  function closeStudentRequirementsModal() {
+    const modal = document.getElementById('evalStudentRequirementsModal');
+    if (modal) modal.style.display = 'none';
+  }
+
+  /**
+   * Abre el modal de Reapertura Justificada
+   */
+  function openReopenModal(studentId) {
+    ensureClosureModalsInDom();
+    const modal = document.getElementById('evalReopenModal');
+    const input = document.getElementById('evalReopenMotivoInput');
+    const charCount = document.getElementById('evalReopenCharCount');
+    const confirmBtn = document.getElementById('evalBtnConfirmReopenAction');
+    if (!modal) return;
+
+    evalState.selectedClosureStudentId = studentId;
+    if (input) input.value = '';
+    if (charCount) {
+      charCount.textContent = '0 / 10 caracteres mínimos';
+      charCount.style.color = '#dc2626';
+    }
+    if (confirmBtn) confirmBtn.disabled = true;
+
+    modal.style.display = 'flex';
+  }
+
+  function closeReopenModal() {
+    const modal = document.getElementById('evalReopenModal');
+    if (modal) modal.style.display = 'none';
+  }
+
+  /**
+   * Abre el modal de Historial de Modificaciones y Auditoría
+   */
+  async function openHistoryModal(studentId = null, trimester = evalState.trimester) {
+    ensureClosureModalsInDom();
+    const modal = document.getElementById('evalHistoryModal');
+    const body = document.getElementById('evalHistoryModalBody');
+    const title = document.getElementById('evalHistoryModalTitle');
+    if (!modal) return;
+
+    modal.style.display = 'flex';
+    if (body) body.innerHTML = '<p class="muted" style="text-align: center; padding: 24px;">Consultando historial inmutable de auditoría en EvalVersiones...</p>';
+
+    const records = await EvalClosureEngine.fetchHistory(studentId, trimester);
+    if (title) {
+      title.textContent = studentId
+        ? `📜 Historial de Auditoría · Alumno ${studentId}`
+        : `📜 Historial de Modificaciones y Versiones · Trimestre ${trimester}`;
+    }
+
+    if (!records || records.length === 0) {
+      if (body) {
+        body.innerHTML = `
+          <div style="background: #f8fafc; border: 1px solid var(--line); padding: 24px; border-radius: 8px; text-align: center; color: var(--muted);">
+            No se registran eventos de auditoría consolidados en este periodo.
+          </div>
+        `;
+      }
+      return;
+    }
+
+    const opLabels = {
+      'cierre_individual': 'Cierre Individual',
+      'cierre_grupal': 'Cierre Grupal',
+      'cierre_trimestre': 'Cierre de Trimestre',
+      'reapertura_individual': 'Reapertura Justificada',
+      'sincronizacion_evaluacion': 'Sincronización Lote'
+    };
+
+    let tableHtml = `
+      <div style="max-height: 380px; overflow-y: auto;">
+        <table class="eval-history-table">
+          <thead>
+            <tr>
+              <th>Fecha / Hora</th>
+              <th>Operación</th>
+              <th>Ámbito / Alumno</th>
+              <th>Versión</th>
+              <th>Usuario</th>
+              <th>Motivo / Detalle</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${records.map(r => {
+              const dt = r.creadoEn ? new Date(r.creadoEn).toLocaleString('es-MX', { timeZone: 'America/Cancun' }) : '—';
+              const opCls = `eval-op-${r.tipoOperacion || 'sincronizacion_evaluacion'}`;
+              const opTxt = opLabels[r.tipoOperacion] || r.tipoOperacion || 'Operación';
+              return `
+                <tr>
+                  <td style="font-weight: 700; white-space: nowrap;">${dt}</td>
+                  <td><span class="eval-history-op-pill ${opCls}">${opTxt}</span></td>
+                  <td><b>${escapeHtml(r.alumnoId || 'Grupo')}</b></td>
+                  <td style="white-space: nowrap;">v${r.versionAnterior || 0} → v${r.versionNueva || r.version || 1}</td>
+                  <td>${escapeHtml(r.usuario || 'docente')}</td>
+                  <td style="color: var(--navy);">${escapeHtml(r.motivoModificacion || 'Sin motivo')}</td>
+                </tr>
+              `;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>
+    `;
+
+    if (body) body.innerHTML = tableHtml;
+  }
+
+  function closeHistoryModal() {
+    const modal = document.getElementById('evalHistoryModal');
+    if (modal) modal.style.display = 'none';
+  }
+
   /**
    * Renderiza el apartado 2: Desempeño Integral Individual
    */
@@ -4543,6 +5971,9 @@
     if (!student) return;
     const t = trimester;
     const data = DesempenoEngine.getStudentEvaluation(student.id, t);
+    const cStatus = getStudentClosureStatus(student.id, t);
+    const isLocked = Boolean(cStatus && cStatus.isClosed);
+    const isCorrection = Boolean(cStatus && cStatus.isCorrection);
 
     // 1. Contador y porcentaje
     const pct = Math.round((data.completedCount / 23) * 100);
@@ -4566,18 +5997,37 @@
     // 3. Botones Deshacer y Copiar
     const undoBtn = document.getElementById('evalBtnDesempenoUndo');
     if (undoBtn) {
-      undoBtn.disabled = !evalState.lastDesempenoUndo || String(evalState.lastDesempenoUndo.studentId) !== String(student.id);
+      undoBtn.disabled = isLocked || !evalState.lastDesempenoUndo || String(evalState.lastDesempenoUndo.studentId) !== String(student.id);
     }
     const copyBtn = document.getElementById('evalBtnCopyTrimester');
     if (copyBtn) {
-      copyBtn.style.display = t > 1 ? 'inline-flex' : 'none';
+      copyBtn.style.display = (!isLocked && t > 1) ? 'inline-flex' : 'none';
     }
 
     // 4. Categorías e Indicadores
     const categoriesWrap = document.getElementById('evalIndDesempenoCategoriesWrap');
     if (categoriesWrap) {
+      let bannerHtml = '';
+      if (isLocked) {
+        bannerHtml = `
+          <div class="eval-locked-banner" style="margin-bottom: 12px;">
+            <span class="eval-lock-icon">🔒</span>
+            <div>
+              <b>Evaluación de Desempeño Bloqueada</b>
+              <p style="margin: 2px 0 0; font-size: 12px;">Esta evaluación fue cerrada institucionalmente. Para modificar valoraciones, utiliza «Reabrir Evaluación» con motivo justificado.</p>
+            </div>
+          </div>
+        `;
+      } else if (isCorrection) {
+        bannerHtml = `
+          <div class="eval-correction-banner" style="margin-bottom: 12px;">
+            ⚠️ <b>Evaluación en período de corrección:</b> Es indispensable revisar y confirmar nuevamente los 23 indicadores antes del cierre.
+          </div>
+        `;
+      }
+
       let reviewAlertHtml = '';
-      if (data.isReviewed === false || data.requiresReview === true) {
+      if (!isLocked && (data.isReviewed === false || data.requiresReview === true)) {
         reviewAlertHtml = `
           <div class="eval-copied-review-alert">
             <div>
@@ -4591,7 +6041,7 @@
         `;
       }
 
-      categoriesWrap.innerHTML = reviewAlertHtml + CATEGORIAS_DESEMPENO.map(cat => {
+      categoriesWrap.innerHTML = bannerHtml + reviewAlertHtml + CATEGORIAS_DESEMPENO.map(cat => {
         const catIndicators = INDICADORES_DESEMPENO.filter(i => i.categoria === cat.id);
         const catDone = catIndicators.filter(i => Boolean(data.ratings[i.id])).length;
 
@@ -4606,23 +6056,33 @@
               </div>
               <div class="eval-indicator-buttons" role="group" aria-label="Nivel para ${ind.nombre}">
                 <button type="button" class="eval-ind-lvl-btn btn-lvl-e ${currentVal === 'E' ? 'active' : ''}" 
-                        data-action="eval-ind-set-indicator-level" data-student-id="${student.id}" data-ind="${ind.id}" data-level="E" title="Excelente (E)">
+                        data-action="eval-ind-set-indicator-level" data-student-id="${student.id}" data-ind="${ind.id}" data-level="E" 
+                        ${isLocked ? 'disabled' : ''}
+                        title="Excelente (E)">
                   E
                 </button>
                 <button type="button" class="eval-ind-lvl-btn btn-lvl-b ${currentVal === 'B' ? 'active' : ''}" 
-                        data-action="eval-ind-set-indicator-level" data-student-id="${student.id}" data-ind="${ind.id}" data-level="B" title="Bueno (B)">
+                        data-action="eval-ind-set-indicator-level" data-student-id="${student.id}" data-ind="${ind.id}" data-level="B" 
+                        ${isLocked ? 'disabled' : ''}
+                        title="Bueno (B)">
                   B
                 </button>
                 <button type="button" class="eval-ind-lvl-btn btn-lvl-r ${currentVal === 'R' ? 'active' : ''}" 
-                        data-action="eval-ind-set-indicator-level" data-student-id="${student.id}" data-ind="${ind.id}" data-level="R" title="Regular (R)">
+                        data-action="eval-ind-set-indicator-level" data-student-id="${student.id}" data-ind="${ind.id}" data-level="R" 
+                        ${isLocked ? 'disabled' : ''}
+                        title="Regular (R)">
                   R
                 </button>
                 <button type="button" class="eval-ind-lvl-btn btn-lvl-a ${currentVal === 'A' ? 'active' : ''}" 
-                        data-action="eval-ind-set-indicator-level" data-student-id="${student.id}" data-ind="${ind.id}" data-level="A" title="Requiere apoyo (A)">
+                        data-action="eval-ind-set-indicator-level" data-student-id="${student.id}" data-ind="${ind.id}" data-level="A" 
+                        ${isLocked ? 'disabled' : ''}
+                        title="Requiere apoyo (A)">
                   A
                 </button>
                 <button type="button" class="eval-ind-lvl-btn btn-lvl-clear" 
-                        data-action="eval-ind-set-indicator-level" data-student-id="${student.id}" data-ind="${ind.id}" data-level="none" title="Limpiar valoración (Sin valorar)">
+                        data-action="eval-ind-set-indicator-level" data-student-id="${student.id}" data-ind="${ind.id}" data-level="none" 
+                        ${isLocked ? 'disabled' : ''}
+                        title="Limpiar valoración (Sin valorar)">
                   ✕
                 </button>
               </div>
@@ -4639,10 +6099,10 @@
               </div>
               <div class="button-row" style="gap: 4px;">
                 <span style="font-size: 11px; font-weight: 700; color: var(--muted); margin-right: 4px;">Asignar a toda la categoría:</span>
-                <button class="btn small eval-lvl-btn-e" data-action="eval-ind-set-cat-level" data-cat="${cat.id}" data-level="E" title="Asignar Excelente a la categoría">E</button>
-                <button class="btn small eval-lvl-btn-b" data-action="eval-ind-set-cat-level" data-cat="${cat.id}" data-level="B" title="Asignar Bueno a la categoría">B</button>
-                <button class="btn small eval-lvl-btn-r" data-action="eval-ind-set-cat-level" data-cat="${cat.id}" data-level="R" title="Asignar Regular a la categoría">R</button>
-                <button class="btn small eval-lvl-btn-a" data-action="eval-ind-set-cat-level" data-cat="${cat.id}" data-level="A" title="Asignar Requiere apoyo a la categoría">A</button>
+                <button class="btn small eval-lvl-btn-e" data-action="eval-ind-set-cat-level" data-cat="${cat.id}" data-level="E" ${isLocked ? 'disabled' : ''} title="Asignar Excelente a la categoría">E</button>
+                <button class="btn small eval-lvl-btn-b" data-action="eval-ind-set-cat-level" data-cat="${cat.id}" data-level="B" ${isLocked ? 'disabled' : ''} title="Asignar Bueno a la categoría">B</button>
+                <button class="btn small eval-lvl-btn-r" data-action="eval-ind-set-cat-level" data-cat="${cat.id}" data-level="R" ${isLocked ? 'disabled' : ''} title="Asignar Regular a la categoría">R</button>
+                <button class="btn small eval-lvl-btn-a" data-action="eval-ind-set-cat-level" data-cat="${cat.id}" data-level="A" ${isLocked ? 'disabled' : ''} title="Asignar Requiere apoyo a la categoría">A</button>
               </div>
             </div>
             <div class="eval-indicators-list">
@@ -4661,19 +6121,29 @@
     if (!student) return;
     const t = trimester;
     const msgData = DesempenoEngine.getStudentMessage(student.id, t);
+    const cStatus = getStudentClosureStatus(student.id, t);
+    const isLocked = Boolean(cStatus && cStatus.isClosed);
 
     const textarea = document.getElementById('evalIndMessageTextarea');
     const countEl = document.getElementById('evalIndMessageCharCount');
     const alertEl = document.getElementById('evalIndMessageOverLimitAlert');
     const saveBtn = document.getElementById('evalBtnSaveMessage');
+    const clearBtn = document.querySelector('[data-action="eval-clear-student-message"]');
+    const bankBtn = document.querySelector('[data-action="eval-open-message-bank-modal"]');
 
-    if (textarea) textarea.value = msgData.message;
+    if (textarea) {
+      textarea.value = msgData.message;
+      textarea.disabled = isLocked;
+      textarea.readOnly = isLocked;
+    }
     if (countEl) {
       countEl.textContent = `${msgData.charCount} / 245 caracteres`;
       countEl.className = 'eval-char-count' + (msgData.isOverLimit ? ' error' : (msgData.charCount > 220 ? ' warning' : ''));
     }
     if (alertEl) alertEl.style.display = msgData.isOverLimit ? 'inline-block' : 'none';
-    if (saveBtn) saveBtn.disabled = msgData.isOverLimit;
+    if (saveBtn) saveBtn.disabled = isLocked || msgData.isOverLimit;
+    if (clearBtn) clearBtn.disabled = isLocked;
+    if (bankBtn) bankBtn.disabled = isLocked;
   }
 
   /**
@@ -4691,6 +6161,59 @@
     const desemp = DesempenoEngine.getStudentEvaluation(student.id, t);
     const msg = DesempenoEngine.getStudentMessage(student.id, t);
     const overall = DesempenoEngine.getStudentOverallStatus(student.id, t);
+    const cStatus = getStudentClosureStatus(student.id, t);
+    const isLocked = Boolean(cStatus && cStatus.isClosed);
+
+    // Pill de estado institucional
+    let statusPillHtml = `<span class="eval-overall-status-pill ${overall.badgeClass}">${overall.label}</span>`;
+    if (isLocked) {
+      statusPillHtml = `<span class="badge status-completed" style="font-size: 13px; font-weight: 800;">🔒 Cerrada</span>`;
+    } else if (cStatus.isCorrection) {
+      statusPillHtml = `<span class="badge status-correction" style="font-size: 13px; font-weight: 800;">⚠️ En corrección</span>`;
+    }
+
+    // Bloque de acciones de cierre institucional (7B)
+    let closureActionsHtml = '';
+    if (isLocked) {
+      closureActionsHtml = `
+        <div style="margin-top: 20px; padding: 16px; border-radius: 10px; background: #f0fdf4; border: 1px solid #bbf7d0; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
+          <div>
+            <b style="color: #166534; font-size: 14px;">🔒 Evaluación Cerrada Institucionalmente</b>
+            <p class="muted" style="margin: 2px 0 0; font-size: 12px;">Cerrada el ${cStatus.closedAt ? new Date(cStatus.closedAt).toLocaleString('es-MX', { timeZone: 'America/Cancun' }) : '—'} por ${escapeHtml(cStatus.closedBy || 'docente')}.</p>
+          </div>
+          <div style="display: flex; gap: 8px;">
+            <button class="btn eval-btn-tactile" data-action="eval-view-student-history" data-student-id="${student.id}" title="Consultar historial de versiones y auditoría">
+              📜 Ver Historial
+            </button>
+            <button class="btn warning eval-btn-tactile" data-action="eval-open-reopen-modal" data-student-id="${student.id}" title="Reapertura controlada con justificación obligatoria">
+              🔓 Reabrir Evaluación
+            </button>
+          </div>
+        </div>
+      `;
+    } else {
+      closureActionsHtml = `
+        <div style="margin-top: 20px; padding: 16px; border-radius: 10px; background: #fafcfd; border: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
+          <div>
+            <b style="color: var(--navy); font-size: 14px;">Acciones de Cierre Trimestral</b>
+            <p class="muted" style="margin: 2px 0 0; font-size: 12px;">
+              ${overall.isReadyToClose 
+                ? 'Todos los requisitos institucionales están completos. Puede proceder al cierre definitivo del alumno.' 
+                : 'Completa los requisitos pendientes señalados arriba para habilitar el cierre.'}
+            </p>
+          </div>
+          <div style="display: flex; gap: 8px;">
+            <button class="btn eval-btn-tactile" data-action="eval-view-student-history" data-student-id="${student.id}" title="Consultar historial de versiones y auditoría">
+              📜 Ver Historial
+            </button>
+            <button class="btn success eval-btn-tactile" data-action="eval-close-individual-student" data-student-id="${student.id}" 
+                    ${!overall.isReadyToClose ? 'disabled title="Debe cumplir los 3 requisitos institucionales antes de cerrar"' : 'title="Cerrar definitivamente la evaluación de este alumno"'}>
+              🔒 Cerrar Evaluación
+            </button>
+          </div>
+        </div>
+      `;
+    }
 
     summaryPanel.innerHTML = `
       <div class="section-head" style="align-items: center;">
@@ -4698,9 +6221,7 @@
           <h3 style="margin: 0; font-size: 17px; color: var(--navy);">Resumen Consolidado de Evaluación · Trimestre ${t}</h3>
           <span class="muted" style="font-size: 12px;">${num < 10 ? '0' + num : num}. ${fullNameText}</span>
         </div>
-        <span class="eval-overall-status-pill ${overall.badgeClass}">
-          ${overall.label}
-        </span>
+        ${statusPillHtml}
       </div>
 
       <!-- 1. Calificaciones Académicas -->
@@ -4772,6 +6293,9 @@
             : '⚠️ Completa los requisitos pendientes antes del cierre institucional.'}
         </p>
       </div>
+
+      <!-- 5. Acciones Institucionales de Cierre -->
+      ${closureActionsHtml}
     `;
   }
 
@@ -4821,16 +6345,18 @@
       const num = resolveOfficialListNumber(s);
       const name = s.apellidos ? `${s.apellidos} ${s.nombres || ''}` : (s.nombre || 'Alumno');
       const des = DesempenoEngine.getStudentEvaluation(s.id, t);
+      const cStatus = getStudentClosureStatus(s.id, t);
+      const isLocked = Boolean(cStatus && cStatus.isClosed);
 
       html += `
         <tr data-student-id="${s.id}">
           <td class="eval-sticky-col" style="text-align: center; font-weight: 800; color: var(--navy);">${num}</td>
           <td class="eval-sticky-col">
-            <span style="font-weight: 700; font-size: 13px;">${name}</span>
+            <span style="font-weight: 700; font-size: 13px;">${name}${isLocked ? ' <span title="Cerrada">🔒</span>' : ''}</span>
           </td>
           <td style="text-align: center;">
-            <span class="badge ${des.isComplete ? 'status-completed' : 'status-pending'}" style="font-size: 11px;">
-              ${des.completedCount} / 23
+            <span class="badge ${isLocked ? 'status-completed' : (des.isComplete ? 'status-completed' : 'status-pending')}" style="font-size: 11px;">
+              ${isLocked ? '🔒 ' : ''}${des.completedCount} / 23
             </span>
           </td>
           ${displayIndicators.map(ind => {
@@ -4840,15 +6366,19 @@
                 <div class="eval-indicator-buttons" style="justify-content: center; gap: 3px;">
                   <button type="button" class="eval-ind-lvl-btn btn-lvl-e ${currentVal === 'E' ? 'active' : ''}" 
                           style="min-width: 32px; min-height: 32px; font-size: 11px;"
+                          ${isLocked ? 'disabled title="Evaluación cerrada 🔒"' : ''}
                           data-action="eval-ind-set-indicator-level" data-student-id="${s.id}" data-ind="${ind.id}" data-level="E">E</button>
                   <button type="button" class="eval-ind-lvl-btn btn-lvl-b ${currentVal === 'B' ? 'active' : ''}" 
                           style="min-width: 32px; min-height: 32px; font-size: 11px;"
+                          ${isLocked ? 'disabled title="Evaluación cerrada 🔒"' : ''}
                           data-action="eval-ind-set-indicator-level" data-student-id="${s.id}" data-ind="${ind.id}" data-level="B">B</button>
                   <button type="button" class="eval-ind-lvl-btn btn-lvl-r ${currentVal === 'R' ? 'active' : ''}" 
                           style="min-width: 32px; min-height: 32px; font-size: 11px;"
+                          ${isLocked ? 'disabled title="Evaluación cerrada 🔒"' : ''}
                           data-action="eval-ind-set-indicator-level" data-student-id="${s.id}" data-ind="${ind.id}" data-level="R">R</button>
                   <button type="button" class="eval-ind-lvl-btn btn-lvl-a ${currentVal === 'A' ? 'active' : ''}" 
                           style="min-width: 32px; min-height: 32px; font-size: 11px;"
+                          ${isLocked ? 'disabled title="Evaluación cerrada 🔒"' : ''}
                           data-action="eval-ind-set-indicator-level" data-student-id="${s.id}" data-ind="${ind.id}" data-level="A">A</button>
                 </div>
               </td>
@@ -4887,27 +6417,33 @@
       const num = resolveOfficialListNumber(s);
       const name = s.apellidos ? `${s.apellidos} ${s.nombres || ''}` : (s.nombre || 'Alumno');
       const msg = DesempenoEngine.getStudentMessage(s.id, t);
+      const cStatus = getStudentClosureStatus(s.id, t);
+      const isLocked = Boolean(cStatus && cStatus.isClosed);
+
+      let statusBadge = `<span class="eval-status-pill ${msg.isValid ? 'status-completed' : 'status-pending'}" style="font-size: 11px;">${msg.isValid ? '✓ Válido' : 'Pendiente'}</span>`;
+      if (isLocked) {
+        statusBadge = `<span class="eval-status-pill status-completed" style="font-size: 11px;">🔒 Cerrado</span>`;
+      }
 
       html += `
         <tr data-student-id="${s.id}">
           <td class="eval-sticky-col" style="text-align: center; font-weight: 800; color: var(--navy);">${num}</td>
           <td class="eval-sticky-col">
-            <span style="font-weight: 700; font-size: 13px;">${name}</span>
+            <span style="font-weight: 700; font-size: 13px;">${name}${isLocked ? ' <span title="Cerrada">🔒</span>' : ''}</span>
           </td>
           <td>
-            <input type="text" class="input compact-input" style="width: 100%; box-sizing: border-box; font-size: 12px;" 
+            <input type="text" class="input compact-input ${isLocked ? 'eval-cell-locked' : ''}" style="width: 100%; box-sizing: border-box; font-size: 12px;" 
                    value="${typeof escapeHtml === 'function' ? escapeHtml(msg.message) : msg.message}" 
-                   placeholder="Redacta mensaje o inserta una recomendación..." 
+                   placeholder="${isLocked ? 'Evaluación cerrada institucionalmente 🔒' : 'Redacta mensaje o inserta una recomendación...'}" 
                    data-action="eval-grupal-msg-input" 
-                   data-student-id="${s.id}">
+                   data-student-id="${s.id}"
+                   ${isLocked ? 'disabled readonly' : ''}>
           </td>
           <td style="text-align: center; font-size: 12px; font-weight: 700; color: ${msg.isOverLimit ? '#dc2626' : 'var(--teal)'};">
             ${msg.charCount} / 245
           </td>
           <td style="text-align: center;">
-            <span class="eval-status-pill ${msg.isValid ? 'status-completed' : 'status-pending'}" style="font-size: 11px;">
-              ${msg.isValid ? '✓ Válido' : 'Pendiente'}
-            </span>
+            ${statusBadge}
           </td>
           <td style="text-align: center;">
             <button class="btn small" data-action="eval-open-individual" data-id="${s.id}" title="Abrir ficha detallada del alumno">
@@ -5148,10 +6684,17 @@
     const t = evalState.trimester;
 
     let appliedCount = 0;
+    let skippedClosedCount = 0;
 
     lines.slice(0, 35).forEach((row, idx) => {
       const s = students[idx];
       if (!s) return;
+
+      const cStatus = getStudentClosureStatus(s.id, t);
+      if (cStatus && cStatus.isClosed) {
+        skippedClosedCount++;
+        return;
+      }
 
       if (targetField === 'all-exams') {
         EVAL_FIELDS.forEach((f, cIdx) => {
@@ -5178,8 +6721,12 @@
 
     closePasteModal();
     renderCapturaGrupal();
+    let msg = `${appliedCount} calificaciones aplicadas correctamente.`;
+    if (skippedClosedCount > 0) {
+      msg += ` (${skippedClosedCount} alumno(s) omitido(s) por tener evaluación cerrada 🔒)`;
+    }
     if (typeof toast === 'function') {
-      toast(`${appliedCount} calificaciones aplicadas correctamente.`);
+      toast(msg);
     }
   }
 
@@ -5187,6 +6734,12 @@
    * Autoriza individualmente una materia de un alumno
    */
   function authorizeSubject(studentId, subject, trimester = evalState.trimester) {
+    const cStatus = getStudentClosureStatus(studentId, trimester);
+    if (cStatus && cStatus.isClosed) {
+      if (typeof toast === 'function') toast('No se puede modificar: la evaluación de este alumno está cerrada institucionalmente.');
+      return;
+    }
+
     const evalData = calculateStudentFullEvaluation(studentId, trimester);
     const sub = evalData.subjects[subject];
     if (!sub || sub.finalGrade === null) {
@@ -5217,6 +6770,12 @@
    * Autoriza los 4 campos formativos de un alumno
    */
   function authorizeStudent(studentId, trimester = evalState.trimester) {
+    const cStatus = getStudentClosureStatus(studentId, trimester);
+    if (cStatus && cStatus.isClosed) {
+      if (typeof toast === 'function') toast('No se puede modificar: la evaluación de este alumno está cerrada institucionalmente.');
+      return;
+    }
+
     const evalData = calculateStudentFullEvaluation(studentId, trimester);
     let authCount = 0;
     let hasWeightError = false;
@@ -5253,8 +6812,15 @@
   function authorizeGroup(trimester = evalState.trimester) {
     const students = getStudentsList();
     let totalAuth = 0;
+    let skippedClosed = 0;
 
     students.forEach(s => {
+      const cStatus = getStudentClosureStatus(s.id, trimester);
+      if (cStatus && cStatus.isClosed) {
+        skippedClosed++;
+        return;
+      }
+
       const evalData = calculateStudentFullEvaluation(s.id, trimester);
       EVAL_FIELDS.forEach(f => {
         const sub = evalData.subjects[f];
@@ -5275,8 +6841,12 @@
     renderCapturaGrupal();
     renderCapturaIndividual();
     renderTrackingPanel();
+    let msg = `${totalAuth} calificaciones de materias autorizadas a nivel grupal.`;
+    if (skippedClosed > 0) {
+      msg += ` (${skippedClosed} alumno(s) cerrados omitidos)`;
+    }
     if (typeof toast === 'function') {
-      toast(`${totalAuth} calificaciones de materias autorizadas a nivel grupal.`);
+      toast(msg);
     }
   }
   window.actions = window.actions || {};
@@ -5626,6 +7196,54 @@
         renderDesempenoIndividual(s, evalState.trimester);
         if (typeof toast === 'function') toast('Valoraciones revisadas y confirmadas correctamente.');
       }
+    },
+
+    // Acciones de Cierre Trimestral y Auditoría (Etapa 7B)
+    'eval-open-group-close-modal': () => openGroupCloseModal(),
+    'eval-close-group-close-modal': () => closeGroupCloseModal(),
+    'eval-tab-group-close-mode': btn => {
+      const mode = btn?.dataset?.mode;
+      if (mode) {
+        evalState.groupCloseMode = mode;
+        renderGroupCloseModalContent();
+      }
+    },
+    'eval-execute-group-close': () => {
+      const mode = evalState.groupCloseMode || 'solo_completas';
+      closeGroupCloseModal();
+      EvalClosureEngine.executeGroupClose(mode);
+    },
+    'eval-open-student-requirements': btn => {
+      const studentId = btn?.dataset?.studentId;
+      if (studentId) openStudentRequirementsModal(studentId);
+    },
+    'eval-close-student-requirements': () => closeStudentRequirementsModal(),
+    'eval-close-individual-student': btn => {
+      const studentId = btn?.dataset?.studentId || evalState.indStudentId;
+      if (studentId) EvalClosureEngine.closeIndividual(studentId);
+    },
+    'eval-open-reopen-modal': btn => {
+      const studentId = btn?.dataset?.studentId || evalState.indStudentId;
+      if (studentId) openReopenModal(studentId);
+    },
+    'eval-close-reopen-modal': () => closeReopenModal(),
+    'eval-confirm-reopen': () => {
+      const studentId = evalState.selectedClosureStudentId || evalState.indStudentId;
+      const motivo = document.getElementById('evalReopenMotivoInput')?.value || '';
+      closeReopenModal();
+      EvalClosureEngine.reopenIndividual(studentId, motivo);
+    },
+    'eval-view-student-history': btn => {
+      const studentId = btn?.dataset?.studentId || evalState.indStudentId;
+      if (studentId) openHistoryModal(studentId);
+    },
+    'eval-view-trimester-history': () => {
+      openHistoryModal(null, evalState.trimester);
+    },
+    'eval-close-history-modal': () => closeHistoryModal(),
+    'eval-open-pending-modal': () => {
+      evalState.groupCloseMode = 'pendientes';
+      openGroupCloseModal();
     }
   });
 
@@ -5634,6 +7252,9 @@
   window.EvaluacionEngine = EvaluacionEngine;
   window.DesempenoEngine = DesempenoEngine;
   window.EvalSyncEngine = EvalSyncEngine;
+  window.EvalClosureEngine = EvalClosureEngine;
+  window.hydrateTrimesterBundleFromServer = hydrateTrimesterBundleFromServer;
+  window.getStudentClosureStatus = getStudentClosureStatus;
   window.initEvaluacionesTrimestrales = initEvaluacionesTrimestrales;
   window.selectEvalTrimester = selectEvalTrimester;
   window.switchEvalTab = switchEvalTab;
