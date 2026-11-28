@@ -72,26 +72,54 @@ Cada función nueva o modificada debe incluir inmediatamente antes de su declara
 - Diferenciar expresamente entre una «Modificación funcional» y una «Modificación exclusivamente documental».
 - No modificar nombres técnicos, firmas, parámetros ni valores de retorno únicamente por motivos organizativos.
 
-## 7. POLÍTICA ESTRICTA DE PRIVACIDAD, PROTECCIÓN DE DATOS Y SEGURIDAD (PERMANENTE)
-Para garantizar la confidencialidad absoluta de la información de la comunidad escolar y evitar exposiciones en repositorios públicos:
+---
 
-### 7.1. Prohibición de Datos Personales en Archivos Públicos
-- Queda ESTRICTAMENTE PROHIBIDO incrustar, hardcodear o almacenar nombres de alumnos, tutores o docentes, CURPs, matrículas escolares, teléfonos, correos personales o cualquier dato personal en archivos JavaScript, HTML, CSS, JSON, TXT o comentarios de código accesibles públicamente.
-- Todo padrón escolar, lista de alumnos o catálogo debe ser recuperado EXCLUSIVAMENTE en tiempo de ejecución a través de servicios autenticados del backend institucional (Google Apps Script).
-- En caso de requerir valores de demostración, ejemplos sintácticos o pruebas locales, se utilizarán exclusivamente datos FICTICIOS explícitos (ej. "PÉREZ LÓPEZ JUAN CARLOS", CURP "DEMO00000000000000", matrículas genéricas).
+## 7. REGLA PERMANENTE — PRIVACIDAD Y PROTECCIÓN DE DATOS PERSONALES
+**Fecha de formalización:** 27 de noviembre de 2026  
+**Motivo:** Erradicación definitiva de incidentes de exposición de información y cumplimiento legal, ético y operativo en la gestión escolar.  
+**Propósito:** Salvaguardar la privacidad absoluta y los derechos de protección de datos de los alumnos, familias y docentes en todos los módulos presentes y futuros del sistema académico.  
+**Alcance:** De aplicación inmediata, transversal y prioritaria en todos los componentes del sistema (Google Apps Script, JavaScript Vanilla, HTML, CSS, pruebas y documentación), incluyendo el Portal Familiar y la futura arquitectura comercial multiinstitucional.
 
-### 7.2. Datos en Pruebas Automatizadas
-- Las suites de pruebas en la carpeta `tests/` deben operar con mocks y fixtures 100% ficticios.
-- Ningún archivo de prueba rastreado por Git debe incluir identificadores de personas reales.
+### 7.1. Prohibición de Almacenamiento en GitHub
+Queda estrictamente prohibido almacenar, incorporar, publicar o respaldar en GitHub (independientemente de que el repositorio sea público o privado, y abarcando todas sus ramas, commits, etiquetas, archivos de pruebas y documentación):
+- Nombres reales de alumnos, tutores y familiares.
+- CURPs, matrículas escolares e identificadores personales auténticos.
+- Fotografías, videos y grabaciones de alumnos.
+- Domicilios, números de teléfono y correos electrónicos personales.
+- Calificaciones, asistencias, reportes de conducta y observaciones pedagógicas individuales.
+- Información médica, antecedentes familiares o datos socioeconómicos.
+- Documentos de identidad y expedientes personales.
+- Contraseñas, tokens de autenticación, claves de API y credenciales de servicio.
+- Archivos de exportación (*dumps*), hojas de cálculo locales o respaldos que contengan información personal.
 
-### 7.3. Auditoría Preventiva Previa a la Publicación
-- Antes de cualquier commit o despliegue a producción, verificar que `git diff` y `git status` no introduzcan datos personales reales ni patrones oficiales de CURP (`[A-Z]{4}\d{6}[HM][A-Z]{5}[A-Z0-9]\d`).
-- Verificar que archivos temporales de texto (*dumps*, reportes locales de depuración o listas de cotejo) no se encuentren en el área de preparación (*staging*).
+### 7.2. Separación Estricta de Responsabilidades
+La arquitectura del sistema debe mantener dividida la custodia de datos según la siguiente delimitación obligatoria:
+- **GitHub:** Exclusivamente código fuente ejecutable, definiciones de interfaz de usuario, recursos gráficos institucionales autorizados y catálogos de datos sintéticos o ficticios para pruebas locales.
+- **Google Sheets:** Custodia de registros académicos, listas y datos personales en tablas seguras con permisos estrictamente restringidos al personal institucional.
+- **Google Drive Privado:** Almacenamiento seguro de fotografías, credenciales y documentos digitalizados bajo permisos restringidos.
+- **Google Apps Script:** Capa de seguridad y backend encargada de la autenticación de usuarios, validación rigurosa de perfiles y permisos, y entrega controlada de información en tiempo de ejecución.
 
-### 7.4. Protección de Respaldos y Archivos Sensibles en Git
-- El archivo `.gitignore` debe blindar permanentemente cualquier archivo `.zip`, `.tar.gz`, `.bak`, `.dump`, volcados de base de datos, credenciales (`.env`, `*.token`, `*.pem`, `*.key`) y archivos `.txt` de análisis interno con datos escolares.
-- Todo archivo sensible local debe residir fuera de las rutas rastreadas.
+### 7.3. Seguridad del Sistema y Control de Acceso
+- **Principio de mínimo privilegio:** Cada servicio del backend debe devolver únicamente los datos estrictamente indispensables para la vista solicitada.
+- **Validación del lado del servidor:** Los permisos de acceso, edición y cierre deben verificarse indefectiblemente en el servidor (Apps Script), nunca confiando únicamente en controles visuales de la interfaz.
+- **Guardias de autenticación:** Toda solicitud de lectura o escritura de datos personales debe rechazar peticiones anónimas o con tokens inválidos.
+- **Privacidad multimedia:** Queda prohibido generar enlaces públicos abiertos a fotografías o documentos de los alumnos.
+- **Higiene en el cliente:** Prohibido persistir información personal innecesariamente en `localStorage`, cachés de navegador, registros de consola (`console.log`) o mensajes detallados de error.
+- **Prohibición de respaldos automáticos con datos reales:** Jamás incrustar padrones escolares reales en el código estático como mecanismo de respaldo (*fallback*) ante contingencias de red.
+- **Aislamiento institucional y de grupo:** El sistema debe garantizar que ninguna escuela, ciclo escolar, grupo o tutor pueda consultar o modificar información ajena a su ámbito autorizado.
 
-### 7.5. Protección Contra Regresiones Históricas en Git
-- Toda integración de ramas de desarrollo (como `desarrollo-7b2` o etapas posteriores) debe basarse ÚNICAMENTE sobre el historial saneado post-hotfix.
-- Queda terminantemente prohibido hacer merge de ramas o commits huérfanos que contengan los commits anteriores al saneamiento para evitar reintroducir objetos purgados al grafo de Git.
+### 7.4. Pruebas y Desarrollo
+- Toda prueba automatizada, fixture, simulación, catálogo semilla o demostración local debe utilizar EXCLUSIVAMENTE datos sintéticos y nombres ficticios evidentes (ej. "ALUMNO DE PRUEBA UNO", CURP "DEMO00000000000000", matrículas genéricas).
+- Queda prohibido copiar o volcar datos reales provenientes de Google Sheets o Google Drive a archivos rastreados por Git.
+
+### 7.5. Verificación Previa a Cada Publicación
+Antes de preparar o ejecutar cualquier commit, integración de rama o despliegue:
+1. Inspeccionar exhaustivamente los archivos nuevos y modificados mediante `git diff` y `git status`.
+2. Verificar la ausencia de datos personales reales y patrones oficiales de CURP (`[A-Z]{4}\d{6}[HM][A-Z]{5}[A-Z0-9]\d`).
+3. Comprobar que los archivos de análisis local, respaldos y credenciales estén excluidos en [.gitignore](file:///c:/Users/Polledo/Documents/GitHub/carpeta-academica-4a/.gitignore).
+4. Si se detecta cualquier dato personal o credencial, abortar y bloquear de inmediato la confirmación/publicación.
+5. Notificar al administrador del sistema sobre el hallazgo sin reproducir los datos sensibles en los mensajes o reportes.
+
+### 7.6. Aplicación Permanente y Jerarquía
+- Esta regla tiene jerarquía superior y **prioridad absoluta** sobre cualquier requerimiento o instrucción de desarrollo que pudiera comprometer la privacidad.
+- Es de observancia obligatoria para todos los desarrollos actuales (incluyendo las etapas de Evaluaciones Trimestrales y el Portal Familiar) y para cualquier futura fase de escalabilidad o arquitectura comercial multiinstitucional.
