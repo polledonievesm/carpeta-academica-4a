@@ -110,7 +110,12 @@
  *     * Validación académica de servidor: Comprobación estricta de actividades seleccionadas en 'EvalActividades'
  *       y rechazo de desgloses manipulados u omitidos que intenten eludir tareas pendientes.
  *     * Versiones oficiales: Confirmación obligatoria de versiones numéricas válidas devueltas por el servidor.
-   - 27/11/2026 (Modificación funcional y de seguridad - Etapa 7B.2: Privacidad y Correcciones Finales):
+ *   - 27/11/2026 (Modificación funcional - Etapa 7B.3 Ajuste Puntual de Compatibilidad y Privacidad):
+ *     * Validación individual de actividades en servidor: En 'evalValidateStudentEligibilityForClosure_',
+ *       verificación individual de cada actividad seleccionada y no excluida perteneciente a criterios activos
+ *       (con ponderación > 0), contrastando su resolución individual contra registros académicos del servidor
+ *       y rechazando el cierre si falta resolver una actividad aun cuando otros criterios estén completos.
+ *   - 27/11/2026 (Modificación funcional y de seguridad - Etapa 7B.2: Privacidad y Correcciones Finales):
  *     * Erradicación de datos personales y ficticios: Verificación estricta de pertenencia al padrón autorizado sin catálogos estáticos en código público. Cero actividades ficticias en producción.
  *     * Validación académica rigurosa: Verificación estricta de que ponderaciones sumen exactamente 100% (+- 0.01) con criterios válidos; respeto de modalidades (manual, asistida, mixta) y rechazo de actividades seleccionadas pendientes de resolución.
  *     * Idempotencia robusta: Rechazo de reutilización incompatible de 'operacionId' por tipo de operación, alumno o ámbito escolar.
@@ -1391,6 +1396,22 @@ function evalValidateStudentEligibilityForClosure_(studentId, ciclo, grupo, t, l
     motivos.push('El alumno ' + studentId + ' no pertenece al padrón escolar autorizado del grupo ' + grupo);
   }
 
+  // Esquema consolidado de ponderaciones para identificar criterios activos
+  var configs = (typeof readRows_ === 'function' ? readRows_('EvalConfig') : []).filter(function (c) {
+    return String(c.cicloEscolar) === ciclo &&
+           evalNormalizeGroup_(c.grupo) === grupo &&
+           parseInt(c.trimestre, 10) === t &&
+           c.batchId === latestBatchId;
+  });
+  var activeWeights = {};
+  if (configs.length > 0 && configs[0].ponderacionesJson) {
+    try {
+      activeWeights = JSON.parse(configs[0].ponderacionesJson) || {};
+    } catch (e) {
+      activeWeights = {};
+    }
+  }
+
   // 1. Calificaciones de los 4 campos formativos
   var califs = (typeof readRows_ === 'function' ? readRows_('EvalCalificaciones') : []).filter(function (c) {
     return String(c.cicloEscolar) === ciclo &&
@@ -1440,6 +1461,15 @@ function evalValidateStudentEligibilityForClosure_(studentId, ciclo, grupo, t, l
           return Array.isArray(excl) ? excl.indexOf(String(studentId)) === -1 : true;
         });
 
+        // Filtrar actividades que correspondan a criterios activos (con ponderación > 0 en configuración)
+        var relevantActs = nonExcludedActs.filter(function (a) {
+          var crit = a.criterio || 'tareas';
+          if (activeWeights && Object.keys(activeWeights).length > 0) {
+            return (Number(activeWeights[crit]) > 0);
+          }
+          return true;
+        });
+
         var desglose = {};
         try {
           desglose = JSON.parse(rec.desgloseAutoJson || '{}');
@@ -1454,37 +1484,41 @@ function evalValidateStudentEligibilityForClosure_(studentId, ciclo, grupo, t, l
           actsRef = [];
         }
 
-        var hasPendingAct = false;
-        if (desglose.hasPending === true || desglose.status === 'PENDIENTE') {
-          hasPendingAct = true;
-        }
-        if (Array.isArray(actsRef) && actsRef.some(function(a) {
-          return (a.pendiente === true || a.estado === 'pendiente' || a.status === 'PENDIENTE') && (!a.excluido || a.excluido === false);
-        })) {
-          hasPendingAct = true;
-        }
+        // Inspección individual de cada actividad seleccionada relevante
+        relevantActs.forEach(function (act) {
+          var actId = String(act.actividadId || act.id || '');
+          var crit = act.criterio || 'tareas';
 
-        if (desglose.criterios && typeof desglose.criterios === 'object') {
-          for (var ck in desglose.criterios) {
-            var co = desglose.criterios[ck];
-            if (co && (co.hasPending === true || co.status === 'PENDIENTE')) hasPendingAct = true;
-            if (co && Array.isArray(co.items) && co.items.some(function(it) {
-              return it.pendiente === true || it.estado === 'pendiente' || it.status === 'PENDIENTE' || it.valor === null;
-            })) {
-              hasPendingAct = true;
+          var foundItem = null;
+          if (desglose.criterios && desglose.criterios[crit] && Array.isArray(desglose.criterios[crit].items)) {
+            foundItem = desglose.criterios[crit].items.find(function (it) {
+              return String(it.actividadId || it.id || it.claseId) === actId;
+            });
+          }
+          if (!foundItem && Array.isArray(actsRef)) {
+            foundItem = actsRef.find(function (it) {
+              return String(it.actividadId || it.id || it.claseId) === actId;
+            });
+          }
+
+          if (!foundItem) {
+            motivos.push('El campo formativo "' + campo + '" tiene la actividad "' + actId + '" sin desglose académico para el criterio "' + crit + '"');
+          } else {
+            var isPending = (foundItem.pendiente === true ||
+                             foundItem.estado === 'pendiente' ||
+                             foundItem.status === 'PENDIENTE' ||
+                             foundItem.trabajo === 'Pendiente' ||
+                             foundItem.valor === null ||
+                             foundItem.score === null);
+            if (isPending) {
+              motivos.push('El campo formativo "' + campo + '" tiene la actividad "' + actId + '" pendiente de resolución para el criterio "' + crit + '"');
             }
           }
-        }
+        });
 
         // Si existen actividades seleccionadas en el servidor pero el cliente omitió o manipuló desgloseAutoJson dejándolo vacío
-        if (nonExcludedActs.length > 0) {
-          if (!rec.desgloseAutoJson || rec.desgloseAutoJson === '{}' || !desglose.criterios || Object.keys(desglose.criterios).length === 0) {
-            motivos.push('El campo formativo "' + campo + '" tiene ' + nonExcludedActs.length + ' actividad(es) seleccionada(s) en el servidor sin desglose ni resolución autorizada');
-          } else if (hasPendingAct) {
-            motivos.push('El campo formativo "' + campo + '" tiene actividades seleccionadas pendientes de resolución');
-          }
-        } else if (hasPendingAct) {
-          motivos.push('El campo formativo "' + campo + '" tiene actividades seleccionadas pendientes de resolución');
+        if (relevantActs.length > 0 && (!rec.desgloseAutoJson || rec.desgloseAutoJson === '{}')) {
+          motivos.push('El campo formativo "' + campo + '" tiene ' + relevantActs.length + ' actividad(es) seleccionada(s) en el servidor sin desglose ni resolución autorizada');
         }
       }
     }

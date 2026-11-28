@@ -66,6 +66,20 @@
  *       desempeño y mensajes sin destruir borradores locales pendientes.
  *     * Idempotencia estable: Generación determinista de 'operacionId' conservada entre reintentos; actualización
  *       de alumnos cerrados en cierre grupal basada en resultados oficiales del servidor ('resData.cerradas').
+ *   - 27/11/2026 (Etapa 7B.3: Ajuste Puntual de Compatibilidad y Privacidad):
+ *     * Privacidad de almacenamiento local: Aislamiento estricto de namespace por identidad de usuario autenticado
+ *       estable ('username || id || email') y ciclo/grupo. Prohibición de persistencia académica bajo usuario anónimo.
+ *       Eliminación de migración automática de borradores ajenos. Limpieza íntegra del estado en memoria al
+ *       cerrar o cambiar sesión.
+ *     * Compatibilidad de recuperación: En 'hydrateTrimesterBundleFromServer', adaptación bidireccional de ponderaciones
+ *       y porcentajes ('config.porcentajes[t]' y 'config.ponderaciones[t]'), recuperación de valores institucionales
+ *       (valoresTareas, valoresConducta, valoresParticipacion, configAsistencia, ajustesAdmin) y adaptación de actividades
+ *       a la estructura '{ weightMode, selectedIds, customWeights, exclusions, updatedAt }' bajo 'getTrimesterKey(t)'.
+ *       Uso de indicadores reales de cambios pendientes '!evalState.hasUnsavedActivityChanges' y '!evalState.hasUnsavedChanges'.
+ *     * Descarte de respuestas desfasadas: Verificación estricta de que el usuario autenticado que inició la petición
+ *       coincida con el usuario activo al recibir la respuesta en hidratación, cierres y reaperturas.
+ *     * Soporte de exclusiones individuales en cálculo: 'calculateTasksCriterion' respeta las actividades excluidas
+ *       por alumno para no penalizarlo ni generar falsos pendientes.
  * ============================================================================
  */
 
@@ -226,16 +240,17 @@
   // Cero actividades ficticias en producción.
   // =========================================================================
 
-  // Estado local en memoria de la vista
+  // Estado local en memoria de la vista (inicializado con estructuras limpias seguras)
   const evalState = {
     trimester: 1, // Trimestre actualmente seleccionado en la vista
     activeTab: 'seguimiento', // 'seguimiento' | 'seleccion-actividades' | 'captura-grupal' | 'captura-individual' | 'criterios'
     configTrimesterTab: 1, // Trimestre de trabajo en Criterios
     searchQuery: '',
     statusFilter: '',
-    config: loadConfig(),
+    _activePrefix: null,
+    config: createDefaultConfig(),
     hasUnsavedChanges: false,
-    evaluations: loadEvaluationsStore(),
+    evaluations: {},
 
     // Estado específico de la Etapa 3 (Selección de actividades)
     activityFilters: {
@@ -246,14 +261,14 @@
       dateStart: '',
       dateEnd: ''
     },
-    activitySelections: loadActivitySelections(),
+    activitySelections: {},
     hasUnsavedActivityChanges: false,
 
     // Estado específico de la Etapa 4 (Motor de cálculo y vista preliminar)
     selectedStudentId: null,
     selectedSubject: 'Lenguajes',
     calcMode: 'mixta',
-    manualAdjustments: loadManualAdjustments(),
+    manualAdjustments: {},
 
     // Estado específico de la Etapa 5 (Captura individual y grupal)
     grupalSubview: 'examenes', // 'examenes' | 'criterios' | 'resumen'
@@ -263,13 +278,13 @@
     grupalMode: 'mixta',
     indStudentId: null,
     indSubtab: 'academicas', // 'academicas' | 'desempeno' | 'mensaje' | 'resumen'
-    capturaStore: loadCapturaStore(),
+    capturaStore: {},
     hasUnsavedCaptura: false,
 
     // Estado específico de la Etapa 6 (Desempeño integral y mensajes personalizados)
-    desempenoStore: loadDesempenoStore(),
-    mensajesStore: loadMensajesStore(),
-    bancoMensajesStore: loadBancoMensajesStore(),
+    desempenoStore: { 1: {}, 2: {}, 3: {} },
+    mensajesStore: { 1: {}, 2: {}, 3: {} },
+    bancoMensajesStore: JSON.parse(JSON.stringify(BANCO_MENSAJES_DEFAULT)),
     hasUnsavedDesempeno: false,
     hasUnsavedMensajes: false,
     desempenoCategoryFilter: 'all',
@@ -281,10 +296,11 @@
     lastDesempenoUndo: null,
 
     // Estado específico de la Etapa 7B (Cierre trimestral, bloqueo, reapertura e historial)
-    closureStore: loadClosureStore(),
+    closureStore: { 1: {}, 2: {}, 3: {} },
     historyStore: [],
     selectedClosureStudentId: null,
-    groupCloseMode: 'solo_completas'
+    groupCloseMode: 'solo_completas',
+    syncVersions: {}
   };
 
   /**
@@ -335,61 +351,65 @@
 
   // =========================================================================
   // PRIVACIDAD Y AISLAMIENTO DE BORRADORES EN LOCALSTORAGE (ETAPA 7B.3)
-  // Conforme a la Sección 7 de GEMINI.md, el almacenamiento local se aísla
-  // por usuario autenticado, ciclo escolar y grupo para evitar fugas entre sesiones.
+  // Conforme a la Sección 7 de GEMINI.md, el almacenamiento local se aísla por
+  // espacio de nombres (namespace) del usuario autenticado, ciclo y grupo.
+  // IMPORTANTE: Este prefijo actúa como delimitador de sesión y ámbito escolar
+  // en el cliente para evitar colisiones y fugas; NO constituye cifrado criptográfico.
   // =========================================================================
   function evalNormalizeGroup_(rawGroup) {
     return String(rawGroup || '4A').toUpperCase().replace(/[^A-Z0-9]/g, '');
   }
 
-  function getActiveStoragePrefix() {
-    let user = 'anon';
+  function getAuthenticatedUser() {
     try {
-      if (window.state?.user?.username) {
-        user = String(window.state.user.username);
-      } else if (window.state?.user?.id) {
-        user = String(window.state.user.id);
-      } else if (typeof sessionToken === 'string' && sessionToken.length > 5) {
-        let h = 0;
-        for (let i = 0; i < sessionToken.length; i++) {
-          h = ((h << 5) - h) + sessionToken.charCodeAt(i);
-          h |= 0;
-        }
-        user = 'tok_' + Math.abs(h).toString(36);
+      if (window.state?.user?.username) return String(window.state.user.username).trim();
+      if (window.state?.user?.id) return String(window.state.user.id).trim();
+      if (window.state?.user?.email) return String(window.state.user.email).trim();
+    } catch (e) {}
+    return null;
+  }
+
+  function getActiveStoragePrefix() {
+    const user = getAuthenticatedUser();
+    // No permitir almacenamiento académico bajo usuario anónimo
+    if (!user) return null;
+
+    let ciclo = '2026-2027';
+    let grupo = '4A';
+    try {
+      if (typeof evalState !== 'undefined' && evalState && evalState.config) {
+        if (evalState.config.cicloEscolar) ciclo = evalState.config.cicloEscolar;
+        if (evalState.config.grupo) grupo = evalNormalizeGroup_(evalState.config.grupo);
+      } else if (window.state) {
+        if (window.state.cicloEscolar) ciclo = window.state.cicloEscolar;
+        if (window.state.grupo) grupo = evalNormalizeGroup_(window.state.grupo);
       }
     } catch (e) {}
 
-    const ciclo = evalState.config?.cicloEscolar || '2026-2027';
-    const grupo = evalNormalizeGroup_(evalState.config?.grupo || '4A');
     return `eval_u_${user}_${ciclo}_${grupo}`;
   }
 
   function getScopedStorageKey(baseKey) {
-    const rawBase = STORAGE_KEYS[baseKey] || baseKey;
     const prefix = getActiveStoragePrefix();
+    if (!prefix) return null;
+    const rawBase = STORAGE_KEYS[baseKey] || baseKey;
     return `${prefix}_${rawBase}`;
   }
 
   function getLocalStorageItem(baseKey) {
     try {
       const scopedKey = getScopedStorageKey(baseKey);
-      const scopedVal = localStorage.getItem(scopedKey);
-      if (scopedVal !== null && scopedVal !== undefined) return scopedVal;
-      // Migración transparente de borrador previo no aislado si existe
-      const legacyKey = STORAGE_KEYS[baseKey] || baseKey;
-      const legacyVal = localStorage.getItem(legacyKey);
-      if (legacyVal !== null && legacyVal !== undefined) {
-        localStorage.setItem(scopedKey, legacyVal);
-        localStorage.removeItem(legacyKey);
-        return legacyVal;
-      }
-    } catch (e) {}
-    return null;
+      if (!scopedKey) return null; // Sin usuario autenticado, no se lee almacenamiento académico
+      return localStorage.getItem(scopedKey);
+    } catch (e) {
+      return null;
+    }
   }
 
   function setLocalStorageItem(baseKey, value) {
     try {
       const scopedKey = getScopedStorageKey(baseKey);
+      if (!scopedKey) return false; // Sin usuario autenticado, no se escribe almacenamiento académico
       localStorage.setItem(scopedKey, value);
       return true;
     } catch (e) {
@@ -401,9 +421,7 @@
   function removeLocalStorageItem(baseKey) {
     try {
       const scopedKey = getScopedStorageKey(baseKey);
-      localStorage.removeItem(scopedKey);
-      const legacyKey = STORAGE_KEYS[baseKey] || baseKey;
-      localStorage.removeItem(legacyKey);
+      if (scopedKey) localStorage.removeItem(scopedKey);
     } catch (e) {}
   }
 
@@ -412,7 +430,7 @@
    */
   function loadConfig() {
     try {
-      const raw = getLocalStorageItem("config");
+      const raw = getLocalStorageItem("draft") || getLocalStorageItem("config");
       if (raw) {
         const parsed = JSON.parse(raw);
         return Object.assign(createDefaultConfig(), parsed);
@@ -627,20 +645,10 @@
   // =========================================================================
 
   /**
-   * Obtiene la clave de almacenamiento local aislada por ciclo y grupo
-   */
-  function getClosureStoreStorageKey() {
-    const ciclo = evalState.config?.cicloEscolar || '2026-2027';
-    const grupo = evalState.config?.grupo || '4A';
-    return `${STORAGE_KEYS.closureStore}_${ciclo}_${grupo}`;
-  }
-
-  /**
    * Carga el almacén local de estados de cierre por alumno y trimestre
    */
   function loadClosureStore() {
     try {
-      const key = getClosureStoreStorageKey();
       const raw = getLocalStorageItem("closureStore");
       if (raw) return JSON.parse(raw) || { 1: {}, 2: {}, 3: {} };
     } catch (e) {}
@@ -648,11 +656,10 @@
   }
 
   /**
-   * Guarda el almacén local de cierre en localStorage aislado por ciclo y grupo
+   * Guarda el almacén local de cierre en localStorage aislado
    */
   function saveClosureStore(store = evalState.closureStore) {
     try {
-      const key = getClosureStoreStorageKey();
       setLocalStorageItem("closureStore", JSON.stringify(store));
       return true;
     } catch (e) {
@@ -660,6 +667,74 @@
       return false;
     }
   }
+
+  function loadSyncVersions() {
+    try {
+      const raw = getLocalStorageItem("syncVersions");
+      if (raw) return JSON.parse(raw) || {};
+    } catch (e) {}
+    return {};
+  }
+
+  function saveSyncVersions(versions = evalState.syncVersions) {
+    try {
+      setLocalStorageItem("syncVersions", JSON.stringify(versions));
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  /**
+   * Sincroniza el estado en memoria de la vista con la sesión del usuario activo.
+   * Si la sesión cambió o se cerró, limpia la memoria o carga los datos del usuario autenticado.
+   */
+  function syncSessionState() {
+    if (typeof evalState === 'undefined' || !evalState) return;
+    const currentPrefix = getActiveStoragePrefix();
+    if (evalState._activePrefix !== currentPrefix) {
+      evalState._activePrefix = currentPrefix;
+      if (!currentPrefix) {
+        // Cierre de sesión o usuario no autenticado: limpiar completamente la memoria
+        evalState.capturaStore = {};
+        evalState.manualAdjustments = {};
+        evalState.desempenoStore = { 1: {}, 2: {}, 3: {} };
+        evalState.mensajesStore = { 1: {}, 2: {}, 3: {} };
+        evalState.bancoMensajesStore = JSON.parse(JSON.stringify(BANCO_MENSAJES_DEFAULT));
+        evalState.activitySelections = {};
+        evalState.closureStore = { 1: {}, 2: {}, 3: {} };
+        evalState.evaluations = {};
+        evalState.historyStore = [];
+        evalState.syncVersions = {};
+        evalState.config = createDefaultConfig();
+        evalState.hasUnsavedChanges = false;
+        evalState.hasUnsavedActivityChanges = false;
+        evalState.hasUnsavedCaptura = false;
+        evalState.hasUnsavedDesempeno = false;
+        evalState.hasUnsavedMensajes = false;
+      } else {
+        // Usuario autenticado activo: cargar sus propios almacenes aislados desde localStorage
+        evalState.config = loadConfig();
+        evalState.capturaStore = loadCapturaStore();
+        evalState.manualAdjustments = loadManualAdjustments();
+        evalState.desempenoStore = loadDesempenoStore();
+        evalState.mensajesStore = loadMensajesStore();
+        evalState.bancoMensajesStore = loadBancoMensajesStore();
+        evalState.activitySelections = loadActivitySelections();
+        evalState.closureStore = loadClosureStore();
+        evalState.evaluations = loadEvaluationsStore();
+        evalState.syncVersions = loadSyncVersions();
+        evalState.hasUnsavedChanges = false;
+        evalState.hasUnsavedActivityChanges = false;
+        evalState.hasUnsavedCaptura = false;
+        evalState.hasUnsavedDesempeno = false;
+        evalState.hasUnsavedMensajes = false;
+      }
+    }
+  }
+
+  // Sincronizar estado inicial de sesión
+  syncSessionState();
 
   /**
    * Determina el estado de cierre institucional del alumno para el trimestre
@@ -774,7 +849,7 @@
    */
   function getTrimesterKey(trimester = evalState.trimester) {
     const ciclo = evalState.config?.cicloEscolar || '2026-2027';
-    const grupo = evalState.config?.grupo || '4.° A';
+    const grupo = evalNormalizeGroup_(evalState.config?.grupo || '4A');
     return `${ciclo}_${grupo}_T${trimester}`;
   }
 
@@ -896,6 +971,7 @@
    * Inicializa la vista principal de Evaluaciones Trimestrales
    */
   function initEvaluacionesTrimestrales() {
+    syncSessionState();
     const view = document.getElementById('evaluaciones-trimestrales');
     if (!view) return;
 
@@ -1227,11 +1303,15 @@
    * El servidor es la fuente definitiva de la verdad institucional escolar (Etapa 7B.2).
    */
   async function hydrateTrimesterBundleFromServer(trimester = evalState.trimester) {
+    syncSessionState();
     const t = Number(trimester) || 1;
     const ciclo = evalState.config?.cicloEscolar || '2026-2027';
-    const grupo = evalState.config?.grupo || '4A';
+    const grupo = evalNormalizeGroup_(evalState.config?.grupo || '4A');
+    const requestUser = getAuthenticatedUser();
+    if (!requestUser) return null;
+
     const hasSession = (typeof sessionToken === 'string' && sessionToken.length >= 8) || (typeof window.sessionToken === 'string' && window.sessionToken.length >= 8);
-    const canCallServer = (typeof window.server === 'function' && hasSession && typeof API_URL === 'string' && API_URL.length > 10);
+    const canCallServer = (typeof window.server === 'function' && hasSession && ((typeof API_URL === 'string' && API_URL.length > 10) || (typeof window.API_URL === 'string' && window.API_URL.length > 10)));
 
     if (!canCallServer) return null;
 
@@ -1246,6 +1326,12 @@
         grupo: grupo,
         trimestre: t
       });
+
+      // Descartar si el usuario cambió o cerró sesión durante la llamada de red
+      if (getAuthenticatedUser() !== requestUser) {
+        console.warn(`[hydrateTrimesterBundleFromServer] Respuesta descartada para ${scopeKey}: la sesión del usuario cambió durante la solicitud.`);
+        return null;
+      }
 
       // VALIDACIÓN DE VIGENCIA: Descartar inmediatamente respuestas obsoletas/tardías
       if (currentSeq < evalState.latestHydrationSeqByScope[scopeKey]) {
@@ -1432,24 +1518,105 @@
         }
 
         // 4. Hidratar selección de actividades consolidadas
-        if (Array.isArray(bundle.actividades) && !evalState.hasUnsavedActivities) {
+        if (!evalState.hasUnsavedActivityChanges) {
+          const actKey = getTrimesterKey(t);
           evalState.activitySelections = evalState.activitySelections || {};
-          evalState.activitySelections[t] = bundle.actividades.map(a => Object.assign({}, a));
-          saveActivitySelections();
+          const currentSel = evalState.activitySelections[actKey] || {
+            weightMode: 'uniform',
+            selectedIds: [],
+            customWeights: {},
+            exclusions: {},
+            updatedAt: new Date().toISOString()
+          };
+
+          if (Array.isArray(bundle.actividades) && bundle.actividades.length > 0) {
+            const selectedIds = [];
+            const customWeights = Object.assign({}, currentSel.customWeights || {});
+            const exclusions = Object.assign({}, currentSel.exclusions || {});
+            let hasCustomWeight = false;
+
+            bundle.actividades.forEach(a => {
+              const aId = String(a.actividadId || a.id || '');
+              if (!aId) return;
+
+              // Respetar selecciones: seleccionada !== false
+              if (a.seleccionada !== false) {
+                if (!selectedIds.includes(aId)) selectedIds.push(aId);
+              }
+
+              // Respetar pesos personalizados
+              if (a.peso !== undefined && a.peso !== null) {
+                const pNum = Number(a.peso);
+                if (!isNaN(pNum) && pNum > 0) {
+                  customWeights[aId] = pNum;
+                  if (pNum !== 1.0) hasCustomWeight = true;
+                }
+              }
+
+              // Respetar exclusiones de alumnos
+              const rawExcl = a.exclusionesAlumnos || a.exclusionesAlumnosJson || a.exclusions;
+              if (rawExcl) {
+                let parsedExcl = rawExcl;
+                if (typeof rawExcl === 'string') {
+                  try { parsedExcl = JSON.parse(rawExcl); } catch (e) { parsedExcl = []; }
+                }
+                if (Array.isArray(parsedExcl) && parsedExcl.length > 0) {
+                  exclusions[aId] = parsedExcl.map(String);
+                }
+              }
+            });
+
+            const weightMode = (hasCustomWeight || currentSel.weightMode === 'custom') ? 'custom' : 'uniform';
+
+            evalState.activitySelections[actKey] = {
+              weightMode: weightMode,
+              selectedIds: selectedIds.length > 0 ? selectedIds : (currentSel.selectedIds || []),
+              customWeights: customWeights,
+              exclusions: exclusions,
+              updatedAt: new Date().toISOString()
+            };
+            saveActivitySelections();
+          } else if (bundle.actividades && typeof bundle.actividades === 'object' && !Array.isArray(bundle.actividades)) {
+            // Si el servidor entregó directamente el objeto de selección estructurado
+            evalState.activitySelections[actKey] = Object.assign({}, currentSel, bundle.actividades);
+            saveActivitySelections();
+          }
         }
 
-        // 5. Hidratar configuración consolidada (ponderaciones y estado de periodo)
-        if (bundle.config && typeof bundle.config === 'object') {
-          if (!evalState.hasUnsavedConfig) {
-            if (bundle.config.porcentajes && typeof bundle.config.porcentajes === 'object') {
-              evalState.config.porcentajes = evalState.config.porcentajes || {};
-              evalState.config.porcentajes[t] = Object.assign({}, evalState.config.porcentajes[t] || {}, bundle.config.porcentajes);
-            }
-            if (bundle.config.estadoPeriodo === 'cerrado' && evalState.config?.periodos?.[t]) {
-              evalState.config.periodos[t].estado = 'completed';
-            }
-            saveConfigStore();
+        // 5. Hidratar configuración consolidada (ponderaciones y demás valores institucionales)
+        if (bundle.config && typeof bundle.config === 'object' && !evalState.hasUnsavedChanges) {
+          evalState.config = evalState.config || {};
+
+          // Adaptar ponderaciones y porcentajes bidireccionalmente
+          const incomingWeights = bundle.config.ponderaciones || bundle.config.porcentajes;
+          if (incomingWeights && typeof incomingWeights === 'object') {
+            evalState.config.porcentajes = evalState.config.porcentajes || {};
+            evalState.config.porcentajes[t] = Object.assign({}, evalState.config.porcentajes[t] || {}, incomingWeights);
+
+            evalState.config.ponderaciones = evalState.config.ponderaciones || {};
+            evalState.config.ponderaciones[t] = Object.assign({}, evalState.config.ponderaciones[t] || {}, incomingWeights);
           }
+
+          // Recuperar demás valores institucionales
+          if (bundle.config.valoresTareas && typeof bundle.config.valoresTareas === 'object') {
+            evalState.config.valoresTareas = Object.assign({}, evalState.config.valoresTareas || {}, bundle.config.valoresTareas);
+          }
+          if (bundle.config.valoresConducta && typeof bundle.config.valoresConducta === 'object') {
+            evalState.config.valoresConducta = Object.assign({}, evalState.config.valoresConducta || {}, bundle.config.valoresConducta);
+          }
+          if (bundle.config.valoresParticipacion && typeof bundle.config.valoresParticipacion === 'object') {
+            evalState.config.valoresParticipacion = Object.assign({}, evalState.config.valoresParticipacion || {}, bundle.config.valoresParticipacion);
+          }
+          if (bundle.config.configAsistencia && typeof bundle.config.configAsistencia === 'object') {
+            evalState.config.configAsistencia = Object.assign({}, evalState.config.configAsistencia || {}, bundle.config.configAsistencia);
+          }
+          if (bundle.config.ajustesAdmin && typeof bundle.config.ajustesAdmin === 'object') {
+            evalState.config.ajustesAdmin = Object.assign({}, evalState.config.ajustesAdmin || {}, bundle.config.ajustesAdmin);
+          }
+          if (bundle.config.estadoPeriodo === 'cerrado' && evalState.config?.periodos?.[t]) {
+            evalState.config.periodos[t].estado = 'completed';
+          }
+          saveConfigStore();
         }
 
         // 6. Independencia de solicitudes entre trimestres
@@ -2756,8 +2923,9 @@
       }
 
       // Prioridad: calificación numérica válida vs estado de entrega
-      if (evaluation.calificacion !== undefined && evaluation.calificacion !== null && evaluation.calificacion !== '') {
-        const rawNum = Number(evaluation.calificacion);
+      const rawCalif = evaluation.calificacion !== undefined ? evaluation.calificacion : evaluation.score;
+      if (rawCalif !== undefined && rawCalif !== null && rawCalif !== '') {
+        const rawNum = Number(rawCalif);
         if (!isNaN(rawNum) && rawNum >= 0) {
           const normalized = rawNum <= 10 ? rawNum * 10 : Math.min(100, rawNum);
           return {
@@ -2814,13 +2982,18 @@
       const invalidWeightActivities = [];
       const details = [];
 
+      const sId = String(studentId);
       for (const act of selectedActivities) {
         const actId = String(act.id);
         if (excludedIds.has(actId)) continue;
+        if (options.exclusions) {
+          if (Array.isArray(options.exclusions[actId]) && options.exclusions[actId].map(String).includes(sId)) continue;
+          if (Array.isArray(options.exclusions[sId]) && options.exclusions[sId].map(String).includes(actId)) continue;
+        }
 
         let weight = 1.0;
         if (weightMode === 'custom') {
-          const rawW = Number(customWeights[actId]);
+          const rawW = customWeights[actId] !== undefined ? Number(customWeights[actId]) : 1.0;
           if (!isNaN(rawW) && isFinite(rawW) && rawW > 0) {
             weight = rawW;
           } else {
@@ -2829,9 +3002,8 @@
           }
         }
 
-        const sId = String(studentId);
         const evalItem = (evaluations || []).find(ev => 
-          String(ev.claseId || ev.activityId) === actId && 
+          String(ev.claseId || ev.activityId || ev.actividadId || '') === actId && 
           (String(ev.alumnoId || ev.studentId) === sId)
         );
 
@@ -3271,7 +3443,7 @@
    */
   function getAdjustmentKey(studentId, subject, trimester = evalState.trimester) {
     const ciclo = evalState.config?.cicloEscolar || '2026-2027';
-    const grupo = evalState.config?.grupo || '4.° A';
+    const grupo = evalNormalizeGroup_(evalState.config?.grupo || '4A');
     return `${ciclo}_${grupo}_T${trimester}_${studentId}_${subject}`;
   }
 
@@ -3424,10 +3596,15 @@
       // Calcular criterios
       const tasksRes = EvaluacionEngine.calculateTasksCriterion(currentStudent.id, fieldActs, evaluations, {
         weightMode: sel.weightMode,
-        customWeights: sel.customWeights
+        customWeights: sel.customWeights,
+        exclusions: sel.exclusions
       });
 
-      const actClassRes = EvaluacionEngine.calculateTasksCriterion(currentStudent.id, [], evaluations);
+      const actClassRes = EvaluacionEngine.calculateTasksCriterion(currentStudent.id, [], evaluations, {
+        weightMode: sel.weightMode,
+        customWeights: sel.customWeights,
+        exclusions: sel.exclusions
+      });
 
       const conductRes = EvaluacionEngine.calculateConductCriterion(currentStudent.id, evaluations);
       const partRes = EvaluacionEngine.calculateParticipationCriterion(currentStudent.id, evaluations);
@@ -3654,7 +3831,7 @@
    */
   function getCapturaItemKey(studentId, subject, trimester = evalState.trimester) {
     const ciclo = evalState.config?.cicloEscolar || '2026-2027';
-    const grupo = evalState.config?.grupo || '4.° A';
+    const grupo = evalNormalizeGroup_(evalState.config?.grupo || '4A');
     return `${ciclo}_${grupo}_T${trimester}_${studentId}_${subject}`;
   }
 
@@ -3662,12 +3839,7 @@
    * Obtiene los datos de captura de un alumno y materia
    */
   function getStudentFieldData(studentId, subject, trimester = evalState.trimester) {
-    const currentPrefix = getActiveStoragePrefix();
-    if (evalState._activePrefix !== currentPrefix) {
-      evalState._activePrefix = currentPrefix;
-      evalState.capturaStore = loadCapturaStore();
-      evalState.manualAdjustments = loadManualAdjustments();
-    }
+    syncSessionState();
     const key = getCapturaItemKey(studentId, subject, trimester);
     const stored = evalState.capturaStore?.[key];
     const adjKey = getAdjustmentKey(studentId, subject, trimester);
@@ -3690,12 +3862,7 @@
    * Guarda los datos de captura de un alumno y materia
    */
   function setStudentFieldData(studentId, subject, data, trimester = evalState.trimester) {
-    const currentPrefix = getActiveStoragePrefix();
-    if (evalState._activePrefix !== currentPrefix) {
-      evalState._activePrefix = currentPrefix;
-      evalState.capturaStore = loadCapturaStore();
-      evalState.manualAdjustments = loadManualAdjustments();
-    }
+    syncSessionState();
     const key = getCapturaItemKey(studentId, subject, trimester);
     evalState.capturaStore = evalState.capturaStore || {};
     const existing = getStudentFieldData(studentId, subject, trimester);
@@ -3732,12 +3899,14 @@
 
       const tasksRes = EvaluacionEngine.calculateTasksCriterion(studentId, taskActs, evaluations, {
         weightMode: sel.weightMode,
-        customWeights: sel.customWeights
+        customWeights: sel.customWeights,
+        exclusions: sel.exclusions
       });
 
       const actClassRes = EvaluacionEngine.calculateTasksCriterion(studentId, classActs, evaluations, {
         weightMode: sel.weightMode,
-        customWeights: sel.customWeights
+        customWeights: sel.customWeights,
+        exclusions: sel.exclusions
       });
 
       const conductRes = EvaluacionEngine.calculateConductCriterion(studentId, evaluations);
@@ -5325,6 +5494,7 @@
       }
 
       const opId = this.generateOperationId('CLOSE', ciclo, grupo, t, sId, (typeof evalState.syncVersion === 'number' ? evalState.syncVersion : 0) + '_' + (motivo || ''));
+      const requestUser = getAuthenticatedUser();
       if (canCallServer) {
         try {
           serverRes = await window.server('closeStudentEvaluation', {
@@ -5336,6 +5506,10 @@
             motivo: motivo || 'Cierre individual formal de evaluación trimestral',
             operacionId: opId
           });
+          if (getAuthenticatedUser() !== requestUser) {
+            console.warn('[EvaluacionesTrimestrales] Sesión modificada durante cierre individual; descartando respuesta.');
+            return { success: false, error: 'SESSION_CHANGED' };
+          }
         } catch (err) {
           if (typeof toast === 'function') toast('Error al cerrar evaluación: ' + err.message);
           return { success: false, error: err.message };
@@ -5434,6 +5608,7 @@
       }
 
       const opId = this.generateOperationId('REOPEN', ciclo, grupo, t, sId, (typeof evalState.syncVersion === 'number' ? evalState.syncVersion : 0) + '_' + motivo.trim());
+      const requestUser = getAuthenticatedUser();
       if (canCallServer) {
         try {
           serverRes = await window.server('reopenStudentEvaluation', {
@@ -5445,6 +5620,10 @@
             motivo: motivo.trim(),
             operacionId: opId
           });
+          if (getAuthenticatedUser() !== requestUser) {
+            console.warn('[EvaluacionesTrimestrales] Sesión modificada durante reapertura individual; descartando respuesta.');
+            return { success: false, error: 'SESSION_CHANGED' };
+          }
         } catch (err) {
           if (typeof toast === 'function') toast('Error al reabrir evaluación: ' + err.message);
           return { success: false, error: err.message };
@@ -5588,6 +5767,7 @@
       }
 
       const opId = this.generateOperationId('GROUP_' + modo, ciclo, grupo, t, 'ALL', (typeof evalState.syncVersion === 'number' ? evalState.syncVersion : 0) + '_' + (motivo || '') + '_' + preview.elegiblesCount);
+      const requestUser = getAuthenticatedUser();
       if (canCallServer) {
         try {
           serverRes = await window.server('closeTrimesterBatch', {
@@ -5600,6 +5780,10 @@
             motivo: motivo || (modo === 'trimestre_completo' ? 'Cierre oficial institucional del trimestre completo' : `Cierre grupal de ${preview.elegiblesCount} evaluaciones completas`),
             operacionId: opId
           });
+          if (getAuthenticatedUser() !== requestUser) {
+            console.warn('[EvaluacionesTrimestrales] Sesión modificada durante cierre grupal; descartando respuesta.');
+            return { success: false, error: 'SESSION_CHANGED' };
+          }
         } catch (err) {
           if (typeof toast === 'function') toast('Error en cierre grupal: ' + err.message);
           return { success: false, error: err.message };
@@ -7569,6 +7753,10 @@
   window.toggleActivitySelection = toggleActivitySelection;
   window.toggleAllVisibleActivities = toggleAllVisibleActivities;
   window.setActivityWeightMode = setActivityWeightMode;
+  window.saveDesempenoStore = saveDesempenoStore;
+  window.saveMensajesStore = saveMensajesStore;
+  window.saveActivitySelections = saveActivitySelections;
+  window.syncSessionState = syncSessionState;
 
   // Soporte nativo para eventos táctiles en dispositivos móviles y tabletas
   document.addEventListener('touchend', e => {
