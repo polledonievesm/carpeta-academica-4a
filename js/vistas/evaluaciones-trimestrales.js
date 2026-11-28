@@ -333,12 +333,86 @@
     return 1;
   }
 
+  // =========================================================================
+  // PRIVACIDAD Y AISLAMIENTO DE BORRADORES EN LOCALSTORAGE (ETAPA 7B.3)
+  // Conforme a la Sección 7 de GEMINI.md, el almacenamiento local se aísla
+  // por usuario autenticado, ciclo escolar y grupo para evitar fugas entre sesiones.
+  // =========================================================================
+  function evalNormalizeGroup_(rawGroup) {
+    return String(rawGroup || '4A').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  }
+
+  function getActiveStoragePrefix() {
+    let user = 'anon';
+    try {
+      if (window.state?.user?.username) {
+        user = String(window.state.user.username);
+      } else if (window.state?.user?.id) {
+        user = String(window.state.user.id);
+      } else if (typeof sessionToken === 'string' && sessionToken.length > 5) {
+        let h = 0;
+        for (let i = 0; i < sessionToken.length; i++) {
+          h = ((h << 5) - h) + sessionToken.charCodeAt(i);
+          h |= 0;
+        }
+        user = 'tok_' + Math.abs(h).toString(36);
+      }
+    } catch (e) {}
+
+    const ciclo = evalState.config?.cicloEscolar || '2026-2027';
+    const grupo = evalNormalizeGroup_(evalState.config?.grupo || '4A');
+    return `eval_u_${user}_${ciclo}_${grupo}`;
+  }
+
+  function getScopedStorageKey(baseKey) {
+    const rawBase = STORAGE_KEYS[baseKey] || baseKey;
+    const prefix = getActiveStoragePrefix();
+    return `${prefix}_${rawBase}`;
+  }
+
+  function getLocalStorageItem(baseKey) {
+    try {
+      const scopedKey = getScopedStorageKey(baseKey);
+      const scopedVal = localStorage.getItem(scopedKey);
+      if (scopedVal !== null && scopedVal !== undefined) return scopedVal;
+      // Migración transparente de borrador previo no aislado si existe
+      const legacyKey = STORAGE_KEYS[baseKey] || baseKey;
+      const legacyVal = localStorage.getItem(legacyKey);
+      if (legacyVal !== null && legacyVal !== undefined) {
+        localStorage.setItem(scopedKey, legacyVal);
+        localStorage.removeItem(legacyKey);
+        return legacyVal;
+      }
+    } catch (e) {}
+    return null;
+  }
+
+  function setLocalStorageItem(baseKey, value) {
+    try {
+      const scopedKey = getScopedStorageKey(baseKey);
+      localStorage.setItem(scopedKey, value);
+      return true;
+    } catch (e) {
+      console.error(`Error guardando borrador en localStorage (${baseKey}):`, e);
+      return false;
+    }
+  }
+
+  function removeLocalStorageItem(baseKey) {
+    try {
+      const scopedKey = getScopedStorageKey(baseKey);
+      localStorage.removeItem(scopedKey);
+      const legacyKey = STORAGE_KEYS[baseKey] || baseKey;
+      localStorage.removeItem(legacyKey);
+    } catch (e) {}
+  }
+
   /**
    * Carga la configuración desde almacenamiento local o devuelve la inicial
    */
   function loadConfig() {
     try {
-      const raw = localStorage.getItem(STORAGE_KEYS.config);
+      const raw = getLocalStorageItem("config");
       if (raw) {
         const parsed = JSON.parse(raw);
         return Object.assign(createDefaultConfig(), parsed);
@@ -354,10 +428,23 @@
    */
   function loadEvaluationsStore() {
     try {
-      const raw = localStorage.getItem(STORAGE_KEYS.evals);
+      const raw = getLocalStorageItem("evals");
       if (raw) return JSON.parse(raw) || {};
     } catch (e) {}
     return {};
+  }
+
+  /**
+   * Guarda el almacén de evaluaciones en localStorage aislado
+   */
+  function saveEvaluationsStore(store = evalState.evaluations) {
+    try {
+      setLocalStorageItem("evals", JSON.stringify(store));
+      return true;
+    } catch (e) {
+      console.error('Error al guardar evaluations:', e);
+      return false;
+    }
   }
 
   /**
@@ -365,10 +452,34 @@
    */
   function loadActivitySelections() {
     try {
-      const raw = localStorage.getItem(STORAGE_KEYS.activitySelection);
+      const raw = getLocalStorageItem("activitySelection");
       if (raw) return JSON.parse(raw) || {};
     } catch (e) {}
     return {};
+  }
+
+  /**
+   * Guarda la selección de actividades en localStorage aislado
+   */
+  function saveActivitySelections() {
+    try {
+      setLocalStorageItem("activitySelection", JSON.stringify(evalState.activitySelections));
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  /**
+   * Guarda la configuración en localStorage aislado
+   */
+  function saveConfigStore() {
+    try {
+      setLocalStorageItem("draft", JSON.stringify(evalState.config));
+      return true;
+    } catch (e) {
+      return false;
+    }
   }
 
   /**
@@ -376,7 +487,7 @@
    */
   function loadManualAdjustments() {
     try {
-      const raw = localStorage.getItem(STORAGE_KEYS.adjustments);
+      const raw = getLocalStorageItem("adjustments");
       if (raw) return JSON.parse(raw) || {};
     } catch (e) {}
     return {};
@@ -387,7 +498,7 @@
    */
   function saveManualAdjustmentsStore(adjustments = evalState.manualAdjustments) {
     try {
-      localStorage.setItem(STORAGE_KEYS.adjustments, JSON.stringify(adjustments));
+      setLocalStorageItem("adjustments", JSON.stringify(adjustments));
       return true;
     } catch (e) {
       console.error('Error al guardar ajustes manuales de evaluación:', e);
@@ -400,7 +511,7 @@
    */
   function loadCapturaStore() {
     try {
-      const raw = localStorage.getItem(STORAGE_KEYS.captura);
+      const raw = getLocalStorageItem("captura");
       if (raw) return JSON.parse(raw) || {};
     } catch (e) {}
     return {};
@@ -411,7 +522,7 @@
    */
   function saveCapturaStore(store = evalState.capturaStore) {
     try {
-      localStorage.setItem(STORAGE_KEYS.captura, JSON.stringify(store));
+      setLocalStorageItem("captura", JSON.stringify(store));
       evalState.hasUnsavedCaptura = false;
       const notice = document.getElementById('evalCapturaUnsavedNotice');
       if (notice) notice.style.display = 'none';
@@ -438,7 +549,7 @@
 
   function loadDesempenoStore() {
     try {
-      const raw = localStorage.getItem(STORAGE_KEYS.desempeno);
+      const raw = getLocalStorageItem("desempeno");
       if (raw) return JSON.parse(raw) || { 1: {}, 2: {}, 3: {} };
     } catch (e) {}
     return { 1: {}, 2: {}, 3: {} };
@@ -446,7 +557,7 @@
 
   function saveDesempenoStore(store = evalState.desempenoStore) {
     try {
-      localStorage.setItem(STORAGE_KEYS.desempeno, JSON.stringify(store));
+      setLocalStorageItem("desempeno", JSON.stringify(store));
       evalState.hasUnsavedDesempeno = false;
       const status = document.getElementById('evalIndDesempenoSaveStatus');
       if (status) status.textContent = '✓ Borrador de desempeño guardado localmente';
@@ -465,7 +576,7 @@
 
   function loadMensajesStore() {
     try {
-      const raw = localStorage.getItem(STORAGE_KEYS.mensajes);
+      const raw = getLocalStorageItem("mensajes");
       if (raw) return JSON.parse(raw) || { 1: {}, 2: {}, 3: {} };
     } catch (e) {}
     return { 1: {}, 2: {}, 3: {} };
@@ -473,7 +584,7 @@
 
   function saveMensajesStore(store = evalState.mensajesStore) {
     try {
-      localStorage.setItem(STORAGE_KEYS.mensajes, JSON.stringify(store));
+      setLocalStorageItem("mensajes", JSON.stringify(store));
       evalState.hasUnsavedMensajes = false;
       const status = document.getElementById('evalIndMessageSaveStatus');
       if (status) status.textContent = '✓ Mensaje guardado localmente';
@@ -492,7 +603,7 @@
 
   function loadBancoMensajesStore() {
     try {
-      const raw = localStorage.getItem(STORAGE_KEYS.bancoMensajes);
+      const raw = getLocalStorageItem("bancoMensajes");
       if (raw) {
         const parsed = JSON.parse(raw);
         if (Array.isArray(parsed) && parsed.length > 0) return parsed;
@@ -503,7 +614,7 @@
 
   function saveBancoMensajesStore(bank = evalState.bancoMensajesStore) {
     try {
-      localStorage.setItem(STORAGE_KEYS.bancoMensajes, JSON.stringify(bank));
+      setLocalStorageItem("bancoMensajes", JSON.stringify(bank));
       return true;
     } catch (e) {
       console.error('Error al guardar banco de recomendaciones:', e);
@@ -530,7 +641,7 @@
   function loadClosureStore() {
     try {
       const key = getClosureStoreStorageKey();
-      const raw = localStorage.getItem(key) || localStorage.getItem(STORAGE_KEYS.closureStore);
+      const raw = getLocalStorageItem("closureStore");
       if (raw) return JSON.parse(raw) || { 1: {}, 2: {}, 3: {} };
     } catch (e) {}
     return { 1: {}, 2: {}, 3: {} };
@@ -542,8 +653,7 @@
   function saveClosureStore(store = evalState.closureStore) {
     try {
       const key = getClosureStoreStorageKey();
-      localStorage.setItem(key, JSON.stringify(store));
-      localStorage.setItem(STORAGE_KEYS.closureStore, JSON.stringify(store));
+      setLocalStorageItem("closureStore", JSON.stringify(store));
       return true;
     } catch (e) {
       console.error('Error al guardar closureStore:', e);
@@ -1125,7 +1235,10 @@
 
     if (!canCallServer) return null;
 
+    const scopeKey = `${ciclo}_${grupo}_T${t}`;
+    evalState.latestHydrationSeqByScope = evalState.latestHydrationSeqByScope || {};
     const currentSeq = ++activeHydrationSequence;
+    evalState.latestHydrationSeqByScope[scopeKey] = currentSeq;
 
     try {
       const res = await window.server('getTrimesterEvaluationBundle', {
@@ -1133,12 +1246,18 @@
         grupo: grupo,
         trimestre: t
       });
+
+      // VALIDACIÓN DE VIGENCIA: Descartar inmediatamente respuestas obsoletas/tardías
+      if (currentSeq < evalState.latestHydrationSeqByScope[scopeKey]) {
+        console.warn(`[hydrateTrimesterBundleFromServer] Respuesta tardía descartada para ${scopeKey} (secuencia ${currentSeq} < ${evalState.latestHydrationSeqByScope[scopeKey]})`);
+        return null;
+      }
+
       if (res && res.ok === true && res.data) {
         const bundle = res.data;
 
-        // Aislar versiones estrictamente por ciclo, grupo y trimestre
+        // Aislar versiones estrictamente por ciclo, grupo y trimestre (solo versiones válidas numéricas)
         evalState.syncVersions = evalState.syncVersions || {};
-        const scopeKey = `${ciclo}_${grupo}_T${t}`;
         if (typeof bundle.version === 'number') {
           evalState.syncVersions[scopeKey] = bundle.version;
         }
@@ -1148,13 +1267,67 @@
 
         if (!evalState.closureStore[t]) evalState.closureStore[t] = {};
 
-        // 1. Reconstruir estados institucionales y calificaciones consolidadas
+        // 1. Recuperar calificaciones, modalidades, ajustes, autorizaciones, estados y desgloses consolidados
         if (Array.isArray(bundle.calificaciones)) {
+          evalState.capturaStore = evalState.capturaStore || {};
+          evalState.manualAdjustments = evalState.manualAdjustments || {};
+          evalState.evaluations = evalState.evaluations || {};
+
           const califsByStudent = {};
           bundle.calificaciones.forEach(c => {
-            if (!califsByStudent[c.alumnoId]) califsByStudent[c.alumnoId] = [];
-            califsByStudent[c.alumnoId].push(c);
+            if (!c || !c.alumnoId) return;
+            const sId = String(c.alumnoId);
+            if (!califsByStudent[sId]) califsByStudent[sId] = [];
+            califsByStudent[sId].push(c);
+
+            // Adaptar a estructura real utilizada por capturaStore
+            const capKey = getCapturaItemKey(sId, c.campoFormativo, t);
+            const existingCap = evalState.capturaStore[capKey];
+            if (!existingCap || !existingCap.isDirty) {
+              let desgloseAuto = {};
+              try { desgloseAuto = typeof c.desgloseAutoJson === 'string' ? JSON.parse(c.desgloseAutoJson) : (c.desgloseAuto || {}); } catch(e) {}
+              let desgloseManual = {};
+              try { desgloseManual = typeof c.desgloseManualJson === 'string' ? JSON.parse(c.desgloseManualJson) : (c.desgloseManual || {}); } catch(e) {}
+              let configAplicada = {};
+              try { configAplicada = typeof c.configAplicadaJson === 'string' ? JSON.parse(c.configAplicadaJson) : (c.configAplicada || {}); } catch(e) {}
+              let actividadesRef = [];
+              try { actividadesRef = typeof c.actividadesRefJson === 'string' ? JSON.parse(c.actividadesRefJson) : (c.actividadesRef || []); } catch(e) {}
+
+              evalState.capturaStore[capKey] = {
+                mode: c.modalidad || 'asistida',
+                manualExam: (c.examenGrade !== null && c.examenGrade !== undefined) ? Number(c.examenGrade) : null,
+                manualGrade: (c.authorizedGrade !== null && c.authorizedGrade !== undefined) ? Number(c.authorizedGrade) : null,
+                adjustedGrade: (c.ajusteManual !== null && c.ajusteManual !== undefined) ? Number(c.ajusteManual) : null,
+                adjustmentReason: c.motivoAjuste || '',
+                authorizedGrade: (c.authorizedGrade !== null && c.authorizedGrade !== undefined) ? Number(c.authorizedGrade) : null,
+                isAuthorized: (c.status === 'AUTORIZADA' || c.status === 'CERRADA'),
+                authorizedAt: c.authorizedAt || null,
+                authorizedBy: c.authorizedPor || null,
+                desgloseAuto: desgloseAuto,
+                desgloseManual: desgloseManual,
+                configAplicada: configAplicada,
+                actividadesRef: actividadesRef,
+                calcGradeOriginal: (c.calcGradeOriginal !== null && c.calcGradeOriginal !== undefined) ? Number(c.calcGradeOriginal) : null,
+                calcGradePreliminar: (c.calcGradePreliminar !== null && c.calcGradePreliminar !== undefined) ? Number(c.calcGradePreliminar) : null,
+                status: c.status || 'PENDIENTE',
+                isDirty: false
+              };
+            }
+
+            // Adaptar ajustes manuales a manualAdjustments
+            if (c.ajusteManual !== null && c.ajusteManual !== undefined && c.ajusteManual !== '') {
+              const adjKey = getAdjustmentKey(sId, c.campoFormativo, t);
+              if (!evalState.manualAdjustments[adjKey] || !evalState.manualAdjustments[adjKey].isDirty) {
+                evalState.manualAdjustments[adjKey] = {
+                  adjustedGrade: Number(c.ajusteManual),
+                  reason: c.motivoAjuste || '',
+                  isDirty: false
+                };
+              }
+            }
           });
+          saveCapturaStore();
+          saveManualAdjustmentsStore();
 
           // Limpiar estados locales obsoletos para alumnos sin registros consolidados
           for (const sId in evalState.closureStore[t]) {
@@ -1183,39 +1356,73 @@
             }
           }
           saveClosureStore();
+          saveEvaluationsStore();
         }
 
-        // 2. Hidratar desempeño integral consolidado (sin destruir borradores locales pendientes)
+        // 2. Reconstruir correctamente los 23 indicadores agrupando por alumno e indicadorId
+        // Jamás interpretar una valoración individual E/B/R/A como un objeto JSON
         if (Array.isArray(bundle.desempeno)) {
           if (!evalState.desempenoStore) evalState.desempenoStore = {};
           if (!evalState.desempenoStore[t]) evalState.desempenoStore[t] = {};
+
+          const groupedDesemp = {};
           bundle.desempeno.forEach(d => {
+            if (!d || !d.alumnoId) return;
             const sId = String(d.alumnoId);
+            if (!groupedDesemp[sId]) {
+              groupedDesemp[sId] = {
+                ratings: {},
+                isReviewed: false,
+                updatedAt: d.actualizadoEn || d.creadoEn || new Date().toISOString()
+              };
+            }
+            const grp = groupedDesemp[sId];
+            if (d.estadoRevision === 'revisado') grp.isReviewed = true;
+            if (d.actualizadoEn) grp.updatedAt = d.actualizadoEn;
+
+            // Procesar valoración: puede ser fila individual (indicadorId -> valoracion) o lote JSON
+            if (d.indicadorId && d.indicadorId !== '23_INDICADORES_COMPLETOS' && typeof d.valoracion === 'string' && d.valoracion.length <= 2) {
+              // Valoración individual directa: 'E', 'B', 'R', 'A' (sin intentar JSON.parse)
+              grp.ratings[d.indicadorId] = d.valoracion.trim().toUpperCase();
+            } else if (typeof d.valoracion === 'string' && d.valoracion.trim().startsWith('{')) {
+              try {
+                const parsed = JSON.parse(d.valoracion);
+                if (parsed && typeof parsed === 'object') Object.assign(grp.ratings, parsed);
+              } catch (e) {}
+            } else if (typeof d.valoracion === 'object' && d.valoracion !== null && !Array.isArray(d.valoracion)) {
+              Object.assign(grp.ratings, d.valoracion);
+            } else if (d.indicadorId && d.valoracion) {
+              grp.ratings[d.indicadorId] = String(d.valoracion).trim().toUpperCase();
+            }
+          });
+
+          for (const sId in groupedDesemp) {
             if (!evalState.desempenoStore[t][sId] || !evalState.desempenoStore[t][sId].isDirty) {
-              let ratings = {};
-              try { ratings = typeof d.valoracion === 'string' ? JSON.parse(d.valoracion) : (d.valoracion || {}); } catch(e) {}
+              const grp = groupedDesemp[sId];
               evalState.desempenoStore[t][sId] = {
-                ratings: ratings,
-                isReviewed: d.estadoRevision === 'revisado',
-                requiresReview: d.estadoRevision !== 'revisado',
-                updatedAt: d.actualizadoEn || d.creadoEn || new Date().toISOString(),
+                ratings: grp.ratings,
+                isReviewed: grp.isReviewed,
+                requiresReview: !grp.isReviewed,
+                updatedAt: grp.updatedAt,
                 isDirty: false
               };
             }
-          });
+          }
           saveDesempenoStore();
         }
 
-        // 3. Hidratar mensajes familiares consolidados (sin destruir borradores locales pendientes)
+        // 3. Hidratar mensajes familiares consolidados (respetando borradores dirty)
         if (Array.isArray(bundle.mensajes)) {
           if (!evalState.mensajesStore) evalState.mensajesStore = {};
           if (!evalState.mensajesStore[t]) evalState.mensajesStore[t] = {};
           bundle.mensajes.forEach(m => {
             const sId = String(m.alumnoId);
             if (!evalState.mensajesStore[t][sId] || !evalState.mensajesStore[t][sId].isDirty) {
+              const msgTxt = String(m.mensaje || m.message || '');
               evalState.mensajesStore[t][sId] = {
-                mensaje: String(m.mensaje || ''),
-                isReviewed: m.estadoRevision === 'revisado',
+                message: msgTxt,
+                mensaje: msgTxt,
+                isReviewed: (m.estadoRevision === 'revisado' || m.isReviewed === true),
                 updatedAt: m.actualizadoEn || m.creadoEn || new Date().toISOString(),
                 isDirty: false
               };
@@ -1224,14 +1431,28 @@
           saveMensajesStore();
         }
 
-        // 4. Si la configuración consolidada marca el periodo como cerrado:
-        if (bundle.config && bundle.config.estadoPeriodo === 'cerrado' && evalState.config?.periodos?.[t]) {
-          evalState.config.periodos[t].estado = 'completed';
-          saveConfigStore();
+        // 4. Hidratar selección de actividades consolidadas
+        if (Array.isArray(bundle.actividades) && !evalState.hasUnsavedActivities) {
+          evalState.activitySelections = evalState.activitySelections || {};
+          evalState.activitySelections[t] = bundle.actividades.map(a => Object.assign({}, a));
+          saveActivitySelections();
         }
 
-        // 5. Independencia de solicitudes entre trimestres:
-        // Solo actualizar vistas interactivas si la respuesta coincide con la solicitud más reciente y el trimestre visible
+        // 5. Hidratar configuración consolidada (ponderaciones y estado de periodo)
+        if (bundle.config && typeof bundle.config === 'object') {
+          if (!evalState.hasUnsavedConfig) {
+            if (bundle.config.porcentajes && typeof bundle.config.porcentajes === 'object') {
+              evalState.config.porcentajes = evalState.config.porcentajes || {};
+              evalState.config.porcentajes[t] = Object.assign({}, evalState.config.porcentajes[t] || {}, bundle.config.porcentajes);
+            }
+            if (bundle.config.estadoPeriodo === 'cerrado' && evalState.config?.periodos?.[t]) {
+              evalState.config.periodos[t].estado = 'completed';
+            }
+            saveConfigStore();
+          }
+        }
+
+        // 6. Independencia de solicitudes entre trimestres
         if (currentSeq === activeHydrationSequence && evalState.trimester === t) {
           renderTrackingPanel();
           renderTrimesterSelector();
@@ -2020,7 +2241,7 @@
    */
   function saveActivityDraftSilently() {
     try {
-      localStorage.setItem(STORAGE_KEYS.activityDraft, JSON.stringify(evalState.activitySelections));
+      setLocalStorageItem("activityDraft", JSON.stringify(evalState.activitySelections));
     } catch (e) {}
   }
 
@@ -2029,7 +2250,7 @@
    */
   function saveActivityDraft() {
     try {
-      localStorage.setItem(STORAGE_KEYS.activityDraft, JSON.stringify(evalState.activitySelections));
+      setLocalStorageItem("activityDraft", JSON.stringify(evalState.activitySelections));
       const status = document.getElementById('evalActPersistStatus');
       if (status) status.textContent = '✓ Borrador de selección guardado en este dispositivo';
       if (typeof toast === 'function') {
@@ -2050,8 +2271,8 @@
       const sel = getCurrentActivitySelection(t);
       sel.updatedAt = new Date().toISOString();
 
-      localStorage.setItem(STORAGE_KEYS.activitySelection, JSON.stringify(evalState.activitySelections));
-      localStorage.removeItem(STORAGE_KEYS.activityDraft);
+      setLocalStorageItem("activitySelection", JSON.stringify(evalState.activitySelections));
+      removeLocalStorageItem("activityDraft");
 
       evalState.hasUnsavedActivityChanges = false;
 
@@ -2329,13 +2550,13 @@
 
   function saveConfigDraftSilently() {
     try {
-      localStorage.setItem(STORAGE_KEYS.draft, JSON.stringify(evalState.config));
+      setLocalStorageItem("draft", JSON.stringify(evalState.config));
     } catch (e) {}
   }
 
   function saveConfigDraft() {
     try {
-      localStorage.setItem(STORAGE_KEYS.draft, JSON.stringify(evalState.config));
+      setLocalStorageItem("draft", JSON.stringify(evalState.config));
       const status = document.getElementById('evalPersistStatus');
       if (status) status.textContent = '✓ Borrador guardado localmente en este dispositivo';
       if (typeof toast === 'function') toast('Borrador de configuración guardado en el dispositivo.');
@@ -2370,8 +2591,8 @@
       evalState.config.updatedAt = new Date().toISOString();
       evalState.config.version = (evalState.config.version || 1) + 1;
 
-      localStorage.setItem(STORAGE_KEYS.config, JSON.stringify(evalState.config));
-      localStorage.removeItem(STORAGE_KEYS.draft);
+      setLocalStorageItem("config", JSON.stringify(evalState.config));
+      removeLocalStorageItem("draft");
 
       evalState.hasUnsavedChanges = false;
 
@@ -3441,6 +3662,12 @@
    * Obtiene los datos de captura de un alumno y materia
    */
   function getStudentFieldData(studentId, subject, trimester = evalState.trimester) {
+    const currentPrefix = getActiveStoragePrefix();
+    if (evalState._activePrefix !== currentPrefix) {
+      evalState._activePrefix = currentPrefix;
+      evalState.capturaStore = loadCapturaStore();
+      evalState.manualAdjustments = loadManualAdjustments();
+    }
     const key = getCapturaItemKey(studentId, subject, trimester);
     const stored = evalState.capturaStore?.[key];
     const adjKey = getAdjustmentKey(studentId, subject, trimester);
@@ -3463,10 +3690,17 @@
    * Guarda los datos de captura de un alumno y materia
    */
   function setStudentFieldData(studentId, subject, data, trimester = evalState.trimester) {
+    const currentPrefix = getActiveStoragePrefix();
+    if (evalState._activePrefix !== currentPrefix) {
+      evalState._activePrefix = currentPrefix;
+      evalState.capturaStore = loadCapturaStore();
+      evalState.manualAdjustments = loadManualAdjustments();
+    }
     const key = getCapturaItemKey(studentId, subject, trimester);
     evalState.capturaStore = evalState.capturaStore || {};
     const existing = getStudentFieldData(studentId, subject, trimester);
     evalState.capturaStore[key] = Object.assign({}, existing, data);
+    saveCapturaStore();
     markUnsavedCaptura();
   }
 
@@ -4395,15 +4629,17 @@
       const t = trimester;
       const sId = String(studentId);
       const data = evalState.mensajesStore?.[t]?.[sId] || { message: '', templateId: null, updatedAt: null };
-      const valRes = this.validateMessageText(data.message);
+      const rawText = (data.message !== undefined) ? data.message : (data.mensaje || '');
+      const valRes = this.validateMessageText(rawText);
       return {
-        message: data.message || '',
+        message: rawText,
         templateId: data.templateId || null,
         charCount: valRes.charCount,
         isValid: valRes.isValid,
         isOverLimit: valRes.isOverLimit,
         isEmpty: valRes.isEmpty,
         isComplete: valRes.isValid,
+        isReviewed: (data.isReviewed === true || data.estadoRevision === 'revisado'),
         updatedAt: data.updatedAt
       };
     },
@@ -4848,14 +5084,24 @@
         if (serverRes && (serverRes.ok || serverRes.data)) {
           const isSimulated = Boolean(serverRes.data?.simulated);
           this.lastSyncTimestamp = new Date().toISOString();
-          evalState.syncVersion = (payload.version || 1) + 1;
+          const resData = serverRes.data || {};
+          if (typeof resData.version === 'number') {
+            evalState.syncVersion = resData.version;
+          } else {
+            const freshBundle = await hydrateTrimesterBundleFromServer(payload.trimestre);
+            if (freshBundle && typeof freshBundle.version === 'number') {
+              evalState.syncVersion = freshBundle.version;
+            } else {
+              throw new Error('VERSION_INVALIDA: El servidor no confirmó una versión oficial válida tras la sincronización.');
+            }
+          }
           evalState.hasUnsavedChanges = false;
           evalState.hasUnsavedCaptura = false;
           evalState.hasUnsavedDesempeno = false;
           evalState.hasUnsavedMensajes = false;
 
           try {
-            localStorage.setItem(STORAGE_KEYS.syncMetadata, JSON.stringify({
+            setLocalStorageItem("syncMetadata", JSON.stringify({
               lastSyncTimestamp: this.lastSyncTimestamp,
               syncVersion: evalState.syncVersion,
               trimester,
@@ -4890,10 +5136,10 @@
     },
 
     prepareDraftMigrationPreview() {
-      const configRaw = localStorage.getItem(STORAGE_KEYS.config);
-      const capturaRaw = localStorage.getItem(STORAGE_KEYS.captura);
-      const desempRaw = localStorage.getItem(STORAGE_KEYS.desempeno);
-      const msgRaw = localStorage.getItem(STORAGE_KEYS.mensajes);
+      const configRaw = getLocalStorageItem("config");
+      const capturaRaw = getLocalStorageItem("captura");
+      const desempRaw = getLocalStorageItem("desempeno");
+      const msgRaw = getLocalStorageItem("mensajes");
 
       let configParsed = null, capturaParsed = null, desempParsed = null, msgParsed = null;
       try { configParsed = configRaw ? JSON.parse(configRaw) : null; } catch (e) {}
@@ -5109,7 +5355,15 @@
 
       if (serverRes && serverRes.ok === true && serverRes.data) {
         const resData = serverRes.data;
-        evalState.syncVersion = (typeof resData.version === 'number') ? resData.version : ((typeof evalState.syncVersion === 'number' ? evalState.syncVersion : 0) + 1);
+        if (typeof resData.version !== 'number') {
+          const freshBundle = await hydrateTrimesterBundleFromServer(t);
+          if (!freshBundle || typeof freshBundle.version !== 'number') {
+            return { success: false, error: 'VERSION_INVALIDA: El servidor no confirmó una versión oficial válida.' };
+          }
+          evalState.syncVersion = freshBundle.version;
+        } else {
+          evalState.syncVersion = resData.version;
+        }
 
         if (!evalState.closureStore[t]) evalState.closureStore[t] = {};
         evalState.closureStore[t][sId] = {
@@ -5210,7 +5464,15 @@
 
       if (serverRes && serverRes.ok === true && serverRes.data) {
         const resData = serverRes.data;
-        evalState.syncVersion = (typeof resData.version === 'number') ? resData.version : ((typeof evalState.syncVersion === 'number' ? evalState.syncVersion : 0) + 1);
+        if (typeof resData.version !== 'number') {
+          const freshBundle = await hydrateTrimesterBundleFromServer(t);
+          if (!freshBundle || typeof freshBundle.version !== 'number') {
+            return { success: false, error: 'VERSION_INVALIDA: El servidor no confirmó una versión oficial válida.' };
+          }
+          evalState.syncVersion = freshBundle.version;
+        } else {
+          evalState.syncVersion = resData.version;
+        }
 
         if (!evalState.closureStore[t]) evalState.closureStore[t] = {};
         evalState.closureStore[t][sId] = {
@@ -5359,12 +5621,27 @@
 
       if (serverRes && serverRes.ok === true && serverRes.data) {
         const resData = serverRes.data;
-        evalState.syncVersion = (typeof resData.version === 'number') ? resData.version : ((typeof evalState.syncVersion === 'number' ? evalState.syncVersion : 0) + 1);
+        if (typeof resData.version !== 'number') {
+          const freshBundle = await hydrateTrimesterBundleFromServer(t);
+          if (!freshBundle || typeof freshBundle.version !== 'number') {
+            return { success: false, error: 'VERSION_INVALIDA: El servidor no confirmó una versión oficial válida.' };
+          }
+          evalState.syncVersion = freshBundle.version;
+        } else {
+          evalState.syncVersion = resData.version;
+        }
 
         if (!evalState.closureStore[t]) evalState.closureStore[t] = {};
-        const closedIds = (resData && Array.isArray(resData.cerradas))
-          ? resData.cerradas
-          : (preview.elegibles || []).map(e => e.id);
+        // No utilizar elegibles de la vista previa como respaldo del resultado oficial
+        if (!Array.isArray(resData.cerradas)) {
+          const freshBundle = await hydrateTrimesterBundleFromServer(t);
+          if (freshBundle && Array.isArray(freshBundle.calificaciones)) {
+            resData.cerradas = Array.from(new Set(freshBundle.calificaciones.filter(c => c.status === 'CERRADA').map(c => String(c.alumnoId))));
+          } else {
+            return { success: false, error: 'RESPUESTA_INCOMPLETA: El servidor no proporcionó la lista oficial de alumnos cerrados.' };
+          }
+        }
+        const closedIds = resData.cerradas;
 
         closedIds.forEach(cId => {
           evalState.closureStore[t][cId] = {
