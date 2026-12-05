@@ -169,6 +169,15 @@
  *       visuales a 3 decimales y respeto de empates reales) y acceso discreto al detalle.
  *     * Ventana de configuración, vista previa interactiva e impresión institucional (Carta vertical/horizontal,
  *       optimizada para 35 alumnos, uso interno docente, sin publicación en Portal Familiar).
+ *   - 05/12/2026 (Modificación funcional — Etapa 7B Corrección de Modalidad Grupal y Filtro Independiente):
+ *     * Separación explícita en Captura Grupal (Vista A) entre el selector de aplicación «Modalidad grupal»
+ *       (Manual / Mixta / Asistida + botón «Aplicar modalidad al grupo») y el filtro visual no destructivo
+ *       «Filtrar modalidad» (Todas / Solo Manual / Solo Mixta / Solo Asistida).
+ *     * Incorporación de 'evaluateGroupModeChangeImpact', 'openApplyGroupModeModal', 'closeApplyGroupModeModal'
+ *       y 'confirmApplyGroupMode': aplicación exclusiva al trimestre y campo seleccionados, excluyendo alumnos
+ *       cerrados/publicados, conservando capturas manuales/ajustes/registros originales, advirtiendo y solicitando
+ *       nueva autorización solo cuando el cambio altera cálculo o validez, y restableciendo el filtro a «Todas».
+ *     * Mensaje explicativo en tabla cuando los filtros visuales arrojan 0 coincidencias ('eval-clear-grupal-filters').
  * ============================================================================
  */
 
@@ -383,6 +392,7 @@
     grupalSearch: '',
     grupalStatusFilter: 'all', // 'all' | 'pending' | 'calculated' | 'authorized' | 'adjusted'
     grupalSubject: 'Lenguajes',
+    grupalTargetMode: 'mixta', // Modalidad seleccionada para aplicar al grupo: 'manual' | 'mixta' | 'asistida'
     grupalMode: 'all', // Filtro visual no destructivo: 'all' | 'manual' | 'mixta' | 'asistida'
     resumenDisplayMode: 'both', // 'both' | 'exact' | 'official'
     resumenHighPrecision: false,
@@ -1300,6 +1310,7 @@
     evalState.grupalSearch = '';
     evalState.grupalStatusFilter = 'all';
     evalState.grupalSubject = 'Lenguajes';
+    evalState.grupalTargetMode = 'mixta';
     evalState.grupalMode = 'all';
     evalState.resumenDisplayMode = 'both';
     evalState.resumenHighPrecision = false;
@@ -6290,7 +6301,7 @@
       modeSel.value = evalState.grupalMode || 'all';
     }
 
-    // 3. Inyectar selector de captura rápida por rubro (Vista A) y selector de visualización (Vista B)
+    // 3. Inyectar control independiente de Modalidad grupal + botón Aplicar, Captura rápida (Vista A) y Visualización (Vista B)
     const bottomToolbar = tabEl.querySelector('.eval-grupal-toolbar-bottom');
     const subjGroup = document.getElementById('evalGrupalSubjectFilterGroup');
     if (bottomToolbar && !document.getElementById('evalGrupalQuickRubricGroup')) {
@@ -6310,6 +6321,41 @@
         evalState.grupalQuickRubric = e.target.value || 'all';
         renderCapturaGrupal();
       });
+    }
+
+    if (bottomToolbar && !document.getElementById('evalGrupalTargetModeGroup')) {
+      const targetModeDiv = document.createElement('div');
+      targetModeDiv.className = 'eval-filter-group eval-group-mode-apply-group';
+      targetModeDiv.id = 'evalGrupalTargetModeGroup';
+      targetModeDiv.innerHTML = `
+        <label for="evalGrupalTargetModeSelect">Modalidad grupal:</label>
+        <div class="eval-group-mode-apply-row">
+          <select id="evalGrupalTargetModeSelect" class="input compact-input" title="Selecciona la modalidad de trabajo a aplicar al grupo en este campo y trimestre">
+            <option value="manual">Manual (directa)</option>
+            <option value="mixta" selected>Mixta (asistida con ajustes docentes)</option>
+            <option value="asistida">Asistida (registros originales)</option>
+          </select>
+          <button type="button" class="btn small secondary" id="evalBtnApplyGroupMode" data-action="eval-open-apply-group-mode-modal" title="Establecer esta modalidad para todos los alumnos elegibles del campo y trimestre actuales">
+            Aplicar modalidad al grupo
+          </button>
+        </div>
+      `;
+      const quickEl = document.getElementById('evalGrupalQuickRubricGroup');
+      if (quickEl && quickEl.nextSibling) {
+        bottomToolbar.insertBefore(targetModeDiv, quickEl.nextSibling);
+      } else {
+        bottomToolbar.appendChild(targetModeDiv);
+      }
+      const targetSel = targetModeDiv.querySelector('#evalGrupalTargetModeSelect');
+      if (targetSel) {
+        targetSel.value = evalState.grupalTargetMode || 'mixta';
+        targetSel.addEventListener('change', e => {
+          evalState.grupalTargetMode = e.target.value || 'mixta';
+        });
+      }
+    } else {
+      const targetSel = document.getElementById('evalGrupalTargetModeSelect');
+      if (targetSel && evalState.grupalTargetMode) targetSel.value = evalState.grupalTargetMode;
     }
 
     if (bottomToolbar && !document.getElementById('evalResumenDisplayModeGroup')) {
@@ -6493,6 +6539,7 @@
     // Mostrar/ocultar controles de la barra de herramientas según la subvista
     const subjGroup = document.getElementById('evalGrupalSubjectFilterGroup');
     const quickRubricGroup = document.getElementById('evalGrupalQuickRubricGroup');
+    const targetModeGroup = document.getElementById('evalGrupalTargetModeGroup');
     const resDisplayGroup = document.getElementById('evalResumenDisplayModeGroup');
     const desempCatGroup = document.getElementById('evalGrupalDesempenoCategoryGroup');
     const desempIndGroup = document.getElementById('evalGrupalDesempenoIndicatorGroup');
@@ -6509,6 +6556,7 @@
     const isFourExamsQuick = (subview === 'criterios' && evalState.grupalQuickRubric === 'examen-4-campos');
     if (subjGroup) subjGroup.style.display = (subview === 'criterios' && !isFourExamsQuick) ? 'flex' : 'none';
     if (quickRubricGroup) quickRubricGroup.style.display = (subview === 'criterios') ? 'flex' : 'none';
+    if (targetModeGroup) targetModeGroup.style.display = (subview === 'criterios' && !isFourExamsQuick) ? 'flex' : 'none';
     if (resDisplayGroup) resDisplayGroup.style.display = (subview === 'resumen') ? 'flex' : 'none';
     if (desempCatGroup) desempCatGroup.style.display = (subview === 'desempeno') ? 'flex' : 'none';
     if (desempIndGroup) desempIndGroup.style.display = (subview === 'desempeno') ? 'flex' : 'none';
@@ -6529,6 +6577,32 @@
     const hintEl = document.querySelector('.eval-grupal-table-meta-bar .muted');
     const badgeEl = document.getElementById('evalGrupalStatsBadge');
     if (badgeEl) badgeEl.textContent = `${filteredStudents.length} de ${students.length} alumnos`;
+
+    if (filteredStudents.length === 0) {
+      const modeNames = { manual: 'Solo Manual', mixta: 'Solo Mixta', asistida: 'Solo Asistida' };
+      const activeFiltersDesc = [];
+      if (subview === 'criterios' && modeFilter && modeFilter !== 'all') {
+        activeFiltersDesc.push(`modalidad «${modeNames[modeFilter] || modeFilter}»`);
+      }
+      if (statusFilter && statusFilter !== 'all') activeFiltersDesc.push(`estado «${statusFilter}»`);
+      if (searchQuery) activeFiltersDesc.push(`búsqueda «${searchQuery}»`);
+
+      const filterText = activeFiltersDesc.length > 0 ? activeFiltersDesc.join(' · ') : 'los filtros actuales';
+      tableWrap.innerHTML = `
+        <div class="eval-empty-filter-state" role="status">
+          <div class="eval-empty-filter-icon">🔍</div>
+          <div class="eval-empty-filter-title">No se encontraron alumnos con ${escapeHtml(filterText)}</div>
+          <p class="eval-empty-filter-desc">
+            Ninguno de los ${students.length} alumnos del grupo coincide con el filtro visual seleccionado en <b>${escapeHtml(currentSubj)} (Trimestre ${t})</b>.
+            ${subview === 'criterios' && modeFilter !== 'all' ? 'Si deseas cambiar la modalidad de trabajo de todo el grupo, utiliza el control <b>«Modalidad grupal»</b> y presiona <b>«Aplicar modalidad al grupo»</b>.' : ''}
+          </p>
+          <button type="button" class="btn small primary" data-action="eval-clear-grupal-filters">
+            Mostrar todos los alumnos (limpiar filtros)
+          </button>
+        </div>
+      `;
+      return;
+    }
 
     if (subview === 'criterios') {
       if (isFourExamsQuick) {
@@ -11275,6 +11349,265 @@
   }
 
   /**
+   * TÍTULO: Evaluación previa de impacto al aplicar una modalidad grupal
+   * NOMBRE TÉCNICO: evaluateGroupModeChangeImpact
+   * FECHA DE CREACIÓN: 05/12/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+   *
+   * QUÉ HACE:
+   *   Analiza a todos los alumnos activos del grupo (sin depender de los filtros visuales) para
+   *   el trimestre y campo seleccionados, excluyendo evaluaciones cerradas o publicadas e
+   *   identificando cuántos alumnos cambiarán de modalidad y cuáles requieren nueva autorización
+   *   al modificarse el cálculo o la validez de una autorización previa.
+   * PARÁMETROS: @param {string} targetMode @param {string} [subject] @param {number} [trimester]
+   * RESULTADO: @return {Object} Diagnóstico detallado previo a confirmación.
+   * DEPENDENCIAS: getStudentsList, getStudentAuthorizationLockState, getStudentFieldData, calculateStudentFullEvaluation.
+   * HISTORIAL:
+   *   - 05/12/2026 (Modificación funcional — Etapa 7B): Creación inicial.
+   */
+  function evaluateGroupModeChangeImpact(targetMode, subject = evalState.grupalSubject || 'Lenguajes', trimester = evalState.trimester) {
+    const validModes = {
+      manual: 'Manual (directa)',
+      mixta: 'Mixta (asistida con ajustes docentes)',
+      asistida: 'Asistida (registros originales)'
+    };
+    const safeMode = validModes[targetMode] ? targetMode : 'mixta';
+    const t = trimester;
+    const students = [...getStudentsList()].sort((a, b) => resolveOfficialListNumber(a) - resolveOfficialListNumber(b));
+
+    let eligibleCount = 0;
+    let lockedCount = 0;
+    let willChangeCount = 0;
+    let alreadyInModeCount = 0;
+    let reauthCount = 0;
+    const studentsToUpdate = [];
+
+    students.forEach(s => {
+      const lockState = getStudentAuthorizationLockState(s.id, t);
+      if (lockState.isLocked) {
+        lockedCount++;
+        return;
+      }
+      eligibleCount++;
+      const fData = getStudentFieldData(s.id, subject, t);
+      const currentMode = fData.mode || 'mixta';
+      const changesMode = currentMode !== safeMode;
+
+      if (changesMode) willChangeCount++;
+      else alreadyInModeCount++;
+
+      let requiresReauth = false;
+      if (changesMode && fData.isAuthorized === true) {
+        const beforeSub = calculateStudentFullEvaluation(s.id, t, { overrideMode: currentMode }).subjects[subject];
+        const afterSub = calculateStudentFullEvaluation(s.id, t, { overrideMode: safeMode }).subjects[subject];
+        const beforeExact = beforeSub?.isComplete ? Number(beforeSub.isAdjusted ? beforeSub.manualAdjustment?.adjustedGrade : beforeSub.calculatedGrade) : null;
+        const afterExact = afterSub?.isComplete ? Number(afterSub.isAdjusted ? afterSub.manualAdjustment?.adjustedGrade : afterSub.calculatedGrade) : null;
+        const calcChanged = (
+          Boolean(beforeSub?.isComplete) !== Boolean(afterSub?.isComplete) ||
+          beforeSub?.suggestedOfficialGrade !== afterSub?.suggestedOfficialGrade ||
+          (beforeExact === null) !== (afterExact === null) ||
+          (beforeExact !== null && afterExact !== null && Math.abs(beforeExact - afterExact) > 1e-6) ||
+          (afterSub?.officialGrade !== null && fData.authorizedGrade !== null && afterSub?.suggestedOfficialGrade !== Number(fData.authorizedGrade))
+        );
+        if (calcChanged) {
+          requiresReauth = true;
+          reauthCount++;
+        }
+      }
+
+      studentsToUpdate.push({
+        studentId: String(s.id),
+        name: resolveStudentDisplayName(s),
+        currentMode,
+        changesMode,
+        wasAuthorized: fData.isAuthorized === true,
+        requiresReauth
+      });
+    });
+
+    return {
+      targetMode: safeMode,
+      targetModeLabel: validModes[safeMode],
+      subject,
+      trimester: t,
+      totalStudents: students.length,
+      eligibleCount,
+      lockedCount,
+      willChangeCount,
+      alreadyInModeCount,
+      reauthCount,
+      studentsToUpdate
+    };
+  }
+
+  /**
+   * TÍTULO: Ventana de confirmación para aplicar modalidad grupal al campo y trimestre activos
+   * NOMBRE TÉCNICO: openApplyGroupModeModal
+   * FECHA DE CREACIÓN: 05/12/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+   *
+   * QUÉ HACE:
+   *   Muestra un diálogo de confirmación detallado con trimestre, campo formativo, modalidad
+   *   seleccionada, alumnos elegibles/afectados, exclusión de cerrados/publicados y advertencia
+   *   de reautorización cuando corresponda antes de ejecutar el cambio grupal.
+   * RESULTADO: @return {Object} Diagnóstico calculado.
+   * DEPENDENCIAS: evaluateGroupModeChangeImpact, evalState.
+   * HISTORIAL:
+   *   - 05/12/2026 (Modificación funcional — Etapa 7B): Creación inicial.
+   */
+  function openApplyGroupModeModal() {
+    const targetSel = document.getElementById('evalGrupalTargetModeSelect');
+    const targetMode = targetSel?.value || evalState.grupalTargetMode || 'mixta';
+    evalState.grupalTargetMode = targetMode;
+    const subject = evalState.grupalSubject || 'Lenguajes';
+    const t = evalState.trimester;
+    const impact = evaluateGroupModeChangeImpact(targetMode, subject, t);
+
+    let modal = document.getElementById('evalApplyGroupModeModal');
+    if (!modal) {
+      modal = document.createElement('div');
+      modal.id = 'evalApplyGroupModeModal';
+      modal.className = 'eval-modal-backdrop';
+      modal.style.display = 'none';
+      modal.innerHTML = `
+        <div class="eval-modal-dialog" style="max-width: 560px;">
+          <div class="eval-modal-header">
+            <h3>⚙️ Confirmar aplicación de modalidad grupal</h3>
+            <button type="button" class="eval-modal-close" data-action="eval-close-apply-group-mode-modal" aria-label="Cerrar">&times;</button>
+          </div>
+          <div class="eval-modal-body" id="evalApplyGroupModeBody"></div>
+          <div class="eval-modal-footer">
+            <button type="button" class="btn" data-action="eval-close-apply-group-mode-modal">Cancelar</button>
+            <button type="button" class="btn primary" id="evalBtnConfirmApplyGroupMode" data-action="eval-confirm-apply-group-mode">
+              Confirmar y aplicar al grupo
+            </button>
+          </div>
+        </div>
+      `;
+      document.body.appendChild(modal);
+    }
+
+    const bodyEl = document.getElementById('evalApplyGroupModeBody');
+    const confirmBtn = document.getElementById('evalBtnConfirmApplyGroupMode');
+    if (bodyEl) {
+      bodyEl.innerHTML = `
+        <div class="eval-group-mode-confirm-summary">
+          <div><b>Trimestre:</b> Trimestre ${impact.trimester}</div>
+          <div><b>Campo formativo:</b> ${escapeHtml(impact.subject)}</div>
+          <div><b>Modalidad a aplicar:</b> <span class="badge">${escapeHtml(impact.targetModeLabel)}</span></div>
+          <div><b>Alumnos elegibles afectados:</b> <b>${impact.eligibleCount}</b> de ${impact.totalStudents} (${impact.willChangeCount} cambiarán de modalidad${impact.alreadyInModeCount > 0 ? ` · ${impact.alreadyInModeCount} ya estaban en esta modalidad` : ''})</div>
+          ${impact.lockedCount > 0 ? `<div style="color:#475569;">🔒 <b>Excluidos por bloqueo:</b> ${impact.lockedCount} alumno(s) con evaluación cerrada o publicada no serán modificados.</div>` : ''}
+        </div>
+
+        <div class="eval-group-mode-protect-note">
+          ✓ Se aplicará <b>únicamente</b> a <b>${escapeHtml(impact.subject)} (Trimestre ${impact.trimester})</b>, sin importar los filtros visuales activos.<br>
+          ✓ Se conservarán íntegras todas las capturas manuales, exámenes, ajustes docentes y registros académicos originales.<br>
+          ✓ Al finalizar, el filtro visual se restablecerá a <b>«Todas las modalidades»</b> y podrás ajustar excepciones individuales fila por fila.
+        </div>
+
+        ${impact.reauthCount > 0 ? `
+          <div class="eval-scale-review-banner" style="margin-top: 10px;">
+            ⚠️ <b>Atención — Reautorización requerida:</b> ${impact.reauthCount} alumno(s) con calificación previamente autorizada cambiarán su cálculo o validez bajo la modalidad <b>${escapeHtml(impact.targetModeLabel)}</b> y requerirán una nueva autorización docente.
+          </div>
+        ` : ''}
+
+        ${impact.eligibleCount === 0 ? `
+          <div class="eval-pending-criteria-banner" style="margin-top: 10px;">
+            🔒 No existen alumnos editables en este trimestre y campo porque todas las evaluaciones están cerradas o publicadas.
+          </div>
+        ` : ''}
+      `;
+    }
+
+    if (confirmBtn) {
+      confirmBtn.disabled = impact.eligibleCount === 0;
+    }
+
+    modal.dataset.targetMode = impact.targetMode;
+    modal.dataset.subject = impact.subject;
+    modal.dataset.trimester = String(impact.trimester);
+    modal.style.display = 'flex';
+    return impact;
+  }
+
+  function closeApplyGroupModeModal() {
+    const modal = document.getElementById('evalApplyGroupModeModal');
+    if (modal) modal.style.display = 'none';
+  }
+
+  /**
+   * TÍTULO: Ejecución confirmada de aplicación de modalidad grupal por campo y trimestre
+   * NOMBRE TÉCNICO: confirmApplyGroupMode
+   * FECHA DE CREACIÓN: 05/12/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+   *
+   * QUÉ HACE:
+   *   Aplica la modalidad elegida a todos los alumnos elegibles del trimestre y campo activos,
+   *   excluyendo evaluaciones cerradas/publicadas, conservando capturas y ajustes previos,
+   *   solicitando nueva autorización solo cuando el cambio altera cálculo/validez, restableciendo
+   *   el filtro visual a «Todas las modalidades» y actualizando la interfaz sin recargar.
+   * RESULTADO: @return {Object} Resumen de aplicación.
+   * DEPENDENCIAS: evaluateGroupModeChangeImpact, setStudentFieldData, renderCapturaGrupal.
+   * HISTORIAL:
+   *   - 05/12/2026 (Modificación funcional — Etapa 7B): Creación inicial.
+   */
+  function confirmApplyGroupMode() {
+    const modal = document.getElementById('evalApplyGroupModeModal');
+    const targetMode = modal?.dataset?.targetMode || evalState.grupalTargetMode || 'mixta';
+    const subject = modal?.dataset?.subject || evalState.grupalSubject || 'Lenguajes';
+    const t = Number(modal?.dataset?.trimester || evalState.trimester);
+
+    const impact = evaluateGroupModeChangeImpact(targetMode, subject, t);
+    let updatedCount = 0;
+    let reauthRequestedCount = 0;
+
+    impact.studentsToUpdate.forEach(item => {
+      const existing = getStudentFieldData(item.studentId, subject, t);
+      const patch = { mode: impact.targetMode };
+      if (item.requiresReauth) {
+        patch.previousAuthorizedGrade = existing.authorizedGrade;
+        patch.previousExactAuthorizedGrade = existing.exactAuthorizedGrade;
+        patch.isAuthorized = false;
+        patch.authorizedGrade = null;
+        patch.officialGrade = null;
+        patch.exactAuthorizedGrade = null;
+        patch.needsReauthorization = true;
+        reauthRequestedCount++;
+      }
+      // Guardar explícitamente la modalidad elegida en el campo y trimestre actuales conservando todos los rubros/ajustes
+      setStudentFieldData(item.studentId, subject, patch, t);
+      updatedCount++;
+    });
+
+    // Restablecer filtro visual a «Todas las modalidades» para visualizar inmediatamente a todo el grupo
+    evalState.grupalMode = 'all';
+    const modeFilterSel = document.getElementById('evalGrupalModeSelect');
+    if (modeFilterSel) modeFilterSel.value = 'all';
+
+    closeApplyGroupModeModal();
+    renderCapturaGrupal();
+    renderCapturaIndividual();
+    renderCalculoPreliminar();
+    renderTrackingPanel();
+
+    if (typeof toast === 'function') {
+      let msg = `✓ Modalidad ${impact.targetModeLabel} aplicada a ${updatedCount} alumno(s) en ${subject} (Trimestre ${t}).`;
+      if (impact.lockedCount > 0) msg += ` (${impact.lockedCount} excluido(s) por cierre/publicación)`;
+      if (reauthRequestedCount > 0) msg += ` · ${reauthRequestedCount} requiere(n) nueva autorización.`;
+      toast(msg);
+    }
+
+    return {
+      appliedMode: impact.targetMode,
+      subject,
+      trimester: t,
+      updatedCount,
+      lockedCount: impact.lockedCount,
+      reauthRequestedCount
+    };
+  }
+
+  /**
    * TÍTULO: Verificación de bloqueo institucional (cerrada o publicada) para autorización
    * NOMBRE TÉCNICO: getStudentAuthorizationLockState
    * FECHA DE CREACIÓN: 05/12/2026
@@ -12160,6 +12493,21 @@
     'eval-open-print-modal': () => openPrintListModal(),
     'eval-close-print-modal': () => closePrintListModal(),
     'eval-execute-print-list': () => executePrintList(),
+    'eval-open-apply-group-mode-modal': () => openApplyGroupModeModal(),
+    'eval-close-apply-group-mode-modal': () => closeApplyGroupModeModal(),
+    'eval-confirm-apply-group-mode': () => confirmApplyGroupMode(),
+    'eval-clear-grupal-filters': () => {
+      evalState.grupalMode = 'all';
+      evalState.grupalStatusFilter = 'all';
+      evalState.grupalSearch = '';
+      const mSel = document.getElementById('evalGrupalModeSelect');
+      const sSel = document.getElementById('evalGrupalStatusFilter');
+      const qInp = document.getElementById('evalGrupalSearch');
+      if (mSel) mSel.value = 'all';
+      if (sSel) sSel.value = 'all';
+      if (qInp) qInp.value = '';
+      renderCapturaGrupal();
+    },
     'eval-grupal-rubric-reset': btn => {
       const sId = btn?.dataset?.studentId;
       const f = btn?.dataset?.field;
@@ -12453,6 +12801,10 @@
   window.closePrintListModal = closePrintListModal;
   window.renderPrintSheetHtml = renderPrintSheetHtml;
   window.toggleEvalExpandedMode = toggleEvalExpandedMode;
+  window.evaluateGroupModeChangeImpact = evaluateGroupModeChangeImpact;
+  window.openApplyGroupModeModal = openApplyGroupModeModal;
+  window.closeApplyGroupModeModal = closeApplyGroupModeModal;
+  window.confirmApplyGroupMode = confirmApplyGroupMode;
   window.calculateStudentFullEvaluation = calculateStudentFullEvaluation;
   window.getStudentFieldData = getStudentFieldData;
   window.setStudentFieldData = setStudentFieldData;
