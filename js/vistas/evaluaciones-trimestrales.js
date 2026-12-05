@@ -133,6 +133,19 @@
  *     * Tabla de desglose ponderado de 5 columnas + origen/estado integrada en Captura Individual, Captura
  *       Grupal, Cálculo Preliminar y Resumen de Evaluación, soportando modalidades Asistida, Manual (por rubro)
  *       y Mixta con recálculo inmediato y solicitud explícita de nueva autorización ante modificaciones.
+ *   - 05/12/2026 (Modificación funcional — Etapa 7B Perfeccionamiento de Escala Oficial, Parciales y Cuadro de Honor):
+ *     * Conservación simultánea y sin pérdida de precisión de: calificación calculada original exacta,
+ *       calificación ajustada docente exacta, calificación definitiva exacta autorizada ('exactAuthorizedGrade')
+ *       y calificación definitiva oficial entera 5–10 ('authorizedGrade' / 'officialGrade') reutilizando
+ *       las columnas existentes de 'EvalCalificaciones' y 'EvalVersiones'.
+ *     * Implementación de la regla institucional aprobada ('convertExactToOfficialGrade'): < 6.00 -> 5;
+ *       >= 6.00 -> redondeo al entero más cercano (.50 sube, máx. 10), aplicable únicamente con 100% completo.
+ *     * Corrección de acumulados parciales: cuando falta algún rubro obligatorio, se muestra 'Pendiente' como
+ *       calificación definitiva y se separa el acumulado parcial (ej. 4.55 pts / 45.5% sobre 50% evaluado).
+ *     * Incorporación del Cuadro de Honor trimestral compacto y contraíble ('HonorRollEngine') dentro del
+ *       Panel de Seguimiento (solo uso docente), basado en promedio exacto de 4 campos autorizados, con
+ *       distinción entre empate visual y empate real (sin desempate arbitrario) y estado Provisional/Definitivo.
+ *     * Unificación de estados de guardado/sincronización sin contradicciones y correcciones visuales.
  * ============================================================================
  */
 
@@ -318,6 +331,10 @@
     config: createDefaultConfig(),
     hasUnsavedChanges: false,
     evaluations: {},
+
+    // Estado del Cuadro de Honor trimestral (Panel de Seguimiento - solo uso docente)
+    honorRollCollapsed: false,
+    honorRollHighPrecision: false,
 
     // Estado específico de la Etapa 3 (Selección de actividades)
     activityFilters: {
@@ -1016,10 +1033,20 @@
       const hasDirtyAdj = Object.values(evalState.manualAdjustments || {}).some(a => a && a.isDirty === true);
       evalState.hasUnsavedCaptura = Object.keys(dirtyOnly).length > 0 || hasDirtyAdj;
       const notice = document.getElementById('evalCapturaUnsavedNotice');
-      if (notice) notice.style.display = evalState.hasUnsavedCaptura ? 'inline-flex' : 'none';
-      if (evalState.hasUnsavedCaptura) refreshTruthfulSyncIndicators();
       const status = document.getElementById('evalCapturaPersistStatus');
-      if (status) status.textContent = '✓ Cambios guardados localmente';
+      if (evalState.hasUnsavedCaptura) {
+        if (notice) {
+          notice.style.display = 'inline-flex';
+          notice.textContent = '● Pendiente de sincronizar con Google Sheets';
+        }
+        if (status) {
+          status.textContent = '✓ Borrador guardado en este dispositivo';
+        }
+        refreshTruthfulSyncIndicators();
+      } else {
+        if (notice) notice.style.display = 'none';
+        if (status) status.textContent = 'Sin cambios locales pendientes';
+      }
       return true;
     } catch (e) {
       console.error('Error al guardar captura de evaluaciones:', e);
@@ -1030,9 +1057,14 @@
   function markUnsavedCaptura() {
     evalState.hasUnsavedCaptura = true;
     const notice = document.getElementById('evalCapturaUnsavedNotice');
-    if (notice) notice.style.display = 'inline-flex';
     const status = document.getElementById('evalCapturaPersistStatus');
-    if (status) status.textContent = '● Calificaciones modificadas sin guardar';
+    if (notice) {
+      notice.style.display = 'inline-flex';
+      notice.textContent = '● Pendiente de sincronizar con Google Sheets';
+    }
+    if (status && !status.textContent.includes('Borrador guardado en este dispositivo')) {
+      status.textContent = '● Cambios sin guardar';
+    }
   }
 
   // =========================================================================
@@ -1696,20 +1728,40 @@
 
     if (typeof EvalSyncEngine !== 'undefined' && !EvalSyncEngine.inFlight) {
       if (hasPendingAny) {
-        EvalSyncEngine.setSyncStatus('pendiente_sync', 'Cambios locales pendientes de sincronizar');
+        EvalSyncEngine.setSyncStatus('pendiente_sync', 'Pendiente de sincronizar con Google Sheets');
       } else if (evalState.sourcesState?.bundle === 'loading') {
         EvalSyncEngine.setSyncStatus('cargando', 'Recuperando datos de Google Sheets…');
       } else if (evalState.sourcesState?.bundle === 'error') {
-        EvalSyncEngine.setSyncStatus('error_sync', '⚠️ Error al consultar Google Sheets');
+        EvalSyncEngine.setSyncStatus('error_sync', 'Error de sincronización: borrador conservado');
       } else if (EvalSyncEngine.lastSyncTimestamp && EvalSyncEngine.status === 'guardado_servidor') {
-        EvalSyncEngine.setSyncStatus('guardado_servidor', '✓ Guardado en Google Sheets');
+        EvalSyncEngine.setSyncStatus('guardado_servidor', '✓ Sincronizado correctamente');
       } else if (confirmed) {
         const verLabel = confirmed.version > 0
-          ? `✓ Recuperado de Google Sheets (v${confirmed.version})`
+          ? `✓ Sincronizado correctamente (v${confirmed.version})`
           : 'Conectado · Sin registros guardados en este trimestre (v0)';
         EvalSyncEngine.setSyncStatus('recuperado_servidor', verLabel);
       } else {
-        EvalSyncEngine.setSyncStatus('sin_confirmar', 'Sin confirmación del servidor aún');
+        EvalSyncEngine.setSyncStatus('sin_confirmar', 'Sin sincronizar aún');
+      }
+    }
+
+    const capNotice = document.getElementById('evalCapturaUnsavedNotice');
+    const capStatus = document.getElementById('evalCapturaPersistStatus');
+    if (capNotice) {
+      if (evalState.hasUnsavedCaptura) {
+        capNotice.style.display = 'inline-flex';
+        capNotice.textContent = '● Pendiente de sincronizar con Google Sheets';
+      } else {
+        capNotice.style.display = 'none';
+      }
+    }
+    if (capStatus) {
+      if (evalState.hasUnsavedCaptura) {
+        capStatus.textContent = '✓ Borrador guardado en este dispositivo';
+      } else if (confirmed && confirmed.version > 0) {
+        capStatus.textContent = `✓ Sincronizado correctamente (v${confirmed.version})`;
+      } else {
+        capStatus.textContent = 'Sin cambios locales pendientes';
       }
     }
 
@@ -2441,13 +2493,36 @@
               let actividadesRef = [];
               try { actividadesRef = typeof c.actividadesRefJson === 'string' ? JSON.parse(c.actividadesRefJson) : (c.actividadesRef || []); } catch(e) {}
 
+              const exactMeta = (configAplicada && typeof configAplicada.exactPrecision === 'object' && configAplicada.exactPrecision)
+                ? configAplicada.exactPrecision
+                : {};
+              const restoredManualRubrics = {};
+              if (desgloseManual && typeof desgloseManual === 'object') {
+                Object.entries(desgloseManual).forEach(([rk, rv]) => {
+                  if (rv && typeof rv === 'object' && rv.grade10 !== null && rv.grade10 !== undefined && !isNaN(Number(rv.grade10))) {
+                    restoredManualRubrics[rk] = Number(rv.grade10);
+                  }
+                });
+              }
+              const restoredAuthOfficial = (c.authorizedGrade !== null && c.authorizedGrade !== undefined && c.authorizedGrade !== '')
+                ? Number(c.authorizedGrade)
+                : null;
+              const restoredExactAuth = (exactMeta.exactAuthorizedGrade !== null && exactMeta.exactAuthorizedGrade !== undefined && exactMeta.exactAuthorizedGrade !== '')
+                ? Number(exactMeta.exactAuthorizedGrade)
+                : ((c.calcGradePreliminar !== null && c.calcGradePreliminar !== undefined && c.calcGradePreliminar !== '')
+                  ? Number(c.calcGradePreliminar)
+                  : restoredAuthOfficial);
+
               evalState.capturaStore[capKey] = {
                 mode: c.modalidad || 'asistida',
-                manualExam: (c.examenGrade !== null && c.examenGrade !== undefined) ? Number(c.examenGrade) : null,
-                manualGrade: (c.authorizedGrade !== null && c.authorizedGrade !== undefined) ? Number(c.authorizedGrade) : null,
-                adjustedGrade: (c.ajusteManual !== null && c.ajusteManual !== undefined) ? Number(c.ajusteManual) : null,
+                manualExam: (c.examenGrade !== null && c.examenGrade !== undefined && c.examenGrade !== '') ? Number(c.examenGrade) : null,
+                manualGrade: (c.modalidad === 'manual' && Object.keys(restoredManualRubrics).length === 0 && restoredExactAuth !== null) ? restoredExactAuth : null,
+                manualRubrics: restoredManualRubrics,
+                adjustedGrade: (c.ajusteManual !== null && c.ajusteManual !== undefined && c.ajusteManual !== '') ? Number(c.ajusteManual) : null,
                 adjustmentReason: c.motivoAjuste || '',
-                authorizedGrade: (c.authorizedGrade !== null && c.authorizedGrade !== undefined) ? Number(c.authorizedGrade) : null,
+                exactAuthorizedGrade: (c.status === 'AUTORIZADA' || c.status === 'CERRADA') ? restoredExactAuth : null,
+                authorizedGrade: restoredAuthOfficial,
+                officialGrade: restoredAuthOfficial,
                 isAuthorized: (c.status === 'AUTORIZADA' || c.status === 'CERRADA'),
                 authorizedAt: c.authorizedAt || null,
                 authorizedBy: c.authorizedPor || null,
@@ -2455,9 +2530,10 @@
                 desgloseManual: desgloseManual,
                 configAplicada: configAplicada,
                 actividadesRef: actividadesRef,
-                calcGradeOriginal: (c.calcGradeOriginal !== null && c.calcGradeOriginal !== undefined) ? Number(c.calcGradeOriginal) : null,
-                calcGradePreliminar: (c.calcGradePreliminar !== null && c.calcGradePreliminar !== undefined) ? Number(c.calcGradePreliminar) : null,
+                calcGradeOriginal: (c.calcGradeOriginal !== null && c.calcGradeOriginal !== undefined && c.calcGradeOriginal !== '') ? Number(c.calcGradeOriginal) : null,
+                calcGradePreliminar: (c.calcGradePreliminar !== null && c.calcGradePreliminar !== undefined && c.calcGradePreliminar !== '') ? Number(c.calcGradePreliminar) : null,
                 status: c.status || 'PENDIENTE',
+                needsReauthorization: false,
                 isDirty: false
               };
             }
@@ -2726,7 +2802,7 @@
     } catch (err) {
       evalState.sourcesState.bundle = 'error';
       if (evalState.trimester === t && typeof EvalSyncEngine !== 'undefined' && !EvalSyncEngine.inFlight) {
-        EvalSyncEngine.setSyncStatus('error_sync', '⚠️ Error al recuperar desde Google Sheets');
+        EvalSyncEngine.setSyncStatus('error_sync', 'Error de sincronización: borrador conservado');
       }
       console.warn('[EvaluacionesTrimestrales] No se pudo hidratar bundle desde servidor:', err);
     }
@@ -2925,7 +3001,333 @@
     ensureClosureModalsInDom();
     ensureTrackingToolbarInDom();
     updateTrackingStats();
+    renderHonorRollSection();
     renderTrackingTable();
+  }
+
+  /**
+   * TÍTULO: Motor del Cuadro de Honor trimestral basado en promedios exactos (solo uso docente)
+   * NOMBRE TÉCNICO: HonorRollEngine
+   * FECHA DE CREACIÓN: 05/12/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+   *
+   * QUÉ HACE:
+   *   Clasifica a los alumnos elegibles del grupo por el promedio aritmético exacto de sus cuatro
+   *   calificaciones definitivas exactas autorizadas (antes del redondeo oficial a enteros),
+   *   distinguiendo empates visuales (resueltos por precisión exacta) de empates reales (tolerancia
+   *   1e-6, sin desempate arbitrario, incluyendo empates que afecten el tercer lugar).
+   *
+   * PARA QUÉ SIRVE:
+   *   Determinar de manera justa, verificable y transparente los primeros tres lugares del grupo
+   *   en el Panel de Seguimiento (uso exclusivo docente; nunca publicado al Portal Familiar).
+   *
+   * DEPENDENCIAS: getStudentsList, calculateStudentFullEvaluation, getStudentClosureStatus, EvaluacionEngine.
+   * HISTORIAL: - 05/12/2026 (Modificación funcional — Etapa 7B Cuadro de Honor): Creación inicial.
+   */
+  const HonorRollEngine = {
+    TIE_TOLERANCE: 1e-6,
+
+    calculate(trimester = evalState.trimester) {
+      const t = Number(trimester) || 1;
+      const students = getStudentsList() || [];
+      const totalStudents = students.length;
+      const eligible = [];
+      let closedCount = 0;
+      let reopenedCount = 0;
+
+      students.forEach(s => {
+        const cStatus = getStudentClosureStatus(s.id, t);
+        if (cStatus?.isClosed) closedCount++;
+        if (cStatus?.isCorrection) reopenedCount++;
+
+        const evalData = calculateStudentFullEvaluation(s.id, t);
+        if (!evalData || !evalData.subjects) return;
+
+        let allValid = true;
+        let sumExact = 0;
+        let sumOfficial = 0;
+        const fieldGrades = {};
+
+        for (const f of EVAL_FIELDS) {
+          const sub = evalData.subjects[f];
+          if (
+            !sub ||
+            sub.isAuthorized !== true ||
+            sub.scaleReview?.requiresReview === true ||
+            sub.exactAuthorizedGrade === null ||
+            sub.exactAuthorizedGrade === undefined ||
+            isNaN(Number(sub.exactAuthorizedGrade)) ||
+            sub.officialGrade === null ||
+            sub.officialGrade === undefined ||
+            !Number.isInteger(Number(sub.officialGrade)) ||
+            Number(sub.officialGrade) < 5 ||
+            Number(sub.officialGrade) > 10
+          ) {
+            allValid = false;
+            break;
+          }
+          // Tampoco incluir si existen criterios obligatorios pendientes (salvo evaluación oficialmente cerrada)
+          if (!cStatus?.isClosed && (sub.hasPending || sub.hasMissingInfo)) {
+            allValid = false;
+            break;
+          }
+          const exactVal = Number(sub.exactAuthorizedGrade);
+          const offVal = Number(sub.officialGrade);
+          sumExact += exactVal;
+          sumOfficial += offVal;
+          fieldGrades[f] = { exact: exactVal, official: offVal };
+        }
+
+        if (!allValid) return;
+
+        // Promedio aritmético exacto sin redondeos intermedios
+        const exactAverage = sumExact / 4;
+        const officialAverage = sumOfficial / 4;
+
+        eligible.push({
+          studentId: String(s.id),
+          listNumber: resolveOfficialListNumber(s),
+          name: resolveStudentDisplayName(s),
+          exactAverage,
+          officialAverage,
+          exactDisplay2: EvaluacionEngine.formatGrade(exactAverage, 2),
+          exactDisplay4: EvaluacionEngine.formatGrade(exactAverage, 4),
+          officialDisplay2: EvaluacionEngine.formatGrade(officialAverage, 2),
+          isClosed: Boolean(cStatus?.isClosed),
+          fieldGrades
+        });
+      });
+
+      // Ordenar exclusivamente por promedio exacto descendente (jamás desempatar por nombre ni número de lista)
+      eligible.sort((a, b) => {
+        const diff = b.exactAverage - a.exactAverage;
+        if (Math.abs(diff) <= this.TIE_TOLERANCE) return 0;
+        return diff > 0 ? 1 : -1;
+      });
+
+      // Agrupar empates reales usando tolerancia numérica (1e-6)
+      const groups = [];
+      for (const item of eligible) {
+        const lastGroup = groups[groups.length - 1];
+        if (lastGroup && Math.abs(lastGroup.exactAverage - item.exactAverage) <= this.TIE_TOLERANCE) {
+          lastGroup.students.push(item);
+        } else {
+          groups.push({
+            exactAverage: item.exactAverage,
+            students: [item]
+          });
+        }
+      }
+
+      // Asignar posiciones de competencia (1, 2, 3) conservando TODOS los involucrados en empates del Top 3
+      const places = [];
+      let currentRank = 1;
+      let hasUnresolvedTop3Tie = false;
+      let hasVisualTieResolvedByPrecision = false;
+
+      for (const grp of groups) {
+        if (currentRank > 3) break;
+        const isRealTie = grp.students.length > 1;
+        if (isRealTie) hasUnresolvedTop3Tie = true;
+        places.push({
+          rank: currentRank,
+          medal: currentRank === 1 ? '🥇' : (currentRank === 2 ? '🥈' : '🥉'),
+          label: currentRank === 1 ? '1.er lugar' : (currentRank === 2 ? '2.° lugar' : '3.er lugar'),
+          tierClass: currentRank === 1 ? 'gold' : (currentRank === 2 ? 'silver' : 'bronze'),
+          exactAverage: grp.exactAverage,
+          isRealTie,
+          students: grp.students
+        });
+        currentRank += grp.students.length;
+      }
+
+      // Detectar empates visuales a 2 decimales entre puestos distintos (resueltos por precisión exacta)
+      const topStudentsFlat = [];
+      places.forEach(p => p.students.forEach(st => topStudentsFlat.push({ rank: p.rank, st })));
+      // Incluir el siguiente alumno fuera del Top 3 si comparte promedio visible a 2 decimales con el 3.er lugar
+      const firstOutside = eligible[topStudentsFlat.length] || null;
+      if (firstOutside && topStudentsFlat.length > 0) {
+        const lastTop = topStudentsFlat[topStudentsFlat.length - 1].st;
+        if (lastTop.exactDisplay2 === firstOutside.exactDisplay2 && Math.abs(lastTop.exactAverage - firstOutside.exactAverage) > this.TIE_TOLERANCE) {
+          hasVisualTieResolvedByPrecision = true;
+          lastTop.visualTieResolved = true;
+        }
+      }
+      for (let i = 0; i < topStudentsFlat.length - 1; i++) {
+        const a = topStudentsFlat[i];
+        const b = topStudentsFlat[i + 1];
+        if (a.rank !== b.rank && a.st.exactDisplay2 === b.st.exactDisplay2 && Math.abs(a.st.exactAverage - b.st.exactAverage) > this.TIE_TOLERANCE) {
+          hasVisualTieResolvedByPrecision = true;
+          a.st.visualTieResolved = true;
+          b.st.visualTieResolved = true;
+        }
+      }
+
+      const isDefinitive = Boolean(
+        totalStudents > 0 &&
+        closedCount === totalStudents &&
+        eligible.length === totalStudents &&
+        reopenedCount === 0 &&
+        !hasUnresolvedTop3Tie
+      );
+
+      let statusReason = 'Definitivo · Evaluaciones del grupo cerradas sin empates pendientes';
+      if (!isDefinitive) {
+        const reasons = [];
+        if (totalStudents === 0) reasons.push('sin padrón cargado');
+        else {
+          if (eligible.length < totalStudents) reasons.push(`${eligible.length} de ${totalStudents} alumnos con 4 campos autorizados`);
+          if (closedCount < totalStudents) reasons.push(`${closedCount} de ${totalStudents} cerrados`);
+          if (reopenedCount > 0) reasons.push(`${reopenedCount} evaluación(es) reabierta(s)`);
+          if (hasUnresolvedTop3Tie) reasons.push('empate real pendiente de resolución docente');
+        }
+        statusReason = `Provisional · ${reasons.join(' · ')}`;
+      }
+
+      return {
+        trimester: t,
+        totalStudents,
+        eligibleCount: eligible.length,
+        closedCount,
+        reopenedCount,
+        status: isDefinitive ? 'definitivo' : 'provisional',
+        statusLabel: isDefinitive ? 'Definitivo' : 'Provisional',
+        statusReason,
+        hasUnresolvedTop3Tie,
+        hasVisualTieResolvedByPrecision,
+        places,
+        eligible
+      };
+    }
+  };
+
+  /**
+   * TÍTULO: Renderizado del apartado compacto Cuadro de Honor dentro del Panel de Seguimiento
+   * NOMBRE TÉCNICO: renderHonorRollSection
+   * FECHA DE CREACIÓN: 05/12/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+   *
+   * QUÉ HACE:
+   *   Inserta o actualiza la tarjeta contraíble del Cuadro de Honor trimestral dentro de
+   *   #evalTabSeguimiento, mostrando 1.er, 2.° y 3.er lugar con medallas de oro, plata y bronce,
+   *   promedios exacto y oficial, alertas de empate real y estado Provisional/Definitivo.
+   *
+   * PARÁMETROS: Ninguno.
+   * RESULTADO: @return {void}
+   * HISTORIAL: - 05/12/2026 (Modificación funcional — Etapa 7B): Creación inicial.
+   */
+  function renderHonorRollSection() {
+    const tabSeguimiento = document.getElementById('evalTabSeguimiento');
+    if (!tabSeguimiento) return;
+
+    let card = document.getElementById('evalHonorRollCard');
+    if (!card) {
+      card = document.createElement('section');
+      card.id = 'evalHonorRollCard';
+      card.className = 'panel eval-honor-roll-panel';
+      const statsGrid = tabSeguimiento.querySelector('.eval-stats-grid');
+      if (statsGrid && statsGrid.parentNode) {
+        statsGrid.insertAdjacentElement('afterend', card);
+      } else {
+        tabSeguimiento.prepend(card);
+      }
+    }
+
+    const hr = HonorRollEngine.calculate(evalState.trimester);
+    const collapsed = Boolean(evalState.honorRollCollapsed);
+    const useHighPrecision = Boolean(evalState.honorRollHighPrecision || hr.hasVisualTieResolvedByPrecision);
+    const fmtExact = (st) => useHighPrecision ? st.exactDisplay4 : st.exactDisplay2;
+
+    const slotsHtml = [1, 2, 3].map(targetRank => {
+      const place = hr.places.find(p => p.rank === targetRank);
+      const medal = targetRank === 1 ? '🥇' : (targetRank === 2 ? '🥈' : '🥉');
+      const label = targetRank === 1 ? '1.er lugar' : (targetRank === 2 ? '2.° lugar' : '3.er lugar');
+      const tierClass = targetRank === 1 ? 'gold' : (targetRank === 2 ? 'silver' : 'bronze');
+
+      if (!place) {
+        // Comprobar si este lugar fue desplazado por un empate en un puesto superior
+        const absorbedByTie = hr.places.some(p => p.rank < targetRank && (p.rank + p.students.length - 1) >= targetRank);
+        return `
+          <div class="eval-honor-slot ${tierClass} is-empty">
+            <div class="eval-honor-slot-head">
+              <span class="eval-honor-medal">${medal}</span>
+              <b>${label}</b>
+            </div>
+            <p class="muted" style="margin: 6px 0 0; font-size: 12px;">
+              ${absorbedByTie ? 'Posición cubierta por empate en lugar superior.' : 'Pendiente de alumnos con 4 campos autorizados.'}
+            </p>
+          </div>
+        `;
+      }
+
+      return `
+        <div class="eval-honor-slot ${tierClass} ${place.isRealTie ? 'is-tie' : ''}">
+          <div class="eval-honor-slot-head">
+            <span class="eval-honor-medal">${medal}</span>
+            <b>${label}</b>
+            ${place.isRealTie ? '<span class="eval-honor-tie-badge">⚠️ Empate real</span>' : ''}
+          </div>
+          <div class="eval-honor-students-list">
+            ${place.students.map(st => {
+              const numTxt = st.listNumber < 10 ? `0${st.listNumber}` : String(st.listNumber);
+              return `
+                <div class="eval-honor-student-item">
+                  <div class="eval-honor-student-name">
+                    <span class="eval-honor-list-num">#${numTxt}</span>
+                    <b>${escapeHtml(st.name)}</b>
+                  </div>
+                  <div class="eval-honor-metrics">
+                    <span title="Promedio exacto de las 4 calificaciones definitivas exactas autorizadas">
+                      Exacto: <b>${fmtExact(st)}</b>
+                    </span>
+                    <span title="Promedio aritmético de las 4 calificaciones oficiales enteras">
+                      Oficial: <b>${st.officialDisplay2}</b>
+                    </span>
+                  </div>
+                  ${st.visualTieResolved ? '<div class="eval-honor-precision-note">Diferenciado por precisión exacta</div>' : ''}
+                </div>
+              `;
+            }).join('')}
+          </div>
+          ${place.isRealTie ? '<div class="eval-honor-tie-footer">Empate real: pendiente de resolución docente (sin desempate automático).</div>' : ''}
+        </div>
+      `;
+    }).join('');
+
+    card.innerHTML = `
+      <div class="eval-honor-head">
+        <div class="eval-honor-title-group">
+          <span style="font-size: 18px;">🏆</span>
+          <div>
+            <h3 style="margin: 0; font-size: 15px; color: var(--navy);">Cuadro de honor · Trimestre ${hr.trimester}</h3>
+            <span class="muted" style="font-size: 11px;">${escapeHtml(hr.statusReason)}</span>
+          </div>
+        </div>
+        <div class="eval-honor-actions">
+          <span class="eval-status-pill ${hr.status === 'definitivo' ? 'status-completed' : 'status-review'}" style="font-size: 11px;">
+            ${hr.statusLabel}
+          </span>
+          <span class="badge" style="font-size: 10px;">Uso docente</span>
+          ${!collapsed ? `
+            <button type="button" class="btn small" data-action="eval-toggle-honor-precision" title="Alternar visualización de 2 o 4 decimales en promedios exactos">
+              ${evalState.honorRollHighPrecision ? '2 dec.' : '4 dec.'}
+            </button>
+          ` : ''}
+          <button type="button" class="btn small" data-action="eval-toggle-honor-roll" aria-expanded="${!collapsed}">
+            ${collapsed ? 'Expandir ▾' : 'Contraer ▴'}
+          </button>
+        </div>
+      </div>
+      ${!collapsed ? `
+        <div class="eval-honor-body">
+          <div class="eval-honor-grid">${slotsHtml}</div>
+          <div class="eval-honor-meta-bar">
+            <span>Participan <b>${hr.eligibleCount}</b> de <b>${hr.totalStudents}</b> alumnos elegibles (<b>${hr.closedCount}</b> cerrados) · Clasificación por promedio exacto antes del redondeo oficial.</span>
+            ${hr.hasUnresolvedTop3Tie ? '<span style="color:#9a3412; font-weight:700;">⚠️ Existe un empate real en el Top 3 pendiente de resolución docente.</span>' : ''}
+          </div>
+        </div>
+      ` : ''}
+    `;
   }
 
   function updateTrackingStats() {
@@ -3580,7 +3982,7 @@
       const status = document.getElementById('evalActPersistStatus');
       if (status) status.textContent = `Selección guardada localmente para T${t} (pendiente de sincronizar con Google Sheets)`;
       if (typeof EvalSyncEngine !== 'undefined') {
-        EvalSyncEngine.setSyncStatus('pendiente_sync', 'Cambios locales pendientes de sincronizar');
+        EvalSyncEngine.setSyncStatus('pendiente_sync', 'Pendiente de sincronizar con Google Sheets');
       }
 
       renderActivityStats();
@@ -3903,10 +4305,38 @@
       const badge = document.getElementById('evalUnsavedNotice');
       if (badge) badge.style.display = 'none';
 
+      // Si el cambio de ponderaciones altera el cálculo de materias ya autorizadas no cerradas, solicitar nueva autorización
+      const studentsCfg = getStudentsList() || [];
+      let invalidatedAuthCount = 0;
+      for (let tCheck = 1; tCheck <= 3; tCheck++) {
+        studentsCfg.forEach(s => {
+          const cSt = getStudentClosureStatus(s.id, tCheck);
+          if (cSt && cSt.isClosed) return;
+          EVAL_FIELDS.forEach(f => {
+            const fd = getStudentFieldData(s.id, f, tCheck);
+            if (fd && fd.isAuthorized === true && !fd.adjustedGrade) {
+              const recalculated = calculateStudentFullEvaluation(s.id, tCheck).subjects[f];
+              if (recalculated && (!recalculated.isComplete || (recalculated.calculatedGrade !== null && fd.exactAuthorizedGrade !== null && Math.abs(recalculated.calculatedGrade - fd.exactAuthorizedGrade) > 1e-6))) {
+                setStudentFieldData(s.id, f, {
+                  previousAuthorizedGrade: fd.authorizedGrade,
+                  previousExactAuthorizedGrade: fd.exactAuthorizedGrade,
+                  isAuthorized: false,
+                  authorizedGrade: null,
+                  officialGrade: null,
+                  exactAuthorizedGrade: null,
+                  needsReauthorization: true
+                }, tCheck);
+                invalidatedAuthCount++;
+              }
+            }
+          });
+        });
+      }
+
       const status = document.getElementById('evalPersistStatus');
-      if (status) status.textContent = 'Configuración guardada localmente (pendiente de sincronizar con Google Sheets)';
+      if (status) status.textContent = '✓ Borrador guardado en este dispositivo';
       if (typeof EvalSyncEngine !== 'undefined') {
-        EvalSyncEngine.setSyncStatus('pendiente_sync', 'Cambios locales pendientes de sincronizar');
+        EvalSyncEngine.setSyncStatus('pendiente_sync', 'Pendiente de sincronizar con Google Sheets');
       }
 
       renderTrimesterSelector();
@@ -3914,7 +4344,10 @@
       renderSecondaryRecords();
 
       if (typeof toast === 'function') {
-        toast('Configuración guardada localmente. Pulsa «Sincronizar» para confirmarla en Google Sheets.');
+        const reauthMsg = invalidatedAuthCount > 0
+          ? ` ${invalidatedAuthCount} materia(s) autorizada(s) cambiaron de resultado y requieren nueva autorización.`
+          : '';
+        toast(`Configuración guardada en este dispositivo (pendiente de sincronizar con Google Sheets).${reauthMsg}`);
       }
       return true;
     } catch (err) {
@@ -4029,13 +4462,60 @@
     },
 
     /**
-     * Formateo visual estricto a 2 decimales sin sesgo IEEE-754 (ej. 8.4950 -> 8.50)
+     * TÍTULO: Limpieza de ruido de punto flotante conservando precisión exacta interna
+     * NOMBRE TÉCNICO: cleanExactNumber
+     * FECHA DE CREACIÓN: 05/12/2026
+     * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+     * QUÉ HACE: Elimina ruido binario IEEE-754 (ej. 8.700000000000001 -> 8.7) conservando hasta 6 decimales exactos.
+     * PARÁMETROS: @param {*} value Número a depurar.
+     * RESULTADO: @return {number|null}
+     * HISTORIAL: - 05/12/2026 (Modificación funcional — Etapa 7B): Creación inicial.
      */
-    formatGrade(value) {
+    cleanExactNumber(value) {
+      if (value === null || value === undefined || value === '' || typeof value === 'boolean') return null;
+      const n = Number(value);
+      if (isNaN(n) || !isFinite(n)) return null;
+      return Number(n.toFixed(6));
+    },
+
+    /**
+     * Formateo visual estricto a N decimales (por defecto 2) sin alterar el valor interno
+     */
+    formatGrade(value, decimals = 2) {
       if (value === null || value === undefined || value === '' || isNaN(value)) return '—';
       const num = Number(value);
-      const rounded = Number(Math.round(Number(num + 'e2')) + 'e-2');
-      return rounded.toFixed(2);
+      const d = Number.isInteger(decimals) && decimals >= 0 && decimals <= 6 ? decimals : 2;
+      const factor = Math.pow(10, d);
+      const rounded = Math.round((num + 1e-12) * factor) / factor;
+      return rounded.toFixed(d);
+    },
+
+    /**
+     * TÍTULO: Conversión institucional de calificación exacta a calificación definitiva oficial (4.° primaria)
+     * NOMBRE TÉCNICO: convertExactToOfficialGrade
+     * FECHA DE CREACIÓN: 05/12/2026
+     * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+     *
+     * QUÉ HACE:
+     *   Aplica la regla institucional aprobada sobre una calificación completa exacta:
+     *   - Inferiores a 6.00 (< 6.00): calificación oficial 5 (ej. 4.59 -> 5, 5.50 -> 5, 5.99 -> 5).
+     *   - Iguales o superiores a 6.00 (>= 6.00): redondeo al entero más cercano (.50 sube, máx. 10).
+     *
+     * PARA QUÉ SIRVE:
+     *   Generar la calificación oficial entera (5 a 10) conservando siempre intacto el valor exacto decimal.
+     *
+     * PARÁMETROS: @param {number|null} exactGrade Calificación exacta completa (0 a 10).
+     * RESULTADO: @return {number|null} Entero oficial entre 5 y 10, o null si no es válida.
+     * HISTORIAL: - 05/12/2026 (Modificación funcional — Etapa 7B): Creación inicial aprobada.
+     */
+    convertExactToOfficialGrade(exactGrade) {
+      if (exactGrade === null || exactGrade === undefined || exactGrade === '' || typeof exactGrade === 'boolean') return null;
+      const num = Number(exactGrade);
+      if (isNaN(num) || !isFinite(num) || num < 0 || num > 10) return null;
+      const cleaned = this.cleanExactNumber(num);
+      if (cleaned < 6 - 1e-9) return 5;
+      const rounded = Math.floor(cleaned + 0.5 + 1e-9);
+      return Math.max(6, Math.min(10, rounded));
     },
 
     /**
@@ -4472,17 +4952,22 @@
             };
           }
           const hasAdj = manualAdjustment && manualAdjustment.adjustedGrade !== undefined && manualAdjustment.adjustedGrade !== null && !isNaN(Number(manualAdjustment.adjustedGrade));
-          const finalVal = hasAdj ? Number(manualAdjustment.adjustedGrade) : mg;
+          const exactMg = this.cleanExactNumber(mg);
+          const candidateExact = hasAdj ? this.cleanExactNumber(manualAdjustment.adjustedGrade) : exactMg;
+          const suggestedOfficial = this.convertExactToOfficialGrade(candidateExact);
           return {
             mode: 'manual',
             subject,
             studentId,
-            originalCalculated: mg,
-            calculatedGrade: mg,
-            totalPercentObtained: mg * 10,
+            originalCalculated: exactMg,
+            calculatedGrade: exactMg,
+            partialContribution: null,
+            partialPercentObtained: null,
+            totalPercentObtained: this.cleanExactNumber(exactMg * 10),
             evaluatedWeightPct: 100,
-            finalGrade: finalVal,
-            displayGrade: this.formatGrade(finalVal),
+            suggestedOfficialGrade: suggestedOfficial,
+            finalGrade: candidateExact,
+            displayGrade: this.formatGrade(candidateExact),
             isAdjusted: hasAdj,
             manualAdjustment: hasAdj ? manualAdjustment : null,
             status: 'VALIDO_MANUAL',
@@ -4490,6 +4975,7 @@
             canAuthorize: true,
             hasPending: false,
             hasMissingInfo: false,
+            isPartial: false,
             pendingCriteria: [],
             breakdown: breakdownLegacy
           };
@@ -4503,8 +4989,11 @@
           studentId,
           originalCalculated: null,
           calculatedGrade: null,
+          partialContribution: null,
+          partialPercentObtained: null,
           totalPercentObtained: null,
           evaluatedWeightPct: 0,
+          suggestedOfficialGrade: null,
           finalGrade: null,
           displayGrade: '—',
           isAdjusted: false,
@@ -4514,6 +5003,7 @@
           canAuthorize: false,
           hasPending: true,
           hasMissingInfo: true,
+          isPartial: false,
           pendingCriteria: [],
           error: `Los porcentajes no suman 100% (Suma actual: ${pctVal.sum}%)`,
           breakdown: {}
@@ -4665,18 +5155,30 @@
       }
 
       const hasAnyValid = evaluatedWeightPct > 0;
-      const calculatedGrade = hasAnyValid ? totalContribution : null;
+      const exactTotalContribution = hasAnyValid ? this.cleanExactNumber(totalContribution) : null;
+      const exactTotalPercent = hasAnyValid ? this.cleanExactNumber(totalPercentObtained) : null;
       const isComplete = !hasWeightError && !hasMissingInfo && !hasPending && hasAnyValid && Math.abs(evaluatedWeightPct - 100) < this.TOLERANCIA_DECIMAL;
 
-      let finalGrade = calculatedGrade;
+      // Corrección de resultados parciales (Sección 3):
+      // Cuando falta evaluar algún rubro obligatorio, NO se presenta el acumulado parcial como calificación definitiva.
+      const calculatedGrade = isComplete ? exactTotalContribution : null;
+      const partialContribution = (!isComplete && hasAnyValid) ? exactTotalContribution : null;
+      const partialPercentObtained = (!isComplete && hasAnyValid) ? exactTotalPercent : null;
+
       let isAdjusted = false;
+      let adjustedExact = null;
       if (manualAdjustment && manualAdjustment.adjustedGrade !== undefined && manualAdjustment.adjustedGrade !== null && manualAdjustment.adjustedGrade !== '') {
         const adj = Number(manualAdjustment.adjustedGrade);
         if (!isNaN(adj) && isFinite(adj) && adj >= 0 && adj <= 10) {
-          finalGrade = adj;
+          adjustedExact = this.cleanExactNumber(adj);
           isAdjusted = true;
         }
       }
+
+      // La conversión a calificación oficial solamente aplica cuando TODOS los rubros obligatorios están completos
+      const candidateExact = isComplete ? (isAdjusted ? adjustedExact : calculatedGrade) : null;
+      const suggestedOfficialGrade = isComplete ? this.convertExactToOfficialGrade(candidateExact) : null;
+      const finalGrade = candidateExact;
 
       let status = 'INCOMPLETO';
       if (hasWeightError) {
@@ -4688,7 +5190,7 @@
       }
 
       // Impedir autorización definitiva cuando existan criterios obligatorios pendientes de resolver
-      const canAuthorize = Boolean(isComplete && !hasWeightError && pendingCriteria.length === 0);
+      const canAuthorize = Boolean(isComplete && !hasWeightError && pendingCriteria.length === 0 && suggestedOfficialGrade !== null);
 
       return {
         mode: normalizedMode,
@@ -4696,13 +5198,17 @@
         studentId,
         originalCalculated: calculatedGrade,
         calculatedGrade,
-        totalPercentObtained: hasAnyValid ? totalPercentObtained : null,
+        partialContribution,
+        partialPercentObtained,
+        totalPercentObtained: exactTotalPercent,
         evaluatedWeightPct,
         isPartial: hasAnyValid && !isComplete,
+        suggestedOfficialGrade,
+        candidateExactGrade: candidateExact,
         finalGrade,
-        displayGrade: this.formatGrade(finalGrade),
+        displayGrade: isComplete ? this.formatGrade(finalGrade) : 'Pendiente',
         isAdjusted,
-        manualAdjustment: isAdjusted ? manualAdjustment : null,
+        manualAdjustment: isAdjusted ? Object.assign({}, manualAdjustment, { adjustedGrade: adjustedExact }) : null,
         status,
         isComplete,
         canAuthorize,
@@ -5034,10 +5540,15 @@
         const isCurrent = f === evalState.selectedSubject;
         const shortName = f.length > 18 ? f.slice(0, 15) + '…' : f;
         const revFlag = g?.scaleReview?.requiresReview ? ' ⚠️' : '';
+        const pillVal = g
+          ? (g.isAuthorized
+            ? `${g.displayGrade}${revFlag}`
+            : (g.isComplete ? `${EvaluacionEngine.formatGrade(g.finalGrade)} → ${g.suggestedOfficialGrade}` : 'Pendiente'))
+          : '—';
         return `
           <div class="eval-field-pill-card ${isCurrent ? 'active' : ''}" data-action="eval-select-calc-field" data-field="${f}" title="${escapeHtml(f)}${g?.scaleReview?.requiresReview ? ' — ' + escapeHtml(g.scaleReview.reason) : ''}">
             <span>${shortName}</span>
-            <b>${g ? g.displayGrade : '—'}${revFlag}</b>
+            <b>${pillVal}</b>
           </div>
         `;
       }).join('');
@@ -5052,7 +5563,7 @@
         : (trimAvgRes.displayAverage !== '—' ? `${trimAvgRes.displayAverage} (Preliminar)` : 'Pendiente');
     }
 
-    // 7. Campo Formativo Seleccionado actualmente (diferenciando Calculada, Ajustada y Definitiva autorizada)
+    // 7. Campo Formativo Seleccionado actualmente (diferenciando Exacta, Ajustada, Definitiva Exacta y Oficial 5-10)
     const currentSubject = evalState.selectedSubject || 'Lenguajes';
     const currentSubGrade = subjectGrades[currentSubject];
 
@@ -5061,7 +5572,15 @@
 
     const gradeEl = document.getElementById('evalCalcFinalGrade');
     if (gradeEl) {
-      gradeEl.textContent = currentSubGrade ? currentSubGrade.displayGrade : '—';
+      if (!currentSubGrade) {
+        gradeEl.textContent = '—';
+      } else if (currentSubGrade.isAuthorized) {
+        gradeEl.textContent = currentSubGrade.displayGrade;
+      } else if (currentSubGrade.isComplete) {
+        gradeEl.textContent = `${EvaluacionEngine.formatGrade(currentSubGrade.finalGrade)} → ${currentSubGrade.suggestedOfficialGrade}`;
+      } else {
+        gradeEl.textContent = 'Pendiente';
+      }
     }
 
     const statusBadge = document.getElementById('evalCalcStatusBadge');
@@ -5075,30 +5594,36 @@
           statusBadge.textContent = '⚠️ Autorizada · Requiere revisión';
         } else if (currentSubGrade.isAuthorized) {
           statusBadge.className = 'eval-status-pill status-completed';
-          statusBadge.textContent = '✓ Definitiva autorizada';
+          statusBadge.textContent = `✓ Oficial autorizada (${currentSubGrade.displayGrade})`;
         } else if (currentSubGrade.fieldData?.needsReauthorization) {
           statusBadge.className = 'eval-status-pill status-review';
           statusBadge.textContent = 'Requiere nueva autorización';
-        } else if (currentSubGrade.status === 'COMPLETO' || currentSubGrade.status === 'VALIDO_MANUAL') {
+        } else if (currentSubGrade.isComplete) {
           statusBadge.className = 'eval-status-pill status-completed';
-          statusBadge.textContent = 'Calculada completa';
-        } else if (currentSubGrade.status === 'PRELIMINAR_CON_PENDIENTES') {
+          statusBadge.textContent = `Completa · Oficial sugerida: ${currentSubGrade.suggestedOfficialGrade}`;
+        } else if (currentSubGrade.isPartial) {
           statusBadge.className = 'eval-status-pill status-review';
-          statusBadge.textContent = `Parcial (${currentSubGrade.evaluatedWeightPct || 0}% evaluado · con pendientes)`;
+          statusBadge.textContent = `Pendiente (${currentSubGrade.evaluatedWeightPct || 0}% evaluado · ${EvaluacionEngine.formatGrade(currentSubGrade.partialContribution)} pts parciales)`;
         } else {
           statusBadge.className = 'eval-status-pill status-pending';
-          statusBadge.textContent = 'Incompleto';
+          statusBadge.textContent = 'Pendiente';
         }
       }
 
       if (adjustedBadge && noteEl) {
-        const calcLabel = EvaluacionEngine.formatGrade(currentSubGrade.calculatedGrade);
+        const calcLabel = currentSubGrade.isComplete
+          ? EvaluacionEngine.formatGrade(currentSubGrade.calculatedGrade)
+          : (currentSubGrade.isPartial ? `Pendiente (acumulado parcial: ${EvaluacionEngine.formatGrade(currentSubGrade.partialContribution)} pts / ${currentSubGrade.evaluatedWeightPct}%)` : 'Pendiente');
         const adjLabel = currentSubGrade.isAdjusted ? EvaluacionEngine.formatGrade(currentSubGrade.manualAdjustment?.adjustedGrade) : 'Sin ajuste';
-        const authLabel = currentSubGrade.isAuthorized ? EvaluacionEngine.formatGrade(currentSubGrade.authorizedGrade) : 'Pendiente';
+        const exactAuthLabel = currentSubGrade.isAuthorized ? EvaluacionEngine.formatGrade(currentSubGrade.exactAuthorizedGrade) : 'Pendiente';
+        const offLabel = currentSubGrade.isAuthorized
+          ? currentSubGrade.displayGrade
+          : (currentSubGrade.suggestedOfficialGrade !== null ? `Sugerida: ${currentSubGrade.suggestedOfficialGrade}` : 'Pendiente');
         const parts = [
-          `Calculada: ${calcLabel}`,
+          `Calculada exacta: ${calcLabel}`,
           `Ajustada docente: ${adjLabel}`,
-          `Definitiva autorizada: ${authLabel}`
+          `Definitiva exacta: ${exactAuthLabel}`,
+          `Definitiva oficial (5–10): ${offLabel}`
         ];
         if (currentSubGrade.scaleReview?.requiresReview) {
           parts.push(`⚠️ ${currentSubGrade.scaleReview.reason}`);
@@ -5121,7 +5646,7 @@
       }
     }
 
-    // 8. Tabla de desglose ponderado de 5 columnas + origen/estado + fila Total
+    // 8. Tabla de desglose ponderado de 5 columnas + origen/estado + fila Total / Acumulado parcial
     const tbody = document.getElementById('evalBreakdownTableBody');
     if (tbody && currentSubGrade && currentSubGrade.breakdown) {
       const parentTable = tbody.closest('table');
@@ -5130,9 +5655,9 @@
         if (thead) {
           thead.innerHTML = `
             <tr>
-              <th>Rubro o criterio</th>
-              <th style="text-align: center;">Ponderación (%)</th>
-              <th style="text-align: center;">Calificación (0–10)</th>
+              <th>Rubro</th>
+              <th style="text-align: center;">Ponderación</th>
+              <th style="text-align: center;">Calificación obtenida</th>
               <th style="text-align: center;">Porcentaje obtenido</th>
               <th style="text-align: center;">Aportación</th>
               <th>Origen / Estado</th>
@@ -5240,12 +5765,15 @@
       manualRubrics: {},
       adjustedGrade: null,
       adjustmentReason: '',
+      exactAuthorizedGrade: null,
       authorizedGrade: null,
+      officialGrade: null,
       isAuthorized: false,
       authorizedAt: null,
       authorizedBy: null,
       needsReauthorization: false,
-      previousAuthorizedGrade: null
+      previousAuthorizedGrade: null,
+      previousExactAuthorizedGrade: null
     }, stored || {});
 
     merged.manualRubrics = (merged.manualRubrics && typeof merged.manualRubrics === 'object')
@@ -5253,42 +5781,34 @@
       : {};
 
     if (!isValidEvalGradeValue(merged.adjustedGrade) && adj && isValidEvalGradeValue(adj.adjustedGrade)) {
-      merged.adjustedGrade = Number(adj.adjustedGrade);
+      merged.adjustedGrade = EvaluacionEngine.cleanExactNumber(adj.adjustedGrade);
       if (!merged.adjustmentReason && adj.reason) {
         merged.adjustmentReason = String(adj.reason);
       }
     }
 
+    // Compatibilidad con registros autorizados previos que solo tenían authorizedGrade
+    if (merged.isAuthorized === true && !isValidEvalGradeValue(merged.exactAuthorizedGrade) && isValidEvalGradeValue(merged.authorizedGrade)) {
+      merged.exactAuthorizedGrade = EvaluacionEngine.cleanExactNumber(merged.authorizedGrade);
+    }
+    if (merged.isAuthorized === true && !isValidEvalGradeValue(merged.officialGrade) && isValidEvalGradeValue(merged.authorizedGrade)) {
+      merged.officialGrade = Number(merged.authorizedGrade);
+    }
+
     return merged;
   }
 
-  /**
-   * TÍTULO: Guardado de modificación de calificación con solicitud explícita de nueva autorización
-   * NOMBRE TÉCNICO: applyGradeEditWithReauthCheck
-   * FECHA DE CREACIÓN: 05/12/2026
-   * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
-   *
-   * QUÉ HACE:
-   *   Aplica un cambio en examen, rubro manual, modalidad o ajuste de un campo formativo. Si el
-   *   campo ya estaba autorizado, conserva 'previousAuthorizedGrade', revoca 'isAuthorized' y
-   *   solicita explícitamente una nueva autorización docente sin alterar registros originales.
-   *
-   * PARÁMETROS:
-   *   @param {string} studentId Identificador del alumno.
-   *   @param {string} subject Campo formativo.
-   *   @param {Object} patch Cambios a aplicar en capturaStore.
-   *   @param {number} [trimester] Trimestre.
-   * RESULTADO: @return {boolean} true si requirió nueva autorización.
-   * HISTORIAL: - 05/12/2026 (Modificación funcional — Etapa 7B): Creación inicial.
-   */
   function applyGradeEditWithReauthCheck(studentId, subject, patch, trimester = evalState.trimester) {
     const existing = getStudentFieldData(studentId, subject, trimester);
     const wasAuthorized = existing.isAuthorized === true;
     const finalPatch = Object.assign({}, patch);
     if (wasAuthorized) {
       finalPatch.previousAuthorizedGrade = existing.authorizedGrade;
+      finalPatch.previousExactAuthorizedGrade = existing.exactAuthorizedGrade;
       finalPatch.isAuthorized = false;
       finalPatch.authorizedGrade = null;
+      finalPatch.officialGrade = null;
+      finalPatch.exactAuthorizedGrade = null;
       finalPatch.needsReauthorization = true;
     }
     setStudentFieldData(studentId, subject, finalPatch, trimester);
@@ -5461,24 +5981,30 @@
     const totalPctObtText = (sub?.totalPercentObtained !== null && sub?.totalPercentObtained !== undefined)
       ? EvaluacionEngine.formatPercent(sub.totalPercentObtained)
       : '—';
-    const totalContribText = (sub?.calculatedGrade !== null && sub?.calculatedGrade !== undefined)
-      ? EvaluacionEngine.formatGrade(sub.calculatedGrade)
+    const isComplete = Boolean(sub?.isComplete);
+    const totalContribVal = isComplete
+      ? sub?.calculatedGrade
+      : sub?.partialContribution;
+    const totalContribText = (totalContribVal !== null && totalContribVal !== undefined)
+      ? (isComplete ? EvaluacionEngine.formatGrade(totalContribVal) : `${EvaluacionEngine.formatGrade(totalContribVal)} pts`)
       : '—';
-    const totalStatusNote = sub?.isComplete
-      ? 'Completo (100%)'
+    const totalLabel = isComplete ? 'Total' : 'Acumulado parcial';
+    const totalWeightText = isComplete ? `${totalPctWeight}%` : `${sub?.evaluatedWeightPct || 0}% / ${totalPctWeight}%`;
+    const totalStatusNote = isComplete
+      ? `Completo · Oficial sugerida: ${sub?.suggestedOfficialGrade ?? '—'}`
       : (sub?.evaluatedWeightPct > 0
-        ? `Parcial (${sub.evaluatedWeightPct}% evaluado)`
+        ? 'Calificación definitiva: Pendiente'
         : 'Pendiente');
 
     return `
       ${rowsHtml}
-      <tr class="eval-breakdown-total-row">
-        <td><b>Total</b></td>
-        <td class="eval-col-num"><b>${totalPctWeight}%</b></td>
+      <tr class="eval-breakdown-total-row ${isComplete ? '' : 'is-partial-row'}">
+        <td><b>${totalLabel}</b></td>
+        <td class="eval-col-num"><b>${totalWeightText}</b></td>
         <td class="eval-col-num muted">—</td>
         <td class="eval-col-num"><b>${totalPctObtText}</b></td>
         <td class="eval-col-num eval-col-contrib"><b>${totalContribText}</b></td>
-        <td class="eval-col-origin"><span class="eval-total-note ${sub?.isComplete ? 'is-complete' : 'is-partial'}">${escapeHtml(totalStatusNote)}</span></td>
+        <td class="eval-col-origin"><span class="eval-total-note ${isComplete ? 'is-complete' : 'is-partial'}">${escapeHtml(totalStatusNote)}</span></td>
       </tr>
     `;
   }
@@ -5595,17 +6121,23 @@
       });
 
       calcRes.isAuthorized = fieldData.isAuthorized === true;
-      calcRes.authorizedGrade = fieldData.authorizedGrade;
+      calcRes.authorizedGrade = (fieldData.authorizedGrade !== null && fieldData.authorizedGrade !== undefined) ? Number(fieldData.authorizedGrade) : null;
+      calcRes.officialGrade = calcRes.isAuthorized ? calcRes.authorizedGrade : null;
+      calcRes.exactAuthorizedGrade = calcRes.isAuthorized
+        ? EvaluacionEngine.cleanExactNumber(fieldData.exactAuthorizedGrade ?? fieldData.authorizedGrade)
+        : null;
       calcRes.manualExam = fieldData.manualExam;
       calcRes.fieldData = fieldData;
       calcRes.scaleReview = EvaluacionEngine.evaluateOfficialScale(
-        calcRes.isAuthorized ? calcRes.authorizedGrade : calcRes.finalGrade,
+        calcRes.isAuthorized ? calcRes.authorizedGrade : calcRes.suggestedOfficialGrade,
         calcRes.isAuthorized
       );
 
       if (calcRes.isAuthorized && calcRes.authorizedGrade !== null && calcRes.authorizedGrade !== undefined) {
         calcRes.finalGrade = Number(calcRes.authorizedGrade);
-        calcRes.displayGrade = EvaluacionEngine.formatGrade(calcRes.authorizedGrade);
+        calcRes.displayGrade = calcRes.scaleReview.isInteger
+          ? String(Math.round(calcRes.authorizedGrade))
+          : EvaluacionEngine.formatGrade(calcRes.authorizedGrade);
         calcRes.status = calcRes.scaleReview.requiresReview ? 'AUTORIZADA_CON_REVISION' : 'COMPLETO';
       }
 
@@ -5897,11 +6429,18 @@
         statusPill = `<span class="eval-status-pill status-pending" style="font-size: 11px;">Parcial (${sub.evaluatedWeightPct}%)</span>`;
       }
 
-      const calcTxt = sub.calculatedGrade !== null ? EvaluacionEngine.formatGrade(sub.calculatedGrade) : '—';
+      const calcTxt = sub.isComplete
+        ? EvaluacionEngine.formatGrade(sub.calculatedGrade)
+        : 'Pendiente';
       const calcSub = sub.isAdjusted
         ? `<div class="eval-grupal-micro" style="color:#a46d00;">Ajust.: ${EvaluacionEngine.formatGrade(sub.manualAdjustment?.adjustedGrade)}</div>`
-        : (sub.isPartial ? `<div class="eval-grupal-micro">${sub.evaluatedWeightPct}% eval.</div>` : '');
-      const authTxt = sub.isAuthorized ? EvaluacionEngine.formatGrade(sub.authorizedGrade) : '—';
+        : (sub.isPartial
+          ? `<div class="eval-grupal-micro">${EvaluacionEngine.formatGrade(sub.partialContribution)} pts (${sub.evaluatedWeightPct}% eval.)</div>`
+          : (sub.suggestedOfficialGrade !== null ? `<div class="eval-grupal-micro">Ofic. sug.: ${sub.suggestedOfficialGrade}</div>` : ''));
+      const authTxt = sub.isAuthorized ? sub.displayGrade : (sub.suggestedOfficialGrade !== null ? `Sug. ${sub.suggestedOfficialGrade}` : '—');
+      const authSub = sub.isAuthorized && sub.exactAuthorizedGrade !== null
+        ? `<div class="eval-grupal-micro">Exacta: ${EvaluacionEngine.formatGrade(sub.exactAuthorizedGrade)}</div>`
+        : '';
 
       html += `
         <tr>
@@ -5912,7 +6451,7 @@
           </td>
           ${criteriaCells}
           <td style="text-align: center; font-weight: 800; color: var(--navy);">${calcTxt}${calcSub}</td>
-          <td style="text-align: center; font-weight: 800; color: ${sub.scaleReview?.requiresReview ? '#b45309' : 'var(--teal)'};">${authTxt}${sub.scaleReview?.requiresReview ? ' ⚠️' : ''}</td>
+          <td style="text-align: center; font-weight: 800; color: ${sub.scaleReview?.requiresReview ? '#b45309' : (sub.isAuthorized ? '#166534' : 'var(--teal)')};">${authTxt}${sub.scaleReview?.requiresReview ? ' ⚠️' : ''}${authSub}</td>
           <td style="text-align: center;">${statusPill}</td>
         </tr>
       `;
@@ -5954,15 +6493,19 @@
 
       const subCells = EVAL_FIELDS.map(f => {
         const sub = evalData.subjects[f];
-        const gradeText = sub.isAuthorized ? EvaluacionEngine.formatGrade(sub.authorizedGrade) : sub.displayGrade;
         const needsRev = Boolean(sub.scaleReview?.requiresReview);
-        const color = needsRev ? '#b45309' : (sub.isAuthorized ? '#1b7c4b' : (sub.isAdjusted ? '#a46d00' : 'var(--navy)'));
+        const mainText = sub.isAuthorized
+          ? sub.displayGrade
+          : (sub.isComplete ? `${EvaluacionEngine.formatGrade(sub.finalGrade)} → ${sub.suggestedOfficialGrade}` : 'Pendiente');
+        const color = needsRev ? '#b45309' : (sub.isAuthorized ? '#1b7c4b' : (sub.isComplete ? 'var(--navy)' : 'var(--muted)'));
         const tag = sub.isAuthorized
-          ? (needsRev ? '⚠️ Revisar' : 'Autoriz.')
-          : (sub.isAdjusted ? 'Ajustada' : (sub.isComplete ? 'Calculada' : (sub.isPartial ? `Parcial ${sub.evaluatedWeightPct}%` : 'Pend.')));
+          ? (needsRev ? '⚠️ Revisar' : `Exacta ${EvaluacionEngine.formatGrade(sub.exactAuthorizedGrade)}`)
+          : (sub.isComplete
+            ? (sub.isAdjusted ? 'Ajustada' : 'Ofic. sug.')
+            : (sub.isPartial ? `${EvaluacionEngine.formatGrade(sub.partialContribution)} pts (${sub.evaluatedWeightPct}%)` : 'Sin datos'));
         return `
-          <td style="text-align: center; font-weight: 800; color: ${color};" title="${escapeHtml(f)} · Calculada: ${EvaluacionEngine.formatGrade(sub.calculatedGrade)} · Autorizada: ${sub.isAuthorized ? EvaluacionEngine.formatGrade(sub.authorizedGrade) : 'Pendiente'}">
-            <div>${gradeText}${needsRev ? ' ⚠️' : ''}</div>
+          <td style="text-align: center; font-weight: 800; color: ${color};" title="${escapeHtml(f)} · Exacta: ${sub.isComplete ? EvaluacionEngine.formatGrade(sub.calculatedGrade) : 'Pendiente'} · Oficial: ${sub.isAuthorized ? sub.displayGrade : (sub.suggestedOfficialGrade ?? 'Pendiente')}">
+            <div>${mainText}${needsRev ? ' ⚠️' : ''}</div>
             <div class="eval-grupal-micro">${tag}</div>
           </td>
         `;
@@ -6014,11 +6557,11 @@
                           <thead>
                             <tr>
                               <th>Rubro</th>
-                              <th class="eval-col-num">Pond.</th>
-                              <th class="eval-col-num">Calif.</th>
-                              <th class="eval-col-num">% Obt.</th>
-                              <th class="eval-col-num">Aport.</th>
-                              <th>Origen</th>
+                              <th class="eval-col-num">Ponderación</th>
+                              <th class="eval-col-num">Calif. obtenida</th>
+                              <th class="eval-col-num">% obtenido</th>
+                              <th class="eval-col-num">Aportación</th>
+                              <th>Origen / Estado</th>
                             </tr>
                           </thead>
                           <tbody>${renderWeightedBreakdownRowsHtml(sub, percentages, { interactive: false, showZeroWeight: false })}</tbody>
@@ -6258,9 +6801,20 @@
         const needsReauth = Boolean(fieldData.needsReauthorization && !isAuth);
         const canAuth = Boolean(sub.canAuthorize && !isLocked);
 
-        const calcDisplay = EvaluacionEngine.formatGrade(sub.calculatedGrade);
+        const calcDisplay = sub.isComplete ? EvaluacionEngine.formatGrade(sub.calculatedGrade) : 'Pendiente';
+        const calcSubText = sub.isComplete
+          ? `${EvaluacionEngine.formatPercent(sub.totalPercentObtained)} obtenido`
+          : (sub.isPartial
+            ? `${EvaluacionEngine.formatGrade(sub.partialContribution)} pts · ${EvaluacionEngine.formatPercent(sub.partialPercentObtained)} (${sub.evaluatedWeightPct}% eval.)`
+            : 'Sin datos');
         const adjDisplay = sub.isAdjusted ? EvaluacionEngine.formatGrade(sub.manualAdjustment?.adjustedGrade) : '—';
-        const authDisplay = isAuth ? EvaluacionEngine.formatGrade(sub.authorizedGrade) : '—';
+        const exactAuthDisplay = isAuth ? EvaluacionEngine.formatGrade(sub.exactAuthorizedGrade) : 'Pendiente';
+        const officialDisplay = isAuth
+          ? sub.displayGrade
+          : (sub.suggestedOfficialGrade !== null ? String(sub.suggestedOfficialGrade) : 'Pendiente');
+        const officialSubText = isAuth
+          ? (needsReview ? '⚠️ Revisar escala' : '✓ Oficial 5–10')
+          : (sub.suggestedOfficialGrade !== null ? 'Sugerida (sin autorizar)' : (needsReauth ? 'Reautorizar' : 'Faltan rubros'));
 
         const pendingNames = (sub.pendingCriteria || []).map(p => `${p.nombre} (${p.weightPct}%)`).join(', ');
 
@@ -6274,23 +6828,23 @@
           pillText = '⚠️ Requiere revisión';
         } else if (isAuth) {
           pillClass = 'status-completed';
-          pillText = 'Autorizada ✓';
+          pillText = `Oficial ${sub.displayGrade} ✓`;
         } else if (needsReauth) {
           pillClass = 'status-review';
           pillText = 'Requiere nueva autorización';
         } else if (sub.isComplete) {
           pillClass = 'status-review';
-          pillText = 'Calculada completa';
+          pillText = `Completa · Sug. ${sub.suggestedOfficialGrade}`;
         } else if (sub.isPartial) {
           pillClass = 'status-pending';
-          pillText = `Parcial (${sub.evaluatedWeightPct}%)`;
+          pillText = `Pendiente (${sub.evaluatedWeightPct}% eval.)`;
         }
 
         const authBtnTitle = isLocked
           ? 'Evaluación cerrada institucionalmente'
           : (!sub.canAuthorize
             ? `Faltan criterios obligatorios por resolver: ${pendingNames || 'Configuración incompleta'}`
-            : (isAuth ? 'Calificación autorizada' : 'Autorizar calificación definitiva'));
+            : (isAuth ? 'Calificación oficial autorizada' : `Autorizar exacta ${EvaluacionEngine.formatGrade(sub.candidateExactGrade)} → oficial ${sub.suggestedOfficialGrade}`));
 
         return `
           <div class="eval-ind-subject-card ${isLocked ? 'eval-locked-overlay' : ''}">
@@ -6315,21 +6869,26 @@
               </span>
             </div>
 
-            <div class="eval-three-grades-strip">
-              <div class="eval-grade-tier">
-                <span class="eval-tier-label">Calculada</span>
-                <b class="eval-tier-value">${calcDisplay}</b>
-                <span class="eval-tier-sub">${sub.totalPercentObtained !== null ? EvaluacionEngine.formatPercent(sub.totalPercentObtained) + ' obt.' : 'Sin datos'}</span>
+            <div class="eval-four-grades-strip">
+              <div class="eval-grade-tier ${sub.isPartial ? 'is-partial-tier' : ''}">
+                <span class="eval-tier-label">Calculada exacta</span>
+                <b class="eval-tier-value ${!sub.isComplete ? 'is-pending-text' : ''}">${calcDisplay}</b>
+                <span class="eval-tier-sub" title="${escapeHtml(calcSubText)}">${escapeHtml(calcSubText)}</span>
               </div>
               <div class="eval-grade-tier ${sub.isAdjusted ? 'is-active' : ''}">
                 <span class="eval-tier-label">Ajustada docente</span>
                 <b class="eval-tier-value">${adjDisplay}</b>
                 <span class="eval-tier-sub">${sub.isAdjusted ? escapeHtml((sub.manualAdjustment?.reason || 'Con ajuste').slice(0, 26)) : 'Sin ajuste'}</span>
               </div>
-              <div class="eval-grade-tier ${isAuth ? (needsReview ? 'is-warning' : 'is-authorized') : ''}">
-                <span class="eval-tier-label">Definitiva autorizada</span>
-                <b class="eval-tier-value">${authDisplay}</b>
-                <span class="eval-tier-sub">${isAuth ? (needsReview ? '⚠️ Revisar escala' : '✓ Oficial') : (needsReauth ? 'Reautorizar' : 'Pendiente')}</span>
+              <div class="eval-grade-tier ${isAuth ? 'is-exact-auth' : ''}">
+                <span class="eval-tier-label">Definitiva exacta</span>
+                <b class="eval-tier-value ${!isAuth ? 'is-pending-text' : ''}">${exactAuthDisplay}</b>
+                <span class="eval-tier-sub">${isAuth ? 'Antes de redondeo' : 'Sin autorizar'}</span>
+              </div>
+              <div class="eval-grade-tier ${isAuth ? (needsReview ? 'is-warning' : 'is-authorized') : (sub.suggestedOfficialGrade !== null ? 'is-suggested' : '')}">
+                <span class="eval-tier-label">Definitiva oficial</span>
+                <b class="eval-tier-value ${!isAuth && sub.suggestedOfficialGrade === null ? 'is-pending-text' : ''}">${officialDisplay}</b>
+                <span class="eval-tier-sub">${officialSubText}</span>
               </div>
             </div>
 
@@ -6341,7 +6900,7 @@
 
             ${(!sub.canAuthorize && pendingNames) ? `
               <div class="eval-pending-criteria-banner">
-                ⏳ <b>Criterios obligatorios pendientes:</b> ${escapeHtml(pendingNames)}. No se convierten en cero; resuélvelos antes de autorizar.
+                ⏳ <b>Criterios obligatorios pendientes:</b> ${escapeHtml(pendingNames)}. ${sub.isPartial ? `Acumulado parcial: <b>${EvaluacionEngine.formatGrade(sub.partialContribution)} pts</b> (${EvaluacionEngine.formatPercent(sub.partialPercentObtained)} sobre ${sub.evaluatedWeightPct}% evaluado).` : ''} No se convierten en cero; resuélvelos antes de autorizar.
               </div>
             ` : ''}
 
@@ -6350,10 +6909,10 @@
                 <thead>
                   <tr>
                     <th>Rubro</th>
-                    <th class="eval-col-num">Pond.</th>
-                    <th class="eval-col-num">Calif. (0–10)</th>
-                    <th class="eval-col-num">% Obt.</th>
-                    <th class="eval-col-num">Aport.</th>
+                    <th class="eval-col-num">Ponderación</th>
+                    <th class="eval-col-num">Calif. obtenida</th>
+                    <th class="eval-col-num">% obtenido</th>
+                    <th class="eval-col-num">Aportación</th>
                     <th>Origen / Estado</th>
                   </tr>
                 </thead>
@@ -6379,7 +6938,7 @@
                       data-field="${escapeHtml(field)}"
                       ${!canAuth ? 'disabled style="opacity: 0.55;"' : ''}
                       title="${escapeHtml(authBtnTitle)}">
-                ${isAuth ? (needsReview ? 'Reautorizar campo' : '✓ Autorizada') : (needsReauth ? 'Reautorizar campo' : 'Autorizar campo')}
+                ${isAuth ? (needsReview ? `Reautorizar (${sub.suggestedOfficialGrade ?? '—'})` : '✓ Autorizada') : (sub.suggestedOfficialGrade !== null ? `Autorizar (${sub.suggestedOfficialGrade})` : 'Autorizar campo')}
               </button>
             </div>
           </div>
@@ -7002,14 +7561,14 @@
         const textMap = {
           sin_confirmar: 'Sin sincronizar aún',
           cargando: 'Recuperando datos de Google Sheets…',
-          recuperado_servidor: '✓ Datos recuperados de Google Sheets',
-          sin_guardar: 'Sin guardar',
-          borrador_local: 'Borrador local (sin sincronizar)',
-          pendiente_sync: 'Cambios locales pendientes de sincronizar',
-          sincronizando: 'Sincronizando con Google Sheets…',
-          guardado_servidor: '✓ Guardado en Google Sheets',
+          recuperado_servidor: '✓ Sincronizado correctamente',
+          sin_guardar: 'Cambios sin guardar',
+          borrador_local: 'Borrador guardado en este dispositivo',
+          pendiente_sync: 'Pendiente de sincronizar con Google Sheets',
+          sincronizando: 'Sincronizando…',
+          guardado_servidor: '✓ Sincronizado correctamente',
           simulacion_local: '[SIMULACIÓN] Guardado de prueba (No persistido en Google Sheets)',
-          error_sync: '⚠️ Sin confirmación del servidor',
+          error_sync: 'Error de sincronización: borrador conservado',
           conflicto_version: '⚠️ Conflicto de versiones'
         };
         label.textContent = text || textMap[status] || status;
@@ -7050,6 +7609,12 @@
               desgloseAuto[cKey] = snap;
             }
           });
+          const exactAuth = sField.isAuthorized
+            ? EvaluacionEngine.cleanExactNumber(sField.exactAuthorizedGrade ?? fd.exactAuthorizedGrade ?? sField.authorizedGrade)
+            : null;
+          const officialAuth = sField.isAuthorized
+            ? (sField.authorizedGrade ?? fd.authorizedGrade ?? null)
+            : null;
           calificaciones.push({
             alumnoId: s.id,
             numeroLista: num,
@@ -7059,14 +7624,29 @@
             desgloseAuto,
             desgloseManual,
             desgloseCriterios: sField.breakdown || {},
+            configAplicada: {
+              ponderaciones: cfg.porcentajes?.[t] || {},
+              exactPrecision: {
+                calcGradeOriginal: sField.originalCalculated ?? null,
+                ajusteManual: sField.isAdjusted ? (sField.manualAdjustment?.adjustedGrade ?? null) : null,
+                exactAuthorizedGrade: exactAuth,
+                officialGrade: officialAuth,
+                evaluatedWeightPct: sField.evaluatedWeightPct ?? 0,
+                partialContribution: sField.partialContribution ?? null,
+                ruleVersion: 'SEP_4P_V1'
+              }
+            },
             calcGradeOriginal: sField.originalCalculated ?? null,
-            calcGradePreliminar: sField.calculatedGrade ?? null,
+            calcGradePreliminar: exactAuth !== null ? exactAuth : (sField.calculatedGrade ?? null),
             calcGrade: sField.calculatedGrade ?? null,
+            exactAuthorizedGrade: exactAuth,
             ajusteManual: sField.isAdjusted ? (sField.manualAdjustment?.adjustedGrade ?? null) : null,
             manualGrade: fd.manualGrade ?? null,
             motivoAjuste: fd.adjustmentReason || sField.manualAdjustment?.reason || '',
-            authorizedGrade: sField.isAuthorized ? (sField.authorizedGrade ?? null) : null,
+            authorizedGrade: officialAuth,
+            officialGrade: officialAuth,
             isAuthorized: Boolean(sField.isAuthorized),
+            hasPendingCriteria: Boolean(sField.hasPending || sField.hasMissingInfo),
             status: sField.isAuthorized ? 'AUTORIZADA' : (sField.status || 'PENDIENTE')
           });
         });
@@ -7134,7 +7714,7 @@
       }
 
       this.inFlight = true;
-      this.setSyncStatus(this.STATUS.SINCRONIZANDO, 'Sincronizando con Google Sheets...');
+      this.setSyncStatus(this.STATUS.SINCRONIZANDO, 'Sincronizando…');
 
       const payload = this.buildTrimesterBundle(trimester);
       const requestUser = getAuthenticatedUser();
@@ -7206,7 +7786,8 @@
           if (isSimulated) {
             this.setSyncStatus(this.STATUS.SIMULACION_LOCAL, '[SIMULACIÓN] Guardado de prueba (No persistido en Google Sheets)');
           } else {
-            this.setSyncStatus(this.STATUS.GUARDADO_SERVIDOR, '✓ Guardado en Google Sheets');
+            this.setSyncStatus(this.STATUS.GUARDADO_SERVIDOR, '✓ Sincronizado correctamente');
+            refreshTruthfulSyncIndicators();
           }
           this.retryCount = 0;
           if (typeof toast === 'function') {
@@ -7219,7 +7800,7 @@
         }
       } catch (err) {
         console.error('[EvalSyncEngine] Error durante la sincronización:', err);
-        this.setSyncStatus(this.STATUS.ERROR_SYNC, '⚠️ Error de sincronización');
+        this.setSyncStatus(this.STATUS.ERROR_SYNC, 'Error de sincronización: borrador conservado');
         if (typeof toast === 'function') {
           toast(`Error de sincronización: ${err.message}. Se conservan los borradores locales.`);
         }
@@ -8702,33 +9283,42 @@
             const sub = evalData.subjects[f];
             const needsRev = Boolean(sub.scaleReview?.requiresReview);
             const pcts = evalState.config?.porcentajes?.[t] || { tareas: 50, examen: 30, conducta: 10, participacion: 10 };
+            const headDisplay = sub.isAuthorized
+              ? sub.displayGrade
+              : (sub.isComplete ? `${EvaluacionEngine.formatGrade(sub.finalGrade)} → ${sub.suggestedOfficialGrade}` : 'Pendiente');
+            const summaryLabel = sub.isComplete
+              ? `Ver desglose ponderado (${EvaluacionEngine.formatPercent(sub.totalPercentObtained)})`
+              : (sub.isPartial
+                ? `Ver desglose parcial (${sub.evaluatedWeightPct}% eval. · ${EvaluacionEngine.formatGrade(sub.partialContribution)} pts)`
+                : 'Ver desglose ponderado (Pendiente)');
             return `
               <div class="eval-stat-card eval-summary-field-card" style="padding: 12px;">
                 <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
                   <span style="font-size: 12px; font-weight: 700; color: var(--navy);">${escapeHtml(f)}</span>
                   <span class="badge" style="font-size: 10px;">${(sub.mode || 'mixta').toUpperCase()}</span>
                 </div>
-                <b style="font-size: 22px; color: ${needsRev ? '#b45309' : (sub.isAuthorized ? '#1b7c4b' : 'var(--teal)')};">
-                  ${sub.isAuthorized ? EvaluacionEngine.formatGrade(sub.authorizedGrade) : sub.displayGrade}${needsRev ? ' ⚠️' : ''}
+                <b style="font-size: 22px; color: ${needsRev ? '#b45309' : (sub.isAuthorized ? '#1b7c4b' : (sub.isComplete ? 'var(--teal)' : 'var(--muted)'))};">
+                  ${headDisplay}${needsRev ? ' ⚠️' : ''}
                 </b>
                 <div class="eval-summary-tiers">
-                  <span>Calc.: <b>${EvaluacionEngine.formatGrade(sub.calculatedGrade)}</b></span>
+                  <span>Calc. exacta: <b>${sub.isComplete ? EvaluacionEngine.formatGrade(sub.calculatedGrade) : 'Pend.'}</b></span>
                   <span>Ajust.: <b>${sub.isAdjusted ? EvaluacionEngine.formatGrade(sub.manualAdjustment?.adjustedGrade) : '—'}</b></span>
-                  <span>Autoriz.: <b>${sub.isAuthorized ? EvaluacionEngine.formatGrade(sub.authorizedGrade) : 'Pend.'}</b></span>
+                  <span>Def. exacta: <b>${sub.isAuthorized ? EvaluacionEngine.formatGrade(sub.exactAuthorizedGrade) : 'Pend.'}</b></span>
+                  <span>Oficial: <b>${sub.isAuthorized ? sub.displayGrade : (sub.suggestedOfficialGrade !== null ? `Sug. ${sub.suggestedOfficialGrade}` : 'Pend.')}</b></span>
                 </div>
                 ${needsRev ? `<div class="eval-summary-review-note">⚠️ ${escapeHtml(sub.scaleReview.reason)}</div>` : ''}
                 <details class="eval-summary-details">
-                  <summary>Ver desglose ponderado (${sub.totalPercentObtained !== null ? EvaluacionEngine.formatPercent(sub.totalPercentObtained) : '—'})</summary>
+                  <summary>${escapeHtml(summaryLabel)}</summary>
                   <div class="eval-breakdown-scroll" style="margin-top: 6px;">
                     <table class="eval-weighted-table compact">
                       <thead>
                         <tr>
                           <th>Rubro</th>
-                          <th class="eval-col-num">Pond.</th>
-                          <th class="eval-col-num">Calif.</th>
-                          <th class="eval-col-num">% Obt.</th>
-                          <th class="eval-col-num">Aport.</th>
-                          <th>Origen</th>
+                          <th class="eval-col-num">Ponderación</th>
+                          <th class="eval-col-num">Calif. obtenida</th>
+                          <th class="eval-col-num">% obtenido</th>
+                          <th class="eval-col-num">Aportación</th>
+                          <th>Origen / Estado</th>
                         </tr>
                       </thead>
                       <tbody>${renderWeightedBreakdownRowsHtml(sub, pcts, { interactive: false, showZeroWeight: false })}</tbody>
@@ -9257,7 +9847,7 @@
 
     const evalData = calculateStudentFullEvaluation(studentId, trimester);
     const sub = evalData.subjects[subject];
-    if (!sub || sub.finalGrade === null) {
+    if (!sub) {
       if (typeof toast === 'function') toast('No se puede autorizar una materia sin calificación calculada.');
       return;
     }
@@ -9267,7 +9857,7 @@
       return;
     }
 
-    if (!sub.canAuthorize) {
+    if (!sub.canAuthorize || !sub.isComplete) {
       const pendList = (sub.pendingCriteria || []).map(p => `${p.nombre} (${p.weightPct}%)`).join(', ');
       if (typeof toast === 'function') {
         toast(`No es posible autorizar ${subject}: faltan criterios obligatorios por resolver (${pendList || 'evaluación incompleta'}).`, true);
@@ -9275,17 +9865,20 @@
       return;
     }
 
-    const candidateGrade = sub.isAdjusted ? Number(sub.manualAdjustment.adjustedGrade) : Number(sub.calculatedGrade);
-    if (isNaN(candidateGrade) || candidateGrade < 5 || candidateGrade > 10) {
-      if (typeof toast === 'function') {
-        toast(`No es posible autorizar ${EvaluacionEngine.formatGrade(candidateGrade)} en ${subject}: la escala oficial definitiva de 4.° de primaria es de 5 a 10 en enteros. Revisa los rubros o aplica un ajuste docente.`, true);
-      }
+    const candidateExact = EvaluacionEngine.cleanExactNumber(
+      sub.isAdjusted ? sub.manualAdjustment.adjustedGrade : sub.calculatedGrade
+    );
+    const officialInt = EvaluacionEngine.convertExactToOfficialGrade(candidateExact);
+    if (candidateExact === null || officialInt === null) {
+      if (typeof toast === 'function') toast('No es posible autorizar: calificación fuera del rango 0 a 10.', true);
       return;
     }
 
     setStudentFieldData(studentId, subject, {
       isAuthorized: true,
-      authorizedGrade: candidateGrade,
+      exactAuthorizedGrade: candidateExact,
+      authorizedGrade: officialInt,
+      officialGrade: officialInt,
       authorizedAt: new Date().toISOString(),
       needsReauthorization: false
     }, trimester);
@@ -9295,14 +9888,12 @@
     renderCalculoPreliminar();
     renderTrackingPanel();
     if (typeof toast === 'function') {
-      const scaleInfo = EvaluacionEngine.evaluateOfficialScale(candidateGrade, true);
-      const extraNote = scaleInfo.requiresReview ? ' (Nota: contiene decimales; pendiente de regla normativa de redondeo a enteros 5–10).' : '';
-      toast(`Calificación de ${EvaluacionEngine.formatGrade(candidateGrade)} autorizada para ${subject}.${extraNote}`);
+      toast(`${subject} autorizada: exacta ${EvaluacionEngine.formatGrade(candidateExact)} → oficial ${officialInt}.`);
     }
   }
 
   /**
-   * Autoriza los 4 campos formativos completos de un alumno (omitiendo los que tengan criterios pendientes)
+   * Autoriza los 4 campos formativos completos de un alumno (conservando exacta y oficial entera 5–10)
    */
   function authorizeStudent(studentId, trimester = evalState.trimester) {
     const cStatus = getStudentClosureStatus(studentId, trimester);
@@ -9314,12 +9905,11 @@
     const evalData = calculateStudentFullEvaluation(studentId, trimester);
     let authCount = 0;
     let skippedPending = 0;
-    let skippedScale = 0;
     let hasWeightError = false;
 
     EVAL_FIELDS.forEach(f => {
       const sub = evalData.subjects[f];
-      if (!sub || sub.finalGrade === null) {
+      if (!sub || !sub.canAuthorize || !sub.isComplete) {
         skippedPending++;
         return;
       }
@@ -9327,18 +9917,19 @@
         hasWeightError = true;
         return;
       }
-      if (!sub.canAuthorize) {
+      const candidateExact = EvaluacionEngine.cleanExactNumber(
+        sub.isAdjusted ? sub.manualAdjustment.adjustedGrade : sub.calculatedGrade
+      );
+      const officialInt = EvaluacionEngine.convertExactToOfficialGrade(candidateExact);
+      if (candidateExact === null || officialInt === null) {
         skippedPending++;
-        return;
-      }
-      const candidate = sub.isAdjusted ? Number(sub.manualAdjustment.adjustedGrade) : Number(sub.calculatedGrade);
-      if (isNaN(candidate) || candidate < 5 || candidate > 10) {
-        skippedScale++;
         return;
       }
       setStudentFieldData(studentId, f, {
         isAuthorized: true,
-        authorizedGrade: candidate,
+        exactAuthorizedGrade: candidateExact,
+        authorizedGrade: officialInt,
+        officialGrade: officialInt,
         authorizedAt: new Date().toISOString(),
         needsReauthorization: false
       }, trimester);
@@ -9352,9 +9943,8 @@
     if (hasWeightError && typeof toast === 'function') {
       toast('Atención: Algunas materias no pudieron autorizarse debido a ponderaciones personalizadas inválidas.');
     } else if (typeof toast === 'function') {
-      let msg = `${authCount} de 4 campos formativos autorizados para este alumno.`;
+      let msg = `${authCount} de 4 campos formativos autorizados (exacta conservada y oficial entera 5–10).`;
       if (skippedPending > 0) msg += ` (${skippedPending} omitido(s) por criterios obligatorios pendientes)`;
-      if (skippedScale > 0) msg += ` (${skippedScale} omitido(s) por calificación < 5)`;
       toast(msg);
     }
   }
@@ -9383,18 +9973,23 @@
           skippedIncomplete++;
           return;
         }
-        if (!sub.canAuthorize) {
+        if (!sub.canAuthorize || !sub.isComplete) {
           skippedIncomplete++;
           return;
         }
-        const candidate = sub.isAdjusted ? Number(sub.manualAdjustment.adjustedGrade) : Number(sub.calculatedGrade);
-        if (isNaN(candidate) || candidate < 5 || candidate > 10) {
+        const candidateExact = EvaluacionEngine.cleanExactNumber(
+          sub.isAdjusted ? sub.manualAdjustment.adjustedGrade : sub.calculatedGrade
+        );
+        const officialInt = EvaluacionEngine.convertExactToOfficialGrade(candidateExact);
+        if (candidateExact === null || officialInt === null) {
           skippedIncomplete++;
           return;
         }
         setStudentFieldData(s.id, f, {
           isAuthorized: true,
-          authorizedGrade: candidate,
+          exactAuthorizedGrade: candidateExact,
+          authorizedGrade: officialInt,
+          officialGrade: officialInt,
           authorizedAt: new Date().toISOString(),
           needsReauthorization: false
         }, trimester);
@@ -9407,7 +10002,7 @@
     renderCalculoPreliminar();
     renderTrackingPanel();
     let msg = `${totalAuth} calificaciones de materias autorizadas a nivel grupal.`;
-    if (skippedIncomplete > 0) msg += ` (${skippedIncomplete} omitida(s) por pendientes o escala < 5)`;
+    if (skippedIncomplete > 0) msg += ` (${skippedIncomplete} omitida(s) por criterios obligatorios pendientes)`;
     if (skippedClosed > 0) msg += ` (${skippedClosed} alumno(s) cerrados omitidos)`;
     if (typeof toast === 'function') {
       toast(msg);
@@ -9589,6 +10184,14 @@
       if (!sId) return;
       evalState.grupalExpandedStudentId = (String(evalState.grupalExpandedStudentId || '') === String(sId)) ? null : String(sId);
       renderCapturaGrupal();
+    },
+    'eval-toggle-honor-roll': () => {
+      evalState.honorRollCollapsed = !evalState.honorRollCollapsed;
+      renderHonorRollSection();
+    },
+    'eval-toggle-honor-precision': () => {
+      evalState.honorRollHighPrecision = !evalState.honorRollHighPrecision;
+      renderHonorRollSection();
     },
     'eval-ind-rubric-reset': btn => {
       const sId = btn?.dataset?.studentId;
@@ -9834,6 +10437,7 @@
   EvaluacionEngine.calculateStudentFullEvaluation = calculateStudentFullEvaluation;
   window.EvaluacionEngine = EvaluacionEngine;
   window.DesempenoEngine = DesempenoEngine;
+  window.HonorRollEngine = HonorRollEngine;
   window.EvalSyncEngine = EvalSyncEngine;
   window.EvalClosureEngine = EvalClosureEngine;
   window.hydrateTrimesterBundleFromServer = hydrateTrimesterBundleFromServer;

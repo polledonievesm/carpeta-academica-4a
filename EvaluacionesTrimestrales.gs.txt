@@ -136,6 +136,11 @@
  *       'evalComputeWeightedBreakdown_' (paridad exacta de fórmulas ponderadas con el frontend).
  *     * Validación en 'evalValidateStudentEligibilityForClosure_' de la escala definitiva oficial (5 a 10
  *       en enteros) para impedir el cierre oficial con calificaciones inválidas como 4.59 o 4.29.
+ *   - 05/12/2026 (Modificación funcional — Etapa 7B Conservación de Precisión Exacta y Regla Oficial):
+ *     * Conservación de precisión numérica completa (hasta 6 decimales sin truncar a 2) en 'validateGradeValue_',
+ *       'calcGradeOriginal', 'calcGradePreliminar', 'ajusteManual' y snapshots de 'EvalVersiones'.
+ *     * Incorporación de 'evalConvertExactToOfficialGrade_' (< 6.00 -> 5; >= 6.00 -> redondeo al entero, máx. 10)
+ *       y bloqueo en 'syncTrimesterEvaluationBatch' de nuevas autorizaciones con criterios pendientes.
  * ============================================================================
  */
 
@@ -536,9 +541,33 @@ function evalWithScriptLock_(callback, waitMs) {
 function validateGradeValue_(val) {
   if (val === null || val === undefined || val === '') return null;
   var num = Number(val);
-  if (isNaN(num)) throw new Error('Calificación numérica inválida: ' + val);
+  if (isNaN(num) || !isFinite(num)) throw new Error('Calificación numérica inválida: ' + val);
   if (num < 0 || num > 10) throw new Error('Calificación fuera del rango escolar oficial (0.00 - 10.00): ' + val);
-  return Number(num.toFixed(2));
+  return Number(num.toFixed(6));
+}
+
+/**
+ * TÍTULO: Conversión institucional en servidor de calificación exacta a oficial (4.° primaria)
+ * NOMBRE TÉCNICO: evalConvertExactToOfficialGrade_
+ * FECHA DE CREACIÓN: 05/12/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+ *
+ * QUÉ HACE:
+ *   Aplica la regla oficial aprobada (< 6.00 -> 5; >= 6.00 -> redondeo al entero más cercano,
+ *   .50 sube, máximo 10) con paridad exacta respecto a EvaluacionEngine.convertExactToOfficialGrade.
+ *
+ * PARÁMETROS: @param {*} exactGrade Calificación exacta completa (0 a 10).
+ * RESULTADO: @return {number|null} Entero oficial entre 5 y 10, o null si es inválida.
+ * HISTORIAL: - 05/12/2026 (Modificación funcional — Etapa 7B): Creación inicial.
+ */
+function evalConvertExactToOfficialGrade_(exactGrade) {
+  if (exactGrade === null || exactGrade === undefined || exactGrade === '') return null;
+  var num = Number(exactGrade);
+  if (isNaN(num) || !isFinite(num) || num < 0 || num > 10) return null;
+  var cleaned = Number(num.toFixed(6));
+  if (cleaned < 6 - 1e-9) return 5;
+  var rounded = Math.floor(cleaned + 0.5 + 1e-9);
+  return Math.max(6, Math.min(10, rounded));
 }
 
 /**
@@ -1196,6 +1225,10 @@ function syncTrimesterEvaluationBatch(payload, sessionToken) {
         var califId = ciclo + '_' + grupo + '_T' + t + '_' + batchId + '_' + califKey;
 
         var authGrade = validateGradeValue_(c.authorizedGrade);
+        var exactAuthGrade = validateGradeValue_(c.exactAuthorizedGrade !== undefined ? c.exactAuthorizedGrade : c.calcGradePreliminar);
+        if ((c.status === 'AUTORIZADA' || c.isAuthorized === true) && c.hasPendingCriteria === true) {
+          throw new Error('CRITERIOS_PENDIENTES: No es posible autorizar "' + c.campoFormativo + '" mientras existan criterios obligatorios pendientes.');
+        }
         // Impedir que la sincronización ordinaria asigne o modifique estados institucionales de cierre
         var status = 'PENDIENTE';
         if (prevRecord && prevRecord.status === 'EN_CORRECCION') {
@@ -1224,6 +1257,17 @@ function syncTrimesterEvaluationBatch(payload, sessionToken) {
           }
         }
 
+        var calcOrigExact = validateGradeValue_(c.calcGradeOriginal);
+        var ajusteExact = validateGradeValue_(c.ajusteManual);
+        var cfgAplicadaObj = (c.configAplicada && typeof c.configAplicada === 'object') ? Object.assign({}, c.configAplicada) : {};
+        cfgAplicadaObj.exactPrecision = Object.assign({}, cfgAplicadaObj.exactPrecision || {}, {
+          calcGradeOriginal: calcOrigExact,
+          ajusteManual: ajusteExact,
+          exactAuthorizedGrade: exactAuthGrade,
+          officialGrade: authGrade,
+          ruleVersion: 'SEP_4P_V1'
+        });
+
         califBatchMap[califKey] = {
           id: califId,
           cicloEscolar: ciclo,
@@ -1236,11 +1280,11 @@ function syncTrimesterEvaluationBatch(payload, sessionToken) {
           desgloseAutoJson: JSON.stringify(c.desgloseAuto || {}),
           desgloseManualJson: JSON.stringify(c.desgloseManual || {}),
           examenGrade: validateGradeValue_(c.examenGrade),
-          configAplicadaJson: JSON.stringify(c.configAplicada || {}),
+          configAplicadaJson: JSON.stringify(cfgAplicadaObj),
           actividadesRefJson: JSON.stringify(c.actividadesRef || []),
-          calcGradeOriginal: validateGradeValue_(c.calcGradeOriginal),
-          calcGradePreliminar: validateGradeValue_(c.calcGradePreliminar),
-          ajusteManual: validateGradeValue_(c.ajusteManual),
+          calcGradeOriginal: calcOrigExact,
+          calcGradePreliminar: exactAuthGrade !== null ? exactAuthGrade : calcOrigExact,
+          ajusteManual: ajusteExact,
           motivoAjuste: c.motivoAjuste || '',
           authorizedGrade: authGrade,
           status: status,
@@ -2310,7 +2354,7 @@ function closeStudentEvaluation(payload, sessionToken) {
     // Sellar versión en EvalVersiones con snapshot detallado
     var versId = 'VER_' + ciclo + '_' + grupo + '_T' + t + '_' + newBatchId;
     var stCalifSnap = newCalifs.filter(function (c) { return String(c.alumnoId) === studentId; }).map(function (c) {
-      return { campo: c.campoFormativo, grade: c.authorizedGrade, status: c.status };
+      return { campo: c.campoFormativo, grade: c.authorizedGrade, exactGrade: c.calcGradePreliminar, status: c.status };
     });
     var stDesempSnap = newDesemps.filter(function (d) { return String(d.alumnoId) === studentId; }).map(function (d) {
       return { valoracion: d.valoracion, revision: d.estadoRevision };
@@ -2320,7 +2364,7 @@ function closeStudentEvaluation(payload, sessionToken) {
     });
 
     var prevCalifSnap = prevCalifs.filter(function (c) { return String(c.alumnoId) === studentId; }).map(function (c) {
-      return { campo: c.campoFormativo, grade: c.authorizedGrade, status: c.status };
+      return { campo: c.campoFormativo, grade: c.authorizedGrade, exactGrade: c.calcGradePreliminar, status: c.status };
     });
     var prevDesempSnap = prevDesemps.filter(function (d) { return String(d.alumnoId) === studentId; }).map(function (d) {
       return { valoracion: d.valoracion, revision: d.estadoRevision };
@@ -2960,7 +3004,7 @@ function reopenStudentEvaluation(payload, sessionToken) {
 
     var versId = 'VER_' + ciclo + '_' + grupo + '_T' + t + '_' + newBatchId;
     var stCalifSnap = newCalifs.filter(function (c) { return String(c.alumnoId) === studentId; }).map(function (c) {
-      return { campo: c.campoFormativo, grade: c.authorizedGrade, status: c.status };
+      return { campo: c.campoFormativo, grade: c.authorizedGrade, exactGrade: c.calcGradePreliminar, status: c.status };
     });
     var stDesempSnap = newDesemps.filter(function (d) { return String(d.alumnoId) === studentId; }).map(function (d) {
       return { valoracion: d.valoracion, revision: d.estadoRevision };
@@ -2970,7 +3014,7 @@ function reopenStudentEvaluation(payload, sessionToken) {
     });
 
     var prevCalifSnap = prevCalifs.filter(function (c) { return String(c.alumnoId) === studentId; }).map(function (c) {
-      return { campo: c.campoFormativo, grade: c.authorizedGrade, status: c.status };
+      return { campo: c.campoFormativo, grade: c.authorizedGrade, exactGrade: c.calcGradePreliminar, status: c.status };
     });
     var prevDesempSnap = (typeof readRows_ === 'function' ? readRows_('EvalDesempeno') : []).filter(function (d) {
       return String(d.alumnoId) === studentId && d.batchId === latestConsolidatedBatchId;
