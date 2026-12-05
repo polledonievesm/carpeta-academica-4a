@@ -50,6 +50,8 @@
  *       sin cierres de sesión incorrectos, preservando los borradores aislados por usuario.
  *     * Incorporación de 'parseSessionTokenIdentity' para hidratar la identidad local en recargas
  *       y congelación de 'DRAFT_KEYS' como identificadores base para el aislamiento en utils.js.
+ *     * Incorporación de 'DRAFT_KEYS.createBatch' para integrar el borrador de creación en lote del
+ *       Registro Diario al mismo mecanismo de aislamiento y limpieza de 'createDraftActivities' en RAM.
  * ============================================================================
  */
 
@@ -141,7 +143,8 @@ const FAMILY_REMEMBER_KEY = 'carpeta_academica_family_remember_v1';
 const DRAFT_KEYS = Object.freeze({
   project: 'carpeta_academica_draft_project_v1',
   classRecord: 'carpeta_academica_draft_activity_v1',
-  instrument: 'carpeta_academica_draft_instrument_v1'
+  instrument: 'carpeta_academica_draft_instrument_v1',
+  createBatch: 'carpeta_academica_draft_create_batch_v1'
 });
 const pendingRequests = new Map();
 const inFlightServerCalls = new Map();
@@ -820,6 +823,7 @@ function resetGlobalSessionState() {
   if (typeof window !== 'undefined' && window.dailyState && typeof window.dailyState === 'object') {
     if (Array.isArray(window.dailyState.activities)) window.dailyState.activities = [];
     if (Array.isArray(window.dailyState.evaluations)) window.dailyState.evaluations = [];
+    if (Array.isArray(window.dailyState.createDraftActivities)) window.dailyState.createDraftActivities = [];
   }
 }
 

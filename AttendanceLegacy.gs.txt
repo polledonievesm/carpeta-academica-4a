@@ -9,7 +9,7 @@
  *   ejecutarAccionApi_ y las operaciones históricas de pase de lista y asistencia.
  * 
  * FECHA DE CREACIÓN: Fecha de creación no registrada (Código base del proyecto).
- * FECHA DE ÚLTIMA MODIFICACIÓN: 04/12/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
  * 
  * ÍNDICE DE SECCIONES:
  *   1. Configuración Base y Catálogo Semilla (const APP, const STUDENTS).
@@ -39,6 +39,14 @@
  *       * Incorporación en 'ejecutarAccionApi_' de las cuatro rutas autenticadas:
  *         'closeStudentEvaluation', 'closeTrimesterBatch', 'reopenStudentEvaluation' y 'getEvaluationHistory',
  *         transmitiendo payload y sessionToken a sus puentes correspondientes en Api.gs.
+ *   - 05/12/2026 (Modificación funcional y de seguridad — Etapa 7B Finalización de Pendientes de Seguridad):
+ *       * Eliminación definitiva de constantes y referencias a credenciales predeterminadas en texto plano
+ *         en código fuente, menús, mensajes y rutinas de inicialización/restablecimiento.
+ *       * Validación estricta de credenciales institucionales configuradas en 'iniciarSesion_' y
+ *         'validarSesion_' sin respaldos implícitos, conservando el formato de firma HMAC-SHA256.
+ *       * Protección en 'prepararConfiguracion_' para preservar credenciales válidas existentes y exigir
+ *         configuración explícita en instalaciones nuevas; 'restablecerAcceso_' delega en 'configurarAccesoHibrido_'
+ *         con validación previa completa y garantía de cero modificaciones al cancelar.
  * ============================================================================
  */
 
@@ -80,8 +88,6 @@ const STATUS = Object.freeze({ A: 'Asistencia', F: 'Falta', R: 'Retardo', J: 'Ju
 const STATUS_COLORS = Object.freeze({ A: '#16A34A', F: '#DC2626', R: '#F97316', J: '#2563EB' });
 const ACCESS_USER_LABEL = 'Usuario de acceso';
 const PASSWORD_HASH_LABEL = 'Contraseña protegida';
-const DEFAULT_USERNAME = 'MPOLLEDO';
-const DEFAULT_PASSWORD = '123456';
 const SESSION_DAYS = 30;
 const MAX_LOGIN_ATTEMPTS = 8;
 const LOGIN_LOCK_SECONDS = 600;
@@ -97,11 +103,27 @@ const PAYMENT_SHEETS_TO_REMOVE = Object.freeze([
   'Retiros y reposiciones'
 ]);
 
+/**
+ * TÍTULO: Creación del menú institucional de administración en Google Sheets
+ * NOMBRE TÉCNICO: onOpenAttendanceLegacy_
+ * FECHA DE CREACIÓN: Fecha de creación no registrada
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+ *
+ * QUÉ HACE: Agrega el menú de utilidades administrativas sin exponer nombres de usuario ni credenciales.
+ * PARA QUÉ SIRVE: Permitir al docente configurar o actualizar su acceso y administrar hojas desde Sheets.
+ * POR QUÉ SE CREÓ: Interfaz administrativa nativa del proyecto en Google Sheets.
+ * PARÁMETROS: Ninguno.
+ * RESULTADO: @return {void}
+ * DEPENDENCIAS: SpreadsheetApp.getUi.
+ * HISTORIAL DE MODIFICACIONES:
+ *   - Fecha de creación no registrada: Creación inicial.
+ *   - 05/12/2026 (Etapa 7B Finalización de Seguridad): Eliminación de usuario predeterminado en etiqueta de menú.
+ */
 function onOpenAttendanceLegacy_() {
   SpreadsheetApp.getUi()
     .createMenu('Pase de lista')
     .addItem('Configurar aplicación', 'configurar_')
-    .addItem('Restablecer acceso MPOLLEDO', 'restablecerAcceso_')
+    .addItem('Configurar o restablecer acceso docente', 'restablecerAcceso_')
     .addItem('Eliminar pestañas del sistema de pagos', 'eliminarPestanasSistemaPagos_')
     .addItem('Actualizar hojas y gráficas', 'actualizarTodo_')
     .addToUi();
@@ -284,6 +306,31 @@ function ejecutarAccionApi_(action, args, sessionToken) {
   }
 }
 
+/**
+ * TÍTULO: Autenticación docente estricta contra credenciales configuradas en Google Sheets
+ * NOMBRE TÉCNICO: iniciarSesion_
+ * FECHA DE CREACIÓN: Fecha de creación no registrada
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+ *
+ * QUÉ HACE:
+ *   Valida el usuario y el hash SHA-256 contra la hoja 'Configuración' exigiendo que ambos estén
+ *   explícitamente configurados (sin respaldos implícitos ni contraseñas predeterminadas), aplica
+ *   control de intentos fallidos y emite el token firmado con HMAC-SHA256.
+ *
+ * PARA QUÉ SIRVE: Autenticar al docente conservando compatibilidad con el formato vigente de tokens.
+ * POR QUÉ SE CREÓ: Puerta de autenticación principal del backend de Carpeta Académica.
+ * PARÁMETROS:
+ *   @param {string} username Usuario ingresado por el docente.
+ *   @param {string} password Contraseña ingresada por el docente.
+ * RESULTADO:
+ *   @return {{ token: string, expiresAt: number, username: string }}
+ *   @throws {Error} Si faltan credenciales configuradas, si está bloqueado o si son incorrectas.
+ * DEPENDENCIAS: obtenerLibro_, APP, normalizarUsuario_, hashContrasena_, firmarToken_, CacheService.
+ * HISTORIAL DE MODIFICACIONES:
+ *   - Fecha de creación no registrada: Creación inicial.
+ *   - 05/12/2026 (Etapa 7B Finalización de Seguridad): Eliminación de respaldo implícito con usuario
+ *     predeterminado y exigencia estricta de usuario y hash SHA-256 configurados en la hoja.
+ */
 function iniciarSesion_(username, password) {
   const ss = obtenerLibro_();
   const sheet = ss.getSheetByName(APP.SHEETS.CONFIG);
@@ -291,9 +338,11 @@ function iniciarSesion_(username, password) {
   const values = sheet.getRange(1, 1, Math.max(sheet.getLastRow(), 1), 2).getDisplayValues();
   const config = {};
   values.forEach(row => config[String(row[0]).trim()] = String(row[1]).trim());
-  const expectedUser = normalizarUsuario_(config[ACCESS_USER_LABEL] || DEFAULT_USERNAME);
-  const expectedHash = config[PASSWORD_HASH_LABEL] || '';
-  if (!expectedHash) throw new Error('El acceso no está configurado. Usa el menú Carpeta Académica de la hoja.');
+  const expectedUser = normalizarUsuario_(config[ACCESS_USER_LABEL] || '');
+  const expectedHash = String(config[PASSWORD_HASH_LABEL] || '').trim();
+  if (!expectedUser || !/^[a-f0-9]{64}$/i.test(expectedHash)) {
+    throw new Error('El acceso docente no está configurado. Usa el menú "Configurar o restablecer acceso docente" en la hoja de cálculo.');
+  }
   const cache = CacheService.getScriptCache();
   const attemptKey = 'LOGIN_ATTEMPTS_' + normalizarUsuario_(username || 'VACIO');
   const attempts = Number(cache.get(attemptKey) || 0);
@@ -317,10 +366,24 @@ function iniciarSesion_(username, password) {
 }
 
 /**
- * TÍTULO: Validación de sesión docente
- * FECHA DE MODIFICACIÓN: 27/11/2026
- * PROPÓSITO Y MOTIVO: Valida token firmado y devuelve identidad autenticada; los consumidores anteriores pueden ignorar el retorno.
- * HISTORIAL: 27/11/2026 — integración focalizada 7A.3.
+ * TÍTULO: Validación estricta de sesión docente por firma HMAC-SHA256
+ * NOMBRE TÉCNICO: validarSesion_
+ * FECHA DE CREACIÓN: Fecha de creación no registrada
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+ *
+ * QUÉ HACE:
+ *   Verifica la estructura, firma HMAC-SHA256, vigencia y usuario del token contra las credenciales
+ *   explícitamente configuradas en la hoja 'Configuración', sin recurrir a respaldos implícitos.
+ *
+ * PARA QUÉ SIRVE: Proteger cada acción autenticada en doPost e invalidar tokens tras rotación de contraseña.
+ * POR QUÉ SE CREÓ: Guardia Zero-Trust central del backend.
+ * PARÁMETROS: @param {string} token Token de sesión docente.
+ * RESULTADO: @return {{ ok: boolean, usuario: string, grupo: string, cicloEscolar: string }}
+ * DEPENDENCIAS: obtenerLibro_, APP, normalizarUsuario_, firmarToken_, Utilities.
+ * HISTORIAL DE MODIFICACIONES:
+ *   - 27/11/2026 (Etapa 7A.3): Retorno estructurado con identidad y ámbito autorizado.
+ *   - 05/12/2026 (Etapa 7B Finalización de Seguridad): Eliminación de respaldo implícito con usuario
+ *     predeterminado y exigencia estricta de usuario y hash SHA-256 configurados.
  */
 function validarSesion_(token) {
   const parts = String(token || '').split('.');
@@ -337,8 +400,11 @@ function validarSesion_(token) {
   const values = sheet.getRange(1, 1, Math.max(sheet.getLastRow(), 1), 2).getDisplayValues();
   const config = {};
   values.forEach(row => config[String(row[0]).trim()] = String(row[1]).trim());
-  const expectedUser = normalizarUsuario_(config[ACCESS_USER_LABEL] || DEFAULT_USERNAME);
-  const expectedHash = config[PASSWORD_HASH_LABEL] || '';
+  const expectedUser = normalizarUsuario_(config[ACCESS_USER_LABEL] || '');
+  const expectedHash = String(config[PASSWORD_HASH_LABEL] || '').trim();
+  if (!expectedUser || !/^[a-f0-9]{64}$/i.test(expectedHash)) {
+    throw new Error('El acceso docente no está configurado. Configúralo desde la hoja de cálculo.');
+  }
   const expectedSignature = firmarToken_(parts[0], expectedHash);
   if (parts[1] !== expectedSignature || payload.user !== expectedUser || !Number.isFinite(Number(payload.expiresAt)) || Number(payload.expiresAt) <= Date.now()) {
     throw new Error('Tu sesión venció. Inicia sesión nuevamente.');
@@ -422,55 +488,132 @@ function configurar_() {
   return 'Módulo de asistencia configurado sin eliminar hojas existentes.';
 }
 
+/**
+ * TÍTULO: Restablecimiento interactivo seguro del acceso docente
+ * NOMBRE TÉCNICO: restablecerAcceso_
+ * FECHA DE CREACIÓN: Fecha de creación no registrada
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+ *
+ * QUÉ HACE:
+ *   Delega exclusivamente en 'configurarAccesoHibrido_' para actualizar credenciales de forma
+ *   interactiva sin utilizar usuarios ni contraseñas predeterminadas en texto plano.
+ *   Si el usuario cancela el diálogo, no se altera ninguna credencial existente.
+ *
+ * PARA QUÉ SIRVE: Mantener compatibilidad con los menús de Sheets eliminando restablecimientos inseguros.
+ * POR QUÉ SE CREÓ: Erradicar credenciales predeterminadas incrustadas en código fuente (Regla 7).
+ * PARÁMETROS: Ninguno.
+ * RESULTADO: @return {{ ok: boolean, cancelled?: boolean, reason?: string }}
+ * DEPENDENCIAS: configurarAccesoHibrido_.
+ * HISTORIAL DE MODIFICACIONES:
+ *   - Fecha de creación no registrada: Restablecía a usuario y contraseña predeterminados.
+ *   - 05/12/2026 (Etapa 7B Finalización de Seguridad): Delegación exclusiva en 'configurarAccesoHibrido_'.
+ */
 function restablecerAcceso_() {
-  const ss = SpreadsheetApp.getActiveSpreadsheet() || obtenerLibro_();
-  prepararConfiguracion_(ss, true);
-  return 'Acceso restablecido. Usuario: MPOLLEDO. Contraseña temporal: 123456.';
+  return configurarAccesoHibrido_();
 }
 
+/**
+ * TÍTULO: Configuración o rotación interactiva validada de credenciales docentes
+ * NOMBRE TÉCNICO: configurarAccesoHibrido_
+ * FECHA DE CREACIÓN: Fecha de creación no registrada
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+ *
+ * QUÉ HACE:
+ *   Solicita el nuevo usuario y la nueva contraseña mediante diálogos de Google Sheets, valida
+ *   íntegramente ambos valores antes de tocar la hoja, garantiza cero cambios si el docente cancela
+ *   o ingresa datos inválidos, almacena únicamente el usuario normalizado y el hash SHA-256 en
+ *   'Configuración' y limpia contadores de intentos fallidos sin registrar ni exponer secretos.
+ *
+ * PARA QUÉ SIRVE: Configurar instalaciones nuevas o rotar credenciales existentes con seguridad.
+ * POR QUÉ SE CREÓ: Proveer gestión interactiva de acceso sin contraseñas predeterminadas.
+ * PARÁMETROS: Ninguno.
+ * RESULTADO: @return {{ ok: boolean, cancelled?: boolean, reason?: string }}
+ * DEPENDENCIAS: SpreadsheetApp, PropertiesService, CacheService, prepararConfiguracion_, hashContrasena_.
+ * HISTORIAL DE MODIFICACIONES:
+ *   - Fecha de creación no registrada: Implementación base con reinvocación recursiva.
+ *   - 05/12/2026 (Etapa 7B Finalización de Seguridad): Validación previa completa antes de cualquier
+ *     escritura, garantía de cero cambios al cancelar, eliminación de recursividad y cero exposición
+ *     de contraseñas/hashes en registros.
+ */
 function configurarAccesoHibrido_() {
   const ui = SpreadsheetApp.getUi();
   const userPrompt = ui.prompt(
     'Acceso de Carpeta Académica',
-    'Escribe el nombre de usuario que utilizarás para entrar desde GitHub Pages:',
+    'Escribe el nombre de usuario (mínimo 4 caracteres, sin espacios) que utilizarás para entrar:',
     ui.ButtonSet.OK_CANCEL
   );
-  if (userPrompt.getSelectedButton() !== ui.Button.OK) return;
-  const username = normalizarUsuario_(userPrompt.getResponseText());
-  if (username.length < 4) {
-    ui.alert('El usuario debe tener al menos 4 caracteres.');
-    return;
+  if (userPrompt.getSelectedButton() !== ui.Button.OK) {
+    return { ok: false, cancelled: true };
   }
+  const rawUserInput = String(userPrompt.getResponseText() || '').trim();
+  const username = normalizarUsuario_(rawUserInput);
+  if (username.length < 4 || /\s/.test(username)) {
+    ui.alert('El usuario debe tener al menos 4 caracteres y no contener espacios. No se realizaron cambios.');
+    return { ok: false, reason: 'invalid_username' };
+  }
+
   const passwordPrompt = ui.prompt(
     'Contraseña privada',
-    'Escribe una contraseña de al menos 10 caracteres. No uses tu contraseña de Google:',
+    'Escribe una contraseña privada de al menos 10 caracteres. No uses tu contraseña de Google:',
     ui.ButtonSet.OK_CANCEL
   );
-  if (passwordPrompt.getSelectedButton() !== ui.Button.OK) return;
+  if (passwordPrompt.getSelectedButton() !== ui.Button.OK) {
+    return { ok: false, cancelled: true };
+  }
   const password = String(passwordPrompt.getResponseText() || '');
-  if (password.length < 10) {
-    ui.alert('La contraseña debe tener al menos 10 caracteres.');
-    return;
+  if (password.trim().length < 10) {
+    ui.alert('La contraseña debe tener al menos 10 caracteres válidos. No se realizaron cambios.');
+    return { ok: false, reason: 'invalid_password' };
   }
+
+  // Calcular y validar el hash antes de realizar cualquier escritura en la hoja
+  const passwordHash = hashContrasena_(password);
+  if (!/^[a-f0-9]{64}$/i.test(passwordHash)) {
+    throw new Error('No fue posible proteger la contraseña. No se realizaron cambios.');
+  }
+
   const ss = SpreadsheetApp.getActiveSpreadsheet() || obtenerLibro_();
-  const sheet = ss.getSheetByName(APP.SHEETS.CONFIG);
+  let sheet = ss.getSheetByName(APP.SHEETS.CONFIG);
   if (!sheet) throw new Error('Primero instala o repara el sistema.');
-  const values = sheet.getRange(1, 1, Math.max(sheet.getLastRow(), 1), 2).getValues();
-  let userRow = 0;
-  let hashRow = 0;
-  values.forEach((row, index) => {
-    const label = String(row[0] || '').trim();
-    if (label === ACCESS_USER_LABEL) userRow = index + 1;
-    if (label === PASSWORD_HASH_LABEL) hashRow = index + 1;
-  });
-  if (!userRow || !hashRow) {
+
+  const locateCredentialRows = function (targetSheet) {
+    const vals = targetSheet.getRange(1, 1, Math.max(targetSheet.getLastRow(), 1), 2).getValues();
+    let uRow = 0;
+    let hRow = 0;
+    let prevUser = '';
+    vals.forEach((row, index) => {
+      const label = String(row[0] || '').trim();
+      if (label === ACCESS_USER_LABEL) {
+        uRow = index + 1;
+        prevUser = normalizarUsuario_(row[1] || '');
+      }
+      if (label === PASSWORD_HASH_LABEL) hRow = index + 1;
+    });
+    return { uRow, hRow, prevUser };
+  };
+
+  let rowsInfo = locateCredentialRows(sheet);
+  if (!rowsInfo.uRow || !rowsInfo.hRow) {
     prepararConfiguracion_(ss);
-    return configurarAccesoHibrido_();
+    sheet = ss.getSheetByName(APP.SHEETS.CONFIG);
+    rowsInfo = locateCredentialRows(sheet);
   }
-  sheet.getRange(userRow, 2).setValue(username);
-  sheet.getRange(hashRow, 2).setValue(hashContrasena_(password));
-  CacheService.getScriptCache().remove('LOGIN_ATTEMPTS_' + username);
-  ui.alert('Acceso actualizado. Usuario: ' + username + '\n\nLa contraseña quedó protegida y no se mostrará en la hoja.');
+  if (!rowsInfo.uRow || !rowsInfo.hRow) {
+    throw new Error('No fue posible ubicar las filas de acceso en la hoja Configuración.');
+  }
+
+  sheet.getRange(rowsInfo.uRow, 2).setValue(username);
+  sheet.getRange(rowsInfo.hRow, 2).setValue(passwordHash);
+  PropertiesService.getScriptProperties().setProperty(AUTH_MIGRATION_PROPERTY, '1');
+
+  const cache = CacheService.getScriptCache();
+  cache.remove('LOGIN_ATTEMPTS_' + username);
+  if (rowsInfo.prevUser && rowsInfo.prevUser !== username) {
+    cache.remove('LOGIN_ATTEMPTS_' + rowsInfo.prevUser);
+  }
+
+  ui.alert('Acceso actualizado correctamente.\n\nLa contraseña quedó protegida mediante hash y no se mostrará ni almacenará en texto plano.');
+  return { ok: true };
 }
 
 function eliminarPestanasSistemaPagos_() {
@@ -889,21 +1032,42 @@ function saveFamilyFollowUp_(payload) {
   return { ok: true, message: 'Entrevista familiar guardada correctamente.' };
 }
 
-function prepararConfiguracion_(ss, restablecer) {
+/**
+ * TÍTULO: Preparación idempotente de la hoja Configuración preservando credenciales vigentes
+ * NOMBRE TÉCNICO: prepararConfiguracion_
+ * FECHA DE CREACIÓN: Fecha de creación no registrada
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+ *
+ * QUÉ HACE:
+ *   Asegura la estructura de la hoja 'Configuración' conservando siempre cualquier usuario y hash
+ *   SHA-256 válidos ya configurados. En instalaciones nuevas deja ambos campos vacíos (sin sembrar
+ *   credenciales predeterminadas) para requerir configuración explícita mediante 'configurarAccesoHibrido_'.
+ *
+ * PARA QUÉ SIRVE: Evitar sobrescrituras accidentales de credenciales y eliminar secretos incrustados.
+ * POR QUÉ SE CREÓ: Inicialización segura compatible con 'configurar_' y 'setupSystem_'.
+ * PARÁMETROS:
+ *   @param {GoogleAppsScript.Spreadsheet.Spreadsheet} ss Libro de cálculo.
+ * RESULTADO: @return {void}
+ * DEPENDENCIAS: obtenerOCrearHoja_, APP, PropertiesService, normalizarUsuario_, fechaDesdeIso_, aplicarEncabezado_.
+ * HISTORIAL DE MODIFICACIONES:
+ *   - Fecha de creación no registrada: Sembraba usuario y contraseña predeterminados al instalar o restablecer.
+ *   - 05/12/2026 (Etapa 7B Finalización de Seguridad): Preservación incondicional de credenciales válidas
+ *     existentes y eliminación total de siembra automática de credenciales predeterminadas.
+ */
+function prepararConfiguracion_(ss) {
   const sheet = obtenerOCrearHoja_(ss, APP.SHEETS.CONFIG);
   const lastRow = Math.max(sheet.getLastRow(), 1);
   const values = sheet.getRange(1, 1, lastRow, 2).getValues();
   const current = {};
   values.forEach(row => current[String(row[0]).trim()] = row[1]);
   const properties = PropertiesService.getScriptProperties();
-  const migrated = properties.getProperty(AUTH_MIGRATION_PROPERTY) === '1';
-  const reset = restablecer === true || !migrated;
-  const username = reset
-    ? DEFAULT_USERNAME
-    : normalizarUsuario_(current[ACCESS_USER_LABEL] || DEFAULT_USERNAME);
-  const passwordHash = reset || !/^[a-f0-9]{64}$/i.test(String(current[PASSWORD_HASH_LABEL] || ''))
-    ? hashContrasena_(DEFAULT_PASSWORD)
-    : String(current[PASSWORD_HASH_LABEL]);
+
+  const existingUser = normalizarUsuario_(current[ACCESS_USER_LABEL] || '');
+  const existingHash = String(current[PASSWORD_HASH_LABEL] || '').trim();
+  const hasValidCredentials = Boolean(existingUser.length >= 4 && /^[a-f0-9]{64}$/i.test(existingHash));
+  const username = hasValidCredentials ? existingUser : '';
+  const passwordHash = hasValidCredentials ? existingHash : '';
+
   const rows = [
     ['Configuración', 'Valor'],
     ['Escuela', current['Escuela'] || APP.SCHOOL],
@@ -918,7 +1082,9 @@ function prepararConfiguracion_(ss, restablecer) {
   ];
   sheet.getRange(1, 1, Math.max(lastRow, rows.length), 2).clearContent();
   sheet.getRange(1, 1, rows.length, 2).setValues(rows);
-  properties.setProperty(AUTH_MIGRATION_PROPERTY, '1');
+  if (hasValidCredentials) {
+    properties.setProperty(AUTH_MIGRATION_PROPERTY, '1');
+  }
   aplicarEncabezado_(sheet.getRange('A1:B1'));
   sheet.getRange('B7:B8').setNumberFormat('dd/mm/yyyy');
   sheet.getRange('B9:B10').setNumberFormat('@');
