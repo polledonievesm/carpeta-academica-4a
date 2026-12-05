@@ -130,6 +130,12 @@
  *     * Ampliación de 'evalNormalizeGroup_' para eliminar puntos, guiones, espacios, diacríticos y signos
  *       ordinales (°, º), logrando equivalencia exacta entre '4.A', '4°A', '4.° A', '4.º A' y '4A' sin
  *       debilitar el rechazo estricto de grupos o ciclos no autorizados en 'validateTeacherAuth_'.
+ *   - 05/12/2026 (Modificación funcional — Etapa 7B Mejora de Cálculo Ponderado y Escala Definitiva):
+ *     * Incorporación de 'evalNormalizeCycle_' (normalización de guiones tipográficos en ciclo escolar),
+ *       'validateOfficialDefinitiveGrade_' (escala oficial de 4.° de primaria: enteros de 5 a 10) y
+ *       'evalComputeWeightedBreakdown_' (paridad exacta de fórmulas ponderadas con el frontend).
+ *     * Validación en 'evalValidateStudentEligibilityForClosure_' de la escala definitiva oficial (5 a 10
+ *       en enteros) para impedir el cierre oficial con calificaciones inválidas como 4.59 o 4.29.
  * ============================================================================
  */
 
@@ -257,6 +263,31 @@ function evalNormalizeGroup_(g) {
     raw = raw.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
   }
   return raw.replace(/[°º.\s\-_'"´`]/g, '').toUpperCase();
+}
+
+/**
+ * TÍTULO: Normalización canónica del ciclo escolar en servidor
+ * NOMBRE TÉCNICO: evalNormalizeCycle_
+ * FECHA DE CREACIÓN: 05/12/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+ *
+ * QUÉ HACE:
+ *   Unifica guiones tipográficos (en-dash '–', em-dash '—', signo menos '−') a guion ASCII '-'
+ *   y elimina espacios alrededor del separador (ej. '2026–2027' -> '2026-2027').
+ *
+ * PARA QUÉ SIRVE:
+ *   Evitar falsos rechazos entre 'Configuracion' ('2026–2027') y la sesión ('2026-2027'),
+ *   manteniendo intacto el rechazo estricto de ciclos distintos ('2025-2026' vs '2026-2027').
+ *
+ * PARÁMETROS: @param {string} c Cadena de ciclo escolar.
+ * RESULTADO: @return {string} Ciclo escolar canónico o cadena vacía.
+ * HISTORIAL: - 05/12/2026 (Modificación funcional — Etapa 7B): Creación inicial.
+ */
+function evalNormalizeCycle_(c) {
+  return String(c || '')
+    .trim()
+    .replace(/[\u2010-\u2015\u2212]/g, '-')
+    .replace(/\s*-\s*/g, '-');
 }
 
 /**
@@ -430,8 +461,8 @@ function validateTeacherAuth_(sessionToken, targetGroup, ciclo) {
   var session = validarSesion_(sessionToken);
   var gExpected = evalNormalizeGroup_(targetGroup);
   var gSession = evalNormalizeGroup_(session ? session.grupo : '');
-  var cExpected = String(ciclo || '').trim();
-  var cSession = String(session ? session.cicloEscolar : '').trim();
+  var cExpected = evalNormalizeCycle_(ciclo);
+  var cSession = evalNormalizeCycle_(session ? session.cicloEscolar : '');
   if (!session || !session.ok || !session.usuario || !gExpected || !gSession || gSession !== gExpected || !cExpected || cSession !== cExpected) {
     throw new Error('AUTH_ERROR: ámbito no autorizado para el grupo escolar ' + targetGroup + ' y ciclo ' + ciclo + '.');
   }
@@ -508,6 +539,134 @@ function validateGradeValue_(val) {
   if (isNaN(num)) throw new Error('Calificación numérica inválida: ' + val);
   if (num < 0 || num > 10) throw new Error('Calificación fuera del rango escolar oficial (0.00 - 10.00): ' + val);
   return Number(num.toFixed(2));
+}
+
+/**
+ * TÍTULO: Validación de escala definitiva oficial para 4.° de primaria (5 a 10 en enteros)
+ * NOMBRE TÉCNICO: validateOfficialDefinitiveGrade_
+ * FECHA DE CREACIÓN: 05/12/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+ *
+ * QUÉ HACE:
+ *   Verifica que una calificación definitiva oficial pertenezca a la escala mexicana de
+ *   4.° grado de primaria: números enteros de 5 a 10 (5, 6, 7, 8, 9, 10).
+ *
+ * PARA QUÉ SIRVE:
+ *   Garantizar en el servidor que no se cierren evaluaciones definitivas con valores
+ *   inválidos como 4.59, 4.29, decimales no convertidos o valores fuera de rango.
+ *
+ * PARÁMETROS: @param {*} val Calificación definitiva autorizada.
+ * RESULTADO: @return {{ valid: boolean, value: number|null, reason: string }}
+ * HISTORIAL: - 05/12/2026 (Modificación funcional — Etapa 7B): Creación inicial.
+ */
+function validateOfficialDefinitiveGrade_(val) {
+  if (val === null || val === undefined || val === '') {
+    return { valid: false, value: null, reason: 'Calificación definitiva faltante' };
+  }
+  var num = Number(val);
+  if (isNaN(num) || !isFinite(num)) {
+    return { valid: false, value: null, reason: 'Calificación definitiva no numérica: ' + val };
+  }
+  if (num < 5 || num > 10) {
+    return {
+      valid: false,
+      value: num,
+      reason: 'ESCALA_DEFINITIVA_INVALIDA: La calificación definitiva (' + num + ') está fuera de la escala oficial de 4.° de primaria (5 a 10 en enteros).'
+    };
+  }
+  if (Math.abs(num - Math.round(num)) > 1e-9) {
+    return {
+      valid: false,
+      value: num,
+      reason: 'ESCALA_DEFINITIVA_INVALIDA: La calificación definitiva (' + num + ') debe expresarse en números enteros (5 a 10) para 4.° de primaria.'
+    };
+  }
+  return { valid: true, value: Math.round(num), reason: '' };
+}
+
+/**
+ * TÍTULO: Cálculo ponderado determinista de rubros en servidor (paridad con frontend)
+ * NOMBRE TÉCNICO: evalComputeWeightedBreakdown_
+ * FECHA DE CREACIÓN: 05/12/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+ *
+ * QUÉ HACE:
+ *   Calcula en el servidor para cada rubro activo (ponderación > 0) sin redondeos intermedios:
+ *   - percentObtained = (calificación / 10) × ponderación
+ *   - contribution = calificación × (ponderación / 100)
+ *   - calculatedGrade = suma de aportaciones de rubros activos evaluados.
+ *   No convierte rubros pendientes en cero ni redistribuye ponderaciones.
+ *
+ * PARÁMETROS:
+ *   @param {Object} ponderaciones Mapa { criterio: porcentaje }.
+ *   @param {Object} rubrosScores Mapa { criterio: number|null } en escala 0 a 10.
+ * RESULTADO: @return {Object} { ok, isComplete, evaluatedWeightPct, totalPercentObtained, calculatedGrade, pendingCriteria, breakdown }
+ * HISTORIAL: - 05/12/2026 (Modificación funcional — Etapa 7B): Creación inicial.
+ */
+function evalComputeWeightedBreakdown_(ponderaciones, rubrosScores) {
+  var criteriaKeys = ['tareas', 'actividades', 'examen', 'conducta', 'participacion', 'asistencia', 'puntualidad'];
+  var weights = (ponderaciones && typeof ponderaciones === 'object') ? ponderaciones : {};
+  var scores = (rubrosScores && typeof rubrosScores === 'object') ? rubrosScores : {};
+  var totalWeight = 0;
+  var evaluatedWeightPct = 0;
+  var totalPercentObtained = 0;
+  var totalContribution = 0;
+  var pendingCriteria = [];
+  var breakdown = {};
+
+  for (var i = 0; i < criteriaKeys.length; i++) {
+    var k = criteriaKeys[i];
+    var w = Number(weights[k]) || 0;
+    if (w < 0) {
+      return { ok: false, error: 'Ponderación negativa no permitida en ' + k };
+    }
+    totalWeight += w;
+
+    if (w === 0) {
+      breakdown[k] = { weightPct: 0, grade10: null, percentObtained: null, contribution: null, status: 'NO_APLICA' };
+      continue;
+    }
+
+    var rawVal = scores[k];
+    if (rawVal === null || rawVal === undefined || rawVal === '') {
+      pendingCriteria.push(k);
+      breakdown[k] = { weightPct: w, grade10: null, percentObtained: null, contribution: null, status: 'PENDIENTE' };
+      continue;
+    }
+
+    var g = Number(rawVal);
+    if (isNaN(g) || !isFinite(g) || g < 0 || g > 10) {
+      return { ok: false, error: 'Calificación fuera de rango (0 a 10) en rubro ' + k + ': ' + rawVal };
+    }
+
+    var pctObt = (g / 10) * w;
+    var contrib = g * (w / 100);
+    evaluatedWeightPct += w;
+    totalPercentObtained += pctObt;
+    totalContribution += contrib;
+    breakdown[k] = {
+      weightPct: w,
+      grade10: g,
+      percentObtained: pctObt,
+      contribution: contrib,
+      status: g === 0 ? 'CERO_REGISTRADO' : 'VALIDO'
+    };
+  }
+
+  if (Math.abs(totalWeight - 100) > 0.01) {
+    return { ok: false, error: 'Las ponderaciones deben sumar exactamente 100% (suma actual: ' + totalWeight + '%).' };
+  }
+
+  var isComplete = pendingCriteria.length === 0 && Math.abs(evaluatedWeightPct - 100) <= 0.01;
+  return {
+    ok: true,
+    isComplete: isComplete,
+    evaluatedWeightPct: evaluatedWeightPct,
+    totalPercentObtained: evaluatedWeightPct > 0 ? totalPercentObtained : null,
+    calculatedGrade: evaluatedWeightPct > 0 ? totalContribution : null,
+    pendingCriteria: pendingCriteria,
+    breakdown: breakdown
+  };
 }
 
 /**
@@ -1752,8 +1911,9 @@ function evalValidateStudentEligibilityForClosure_(studentId, ciclo, grupo, t, l
       var g = (rec.authorizedGrade !== null && rec.authorizedGrade !== undefined && rec.authorizedGrade !== '')
         ? Number(rec.authorizedGrade)
         : null;
-      if (g === null || isNaN(g) || g < 0 || g > 10) {
-        motivos.push('Calificación no autorizada o fuera de rango (0.00-10.00) en "' + campo + '"');
+      var scaleCheck = validateOfficialDefinitiveGrade_(g);
+      if (!scaleCheck.valid) {
+        motivos.push(scaleCheck.reason + ' (campo "' + campo + '")');
       } else if (!rec.authorizedPor || !rec.authorizedAt) {
         motivos.push('Falta sello de autorización docente en el campo "' + campo + '"');
       }

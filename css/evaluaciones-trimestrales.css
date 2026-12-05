@@ -8,7 +8,7 @@
  *   para el módulo de Evaluaciones Trimestrales (Etapas 1 a 7B).
  * 
  * FECHA DE CREACIÓN: 27/11/2026
- * FECHA DE ÚLTIMA MODIFICACIÓN: 27/11/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
  * 
  * ÍNDICE DE SECCIONES:
  *   1. Selector de Periodo y Trimestres (Etapa 1).
@@ -18,6 +18,7 @@
  *   5. Desempeño integral (23 indicadores) y mensajes (Etapa 6).
  *   6. Indicadores de sincronización y alertas (Etapa 7A).
  *   7. Cierre trimestral, bloqueo, reapertura justificada e historial (Etapa 7B).
+ *   8. Desglose ponderado por rubro, diferenciación de calificaciones y responsividad (Etapa 7B).
  * 
  * DEPENDENCIAS:
  *   Variables institucionales globales (--navy, --teal, --blue, --line, --shadow).
@@ -27,6 +28,9 @@
  *   - 27/11/2026 (Etapa 7A.3): Indicadores de sincronización atómica y alertas de migración de borradores.
  *   - 27/11/2026 (Etapa 7B): Estilos para cierre individual/grupal, bloqueo visual con candado,
  *     banners de evaluación cerrada y en corrección, modales de vista previa y botones táctiles >= 44x44px.
+ *   - 05/12/2026 (Modificación funcional — Etapa 7B Mejora de Cálculo Ponderado): Estilos para
+ *     tabla de desglose ponderado de 5 columnas, banda de 3 calificaciones (Calculada, Ajustada y
+ *     Definitiva autorizada), badges de origen/estado, alertas de revisión de escala y vistas responsivas.
  * ============================================================================
  */
 
@@ -2567,5 +2571,414 @@
   }
   .eval-custom-modal-footer .btn {
     width: 100%;
+  }
+}
+
+/* ============================================================================
+ * SECCIÓN 8: DESGLOSE PONDERADO POR RUBRO Y DIFERENCIACIÓN DE CALIFICACIONES
+ * ============================================================================ */
+
+.eval-ind-subjects-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.eval-summary-fields-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.eval-ind-mode-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.eval-ind-mode-select {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--navy);
+  background: #f8fafc;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 3px 8px;
+  cursor: pointer;
+}
+
+.eval-three-grades-strip {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin: 10px 0;
+}
+
+.eval-grade-tier {
+  background: #f8fafc;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.eval-grade-tier.is-active {
+  background: #fffbeb;
+  border-color: #fcd34d;
+}
+
+.eval-grade-tier.is-authorized {
+  background: #edf8f1;
+  border-color: #86efac;
+}
+
+.eval-grade-tier.is-warning {
+  background: #fff7ed;
+  border-color: #fdba74;
+}
+
+.eval-tier-label {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--muted);
+}
+
+.eval-tier-value {
+  font-size: 20px;
+  font-weight: 900;
+  color: var(--navy);
+  line-height: 1.15;
+}
+
+.eval-grade-tier.is-authorized .eval-tier-value {
+  color: #166534;
+}
+
+.eval-grade-tier.is-warning .eval-tier-value {
+  color: #b45309;
+}
+
+.eval-tier-sub {
+  font-size: 10px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.eval-scale-review-banner {
+  background: #fff7ed;
+  border: 1px solid #fdba74;
+  color: #9a3412;
+  font-size: 11px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  margin-bottom: 8px;
+  line-height: 1.35;
+}
+
+.eval-pending-criteria-banner {
+  background: #fefce8;
+  border: 1px solid #fde047;
+  color: #854d0e;
+  font-size: 11px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  margin-bottom: 8px;
+  line-height: 1.35;
+}
+
+.eval-breakdown-scroll {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #ffffff;
+}
+
+.eval-weighted-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  min-width: 440px;
+}
+
+.eval-weighted-table.compact {
+  font-size: 11px;
+  min-width: 380px;
+}
+
+.eval-weighted-table th {
+  background: #f1f5f9;
+  color: var(--navy);
+  font-weight: 700;
+  padding: 7px 8px;
+  text-align: left;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+
+.eval-weighted-table td {
+  padding: 6px 8px;
+  border-bottom: 1px solid #f1f5f9;
+  vertical-align: middle;
+}
+
+.eval-weighted-table .eval-col-num {
+  text-align: center;
+  white-space: nowrap;
+}
+
+.eval-weighted-table .eval-col-contrib {
+  font-weight: 800;
+  color: var(--teal);
+}
+
+.eval-weighted-table .eval-row-na {
+  opacity: 0.62;
+  background: #fafbfc;
+}
+
+.eval-weighted-table .eval-row-pending {
+  background: #fffdf2;
+}
+
+.eval-breakdown-total-row td {
+  background: #eef6f9;
+  border-top: 2px solid #cbd5e1;
+  border-bottom: none;
+  color: var(--navy);
+}
+
+.eval-rubric-input-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  justify-content: center;
+}
+
+.eval-rubric-input {
+  width: 64px;
+  min-height: 32px;
+  text-align: center;
+  font-weight: 800;
+  font-size: 12px;
+  color: var(--navy);
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  padding: 3px 6px;
+  background: #ffffff;
+}
+
+.eval-rubric-input:focus {
+  outline: 2px solid var(--teal);
+  border-color: var(--teal);
+}
+
+.eval-rubric-input.cell-empty {
+  background: #fffbeb;
+  border-color: #fcd34d;
+}
+
+.eval-rubric-input.cell-zero {
+  background: #fef2f2;
+  border-color: #fca5a5;
+  color: #b91c1c;
+}
+
+.eval-rubric-reset-btn {
+  border: 1px solid var(--line);
+  background: #f8fafc;
+  color: var(--navy);
+  border-radius: 5px;
+  width: 24px;
+  height: 24px;
+  cursor: pointer;
+  font-size: 12px;
+  line-height: 1;
+  padding: 0;
+}
+
+.eval-rubric-reset-btn:hover {
+  background: #e2e8f0;
+}
+
+.eval-origin-pill {
+  display: inline-block;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.eval-origin-pill.origin-auto {
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+
+.eval-origin-pill.origin-manual {
+  background: #eef8f8;
+  color: #0d8389;
+}
+
+.eval-origin-pill.origin-pending {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.eval-origin-pill.origin-na {
+  background: #f1f5f9;
+  color: #64748b;
+}
+
+.eval-micro-tag {
+  display: inline-block;
+  font-size: 9px;
+  font-weight: 800;
+  padding: 1px 5px;
+  border-radius: 4px;
+  margin-left: 4px;
+  text-transform: uppercase;
+}
+
+.eval-micro-tag.tag-zero {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+.eval-micro-tag.tag-pending {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.eval-pending-dash {
+  font-size: 11px;
+  font-weight: 700;
+  color: #b45309;
+}
+
+.eval-grade-val.is-zero {
+  color: #b91c1c;
+  font-weight: 800;
+}
+
+.eval-total-note {
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.eval-total-note.is-complete {
+  color: #166534;
+}
+
+.eval-total-note.is-partial {
+  color: #b45309;
+}
+
+.eval-ind-subject-footer {
+  display: flex;
+  gap: 8px;
+  justify-content: space-between;
+  align-items: center;
+  padding-top: 10px;
+  margin-top: 10px;
+  border-top: 1px solid var(--line);
+  flex-wrap: wrap;
+}
+
+.eval-grupal-micro {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--muted);
+  margin-top: 2px;
+  white-space: nowrap;
+}
+
+.eval-grupal-detail-row td {
+  background: #f8fafc;
+  padding: 12px !important;
+}
+
+.eval-grupal-breakdown-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.eval-grupal-breakdown-card {
+  background: #ffffff;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px;
+}
+
+.eval-grupal-breakdown-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 6px;
+  font-size: 12px;
+  color: var(--navy);
+}
+
+.eval-summary-field-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  text-align: left;
+}
+
+.eval-summary-tiers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.eval-summary-tiers b {
+  font-size: 11px !important;
+  color: var(--navy);
+}
+
+.eval-summary-review-note {
+  font-size: 11px;
+  color: #9a3412;
+  background: #fff7ed;
+  border: 1px solid #fdba74;
+  border-radius: 6px;
+  padding: 5px 7px;
+}
+
+.eval-summary-details summary {
+  cursor: pointer;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--teal);
+  user-select: none;
+}
+
+@media (max-width: 1024px) {
+  .eval-ind-subjects-grid,
+  .eval-summary-fields-grid,
+  .eval-grupal-breakdown-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .eval-three-grades-strip {
+    grid-template-columns: 1fr;
+  }
+  .eval-rubric-input {
+    width: 58px;
+    min-height: 36px;
   }
 }

@@ -122,6 +122,17 @@
  *     * Corrección de precedencia y persistencia en ajustes manuales ('saveManualAdjustmentFromUI' con
  *       'isDirty: true', 'getStudentFieldData', 'renderCalculoPreliminar') y del contador de borradores
  *       en 'prepareDraftMigrationPreview' para contabilizar únicamente registros válidos no vacíos.
+ *   - 05/12/2026 (Modificación funcional — Etapa 7B Mejora de Cálculo Ponderado y Presentación):
+ *     * Conversión automática sin redondeos intermedios ('computeCriterionMetrics'): Porcentaje obtenido =
+ *       (calificación / 10) × ponderación; Aportación = calificación × (ponderación / 100); Calificación
+ *       calculada = suma de aportaciones de rubros activos.
+ *     * Eliminación de la suma implícita como cero para criterios pendientes o sin información y bloqueo
+ *       de autorización definitiva mientras existan criterios obligatorios pendientes (causa raíz de 4.59/4.29).
+ *     * Diferenciación visual explícita entre Calificación calculada, Ajustada por el docente y Definitiva
+ *       autorizada, identificando sin alterar automáticamente calificaciones previas fuera de escala oficial (5–10 enteros).
+ *     * Tabla de desglose ponderado de 5 columnas + origen/estado integrada en Captura Individual, Captura
+ *       Grupal, Cálculo Preliminar y Resumen de Evaluación, soportando modalidades Asistida, Manual (por rubro)
+ *       y Mixta con recálculo inmediato y solicitud explícita de nueva autorización ante modificaciones.
  * ============================================================================
  */
 
@@ -737,10 +748,16 @@
    */
   function isValidCapturaDraftRecord(rec) {
     if (!rec || typeof rec !== 'object' || Array.isArray(rec)) return false;
+    const hasManualRubrics = Boolean(
+      rec.manualRubrics &&
+      typeof rec.manualRubrics === 'object' &&
+      Object.values(rec.manualRubrics).some(v => isValidEvalGradeValue(v))
+    );
     return (
       isValidEvalGradeValue(rec.manualExam) ||
       isValidEvalGradeValue(rec.manualGrade) ||
       isValidEvalGradeValue(rec.adjustedGrade) ||
+      hasManualRubrics ||
       (rec.isAuthorized === true && isValidEvalGradeValue(rec.authorizedGrade))
     );
   }
@@ -4015,10 +4032,107 @@
      * Formateo visual estricto a 2 decimales sin sesgo IEEE-754 (ej. 8.4950 -> 8.50)
      */
     formatGrade(value) {
-      if (value === null || value === undefined || isNaN(value)) return '—';
+      if (value === null || value === undefined || value === '' || isNaN(value)) return '—';
       const num = Number(value);
       const rounded = Number(Math.round(Number(num + 'e2')) + 'e-2');
       return rounded.toFixed(2);
+    },
+
+    /**
+     * TÍTULO: Formateo visual limpio de porcentaje obtenido
+     * NOMBRE TÉCNICO: formatPercent
+     * FECHA DE CREACIÓN: 05/12/2026
+     * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+     * QUÉ HACE: Formatea puntos porcentuales obtenidos (ej. 40 -> '40%', 37.5 -> '37.5%', 87.25 -> '87.25%').
+     * PARÁMETROS: @param {number|null} value Puntos porcentuales obtenidos.
+     * RESULTADO: @return {string}
+     * HISTORIAL: - 05/12/2026 (Modificación funcional — Etapa 7B): Creación inicial.
+     */
+    formatPercent(value) {
+      if (value === null || value === undefined || value === '' || isNaN(value)) return '—';
+      const num = Number(value);
+      const rounded = Number(Math.round(Number(num + 'e2')) + 'e-2');
+      if (Math.abs(rounded - Math.round(rounded)) < 1e-9) {
+        return `${Math.round(rounded)}%`;
+      }
+      return `${Number(rounded.toFixed(2))}%`;
+    },
+
+    /**
+     * TÍTULO: Cálculo exacto de porcentaje obtenido y aportación ponderada por rubro
+     * NOMBRE TÉCNICO: computeCriterionMetrics
+     * FECHA DE CREACIÓN: 05/12/2026
+     * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+     *
+     * QUÉ HACE:
+     *   Aplica las fórmulas oficiales sin redondeos intermedios:
+     *   - Porcentaje obtenido = (calificación / 10) × ponderación
+     *   - Aportación a la calificación final = calificación × (ponderación / 100)
+     *
+     * PARÁMETROS:
+     *   @param {number|null} grade10 Calificación obtenida en escala 0 a 10.
+     *   @param {number} weightPct Ponderación asignada del rubro (0 a 100).
+     * RESULTADO: @return {{ grade10: number|null, percentObtained: number|null, contribution: number|null }}
+     * HISTORIAL:
+     *   - 05/12/2026 (Modificación funcional — Etapa 7B): Creación inicial.
+     */
+    computeCriterionMetrics(grade10, weightPct) {
+      const w = Number(weightPct) || 0;
+      if (w <= 0 || grade10 === null || grade10 === undefined || grade10 === '' || isNaN(Number(grade10))) {
+        return { grade10: null, percentObtained: null, contribution: null };
+      }
+      const g = Number(grade10);
+      if (!isFinite(g) || g < 0 || g > 10) {
+        return { grade10: null, percentObtained: null, contribution: null };
+      }
+      const percentObtained = (g / 10) * w;
+      const contribution = g * (w / 100);
+      return { grade10: g, percentObtained, contribution };
+    },
+
+    /**
+     * TÍTULO: Verificación de escala oficial definitiva para 4.° de primaria (5 a 10 en enteros)
+     * NOMBRE TÉCNICO: evaluateOfficialScale
+     * FECHA DE CREACIÓN: 05/12/2026
+     * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+     *
+     * QUÉ HACE:
+     *   Identifica si una calificación definitiva autorizada cumple con la escala oficial de
+     *   4.° grado de primaria (enteros de 5 a 10) sin modificar automáticamente registros previos.
+     *
+     * PARÁMETROS:
+     *   @param {number|null} grade Calificación autorizada o propuesta.
+     *   @param {boolean} isAuthorized Si ya cuenta con autorización docente previa.
+     * RESULTADO: @return {{ isOfficialScale: boolean, requiresReview: boolean, reason: string }}
+     * HISTORIAL:
+     *   - 05/12/2026 (Modificación funcional — Etapa 7B): Creación inicial.
+     */
+    evaluateOfficialScale(grade, isAuthorized = false) {
+      if (grade === null || grade === undefined || grade === '' || isNaN(Number(grade))) {
+        return { isOfficialScale: false, requiresReview: false, reason: '' };
+      }
+      const n = Number(grade);
+      const isBelowMin = n < 5;
+      const isAboveMax = n > 10;
+      const isInteger = Math.abs(n - Math.round(n)) < 1e-9;
+      const isOfficialScale = !isBelowMin && !isAboveMax && isInteger;
+
+      let reason = '';
+      if (isBelowMin) {
+        reason = 'Calificación inferior a 5 (fuera de escala oficial de 4.° de primaria: 5 a 10 enteros). Requiere revisión docente.';
+      } else if (isAboveMax) {
+        reason = 'Calificación superior a 10 (fuera de escala oficial). Requiere revisión docente.';
+      } else if (!isInteger) {
+        reason = 'Calificación con decimales (escala oficial definitiva de 4.° de primaria: números enteros de 5 a 10). Requiere revisión docente.';
+      }
+
+      return {
+        isOfficialScale,
+        requiresReview: Boolean(isAuthorized && !isOfficialScale),
+        isBelowMin,
+        isInteger,
+        reason
+      };
     },
 
     /**
@@ -4309,118 +4423,292 @@
     },
 
     /**
-     * Cálculo de Calificación por Campo Formativo
+     * TÍTULO: Cálculo ponderado de calificación por Campo Formativo en las 3 modalidades
+     * NOMBRE TÉCNICO: calculateSubjectGrade
+     * FECHA DE CREACIÓN: 27/11/2026
+     * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+     *
+     * QUÉ HACE:
+     *   Calcula para cada rubro activo el porcentaje obtenido ((calif / 10) × ponderación) y su
+     *   aportación a la calificación final (calif × (ponderación / 100)) sin redondeos intermedios.
+     *   Distingue Cero registrado (0.00), Pendiente (sin evaluar, jamás convertido en cero ni
+     *   redistribuido) y No aplica (ponderación 0% o excluido). Soporta Asistida, Manual (por rubro
+     *   o calificación directa heredada) y Mixta.
+     *
+     * PARÁMETROS:
+     *   @param {Object} params studentId, subject, percentages, criteriaResults, mode, manualGrade, manualRubrics, manualAdjustment.
+     * RESULTADO: @return {Object} Resultado completo con breakdown, totales, banderas de pendientes y canAuthorize.
+     * HISTORIAL DE MODIFICACIONES:
+     *   - 27/11/2026: Creación inicial.
+     *   - 05/12/2026 (Modificación funcional — Etapa 7B Mejora de Cálculo Ponderado):
+     *     * Conversión exacta sin redondeos intermedios (percentObtained y contribution).
+     *     * Soporte de captura manual por rubro ('manualRubrics') en Manual y Mixta.
+     *     * Bloqueo estricto de autorización ('canAuthorize: false') cuando existan rubros obligatorios pendientes.
+     *     * Registro explícito de 'evaluatedWeightPct', 'totalPercentObtained' y 'pendingCriteria'.
      */
-    calculateSubjectGrade({ studentId, subject, percentages, criteriaResults, mode = 'mixta', manualGrade = null, manualAdjustment = null }) {
-      if (mode === 'manual') {
-        if (manualGrade !== null && manualGrade !== undefined && manualGrade !== '') {
-          const mg = Number(manualGrade);
-          if (!isNaN(mg) && mg >= 0 && mg <= 10) {
-            return {
-              mode: 'manual',
-              subject,
-              finalGrade: mg,
-              displayGrade: this.formatGrade(mg),
-              status: 'VALIDO_MANUAL',
-              isComplete: true,
-              hasPending: false,
-              breakdown: {}
+    calculateSubjectGrade({ studentId, subject, percentages, criteriaResults, mode = 'mixta', manualGrade = null, manualRubrics = null, manualAdjustment = null }) {
+      const normalizedMode = (mode === 'manual' || mode === 'asistida' || mode === 'mixta') ? mode : 'mixta';
+      const pctVal = this.validatePercentages(percentages);
+      const allCriteriaKeys = ['tareas', 'actividades', 'examen', 'conducta', 'participacion', 'asistencia', 'puntualidad'];
+      const rubricsMap = (manualRubrics && typeof manualRubrics === 'object') ? manualRubrics : {};
+      const hasAnyManualRubric = Object.values(rubricsMap).some(v => v !== null && v !== undefined && v !== '' && !isNaN(Number(v)));
+
+      // Compatibilidad con borradores previos en modo manual directo sin desglose por rubro
+      if (normalizedMode === 'manual' && !hasAnyManualRubric && manualGrade !== null && manualGrade !== undefined && manualGrade !== '') {
+        const mg = Number(manualGrade);
+        if (!isNaN(mg) && isFinite(mg) && mg >= 0 && mg <= 10) {
+          const breakdownLegacy = {};
+          for (const crit of allCriteriaKeys) {
+            const w = Number(percentages?.[crit]) || 0;
+            breakdownLegacy[crit] = {
+              weightPct: w,
+              grade10: null,
+              percentObtained: null,
+              contribution: null,
+              status: w === 0 ? 'NO_APLICA' : 'MANUAL_DIRECTA',
+              origin: w === 0 ? 'no_aplica' : 'manual',
+              originLabel: w === 0 ? 'No aplica (0%)' : 'Captura manual directa',
+              result: { status: w === 0 ? 'NO_APLICA' : 'VALIDO', score: null, normalized10: null }
             };
           }
+          const hasAdj = manualAdjustment && manualAdjustment.adjustedGrade !== undefined && manualAdjustment.adjustedGrade !== null && !isNaN(Number(manualAdjustment.adjustedGrade));
+          const finalVal = hasAdj ? Number(manualAdjustment.adjustedGrade) : mg;
+          return {
+            mode: 'manual',
+            subject,
+            studentId,
+            originalCalculated: mg,
+            calculatedGrade: mg,
+            totalPercentObtained: mg * 10,
+            evaluatedWeightPct: 100,
+            finalGrade: finalVal,
+            displayGrade: this.formatGrade(finalVal),
+            isAdjusted: hasAdj,
+            manualAdjustment: hasAdj ? manualAdjustment : null,
+            status: 'VALIDO_MANUAL',
+            isComplete: true,
+            canAuthorize: true,
+            hasPending: false,
+            hasMissingInfo: false,
+            pendingCriteria: [],
+            breakdown: breakdownLegacy
+          };
         }
-        return {
-          mode: 'manual',
-          subject,
-          finalGrade: null,
-          displayGrade: '—',
-          status: 'PENDIENTE_MANUAL',
-          isComplete: false,
-          hasPending: true,
-          breakdown: {}
-        };
       }
 
-      const pctVal = this.validatePercentages(percentages);
       if (!pctVal.isValid) {
         return {
-          mode,
+          mode: normalizedMode,
           subject,
+          studentId,
+          originalCalculated: null,
+          calculatedGrade: null,
+          totalPercentObtained: null,
+          evaluatedWeightPct: 0,
           finalGrade: null,
           displayGrade: '—',
+          isAdjusted: false,
+          manualAdjustment: null,
           status: 'ERROR_CONFIGURACION',
           isComplete: false,
+          canAuthorize: false,
+          hasPending: true,
+          hasMissingInfo: true,
+          pendingCriteria: [],
           error: `Los porcentajes no suman 100% (Suma actual: ${pctVal.sum}%)`,
           breakdown: {}
         };
       }
 
-      let totalWeightedSum = 0;
+      let totalContribution = 0;
+      let totalPercentObtained = 0;
+      let evaluatedWeightPct = 0;
       let hasPending = false;
       let hasMissingInfo = false;
+      let hasWeightError = false;
+      const pendingCriteria = [];
       const breakdown = {};
+      const critNameMap = {};
+      CRITERIOS_CATALOGO.forEach(c => { critNameMap[c.id] = c.nombre; });
 
-      const activeCriteria = pctVal.activeCriteria;
-
-      for (const crit of activeCriteria) {
+      for (const crit of allCriteriaKeys) {
         const weightPct = Number(percentages[crit]) || 0;
-        const res = criteriaResults[crit] || { status: 'SIN_INFORMACION', score: null };
+        const autoRes = (criteriaResults && criteriaResults[crit])
+          ? criteriaResults[crit]
+          : { status: 'SIN_INFORMACION', score: null, normalized10: null };
 
-        breakdown[crit] = {
-          weightPct,
-          result: res,
-          contribution: 0
-        };
+        if (weightPct <= 0) {
+          breakdown[crit] = {
+            weightPct: 0,
+            grade10: null,
+            percentObtained: null,
+            contribution: null,
+            status: 'NO_APLICA',
+            origin: 'no_aplica',
+            originLabel: 'No aplica (0%)',
+            result: { status: 'NO_APLICA', score: null, normalized10: null },
+            originalAutoResult: autoRes
+          };
+          continue;
+        }
 
-        if (res.hasPending || res.status === 'PENDIENTE') {
+        // Resolver valor efectivo según modalidad (sin modificar registros originales)
+        const rawManualVal = rubricsMap[crit];
+        const hasManualOverride = rawManualVal !== undefined && rawManualVal !== null && rawManualVal !== '' && !isNaN(Number(rawManualVal)) && Number(rawManualVal) >= 0 && Number(rawManualVal) <= 10;
+
+        let effectiveRes = autoRes;
+        let origin = crit === 'examen' ? 'examen_capturado' : 'registro_original';
+        let originLabel = crit === 'examen' ? 'Examen capturado' : 'Registro original';
+
+        if (normalizedMode === 'manual') {
+          if (hasManualOverride) {
+            const mNum = Number(rawManualVal);
+            effectiveRes = {
+              status: mNum === 0 ? 'CERO_REGISTRADO' : 'VALIDO',
+              score: mNum * 10,
+              normalized10: mNum,
+              hasPending: false
+            };
+            origin = 'manual';
+            originLabel = 'Captura manual';
+          } else if (crit === 'examen' && (autoRes.status === 'VALIDO' || autoRes.status === 'CERO_REGISTRADO')) {
+            effectiveRes = autoRes;
+            origin = 'manual';
+            originLabel = 'Captura manual';
+          } else {
+            effectiveRes = { status: 'PENDIENTE', score: null, normalized10: null, hasPending: true };
+            origin = 'manual';
+            originLabel = 'Pendiente de captura manual';
+          }
+        } else if (normalizedMode === 'mixta') {
+          if (hasManualOverride) {
+            const mNum = Number(rawManualVal);
+            effectiveRes = {
+              status: mNum === 0 ? 'CERO_REGISTRADO' : 'VALIDO',
+              score: mNum * 10,
+              normalized10: mNum,
+              hasPending: false
+            };
+            origin = 'mixta_manual';
+            originLabel = crit === 'examen' ? 'Examen capturado' : 'Captura docente (Mixta)';
+          }
+        }
+        // En modalidad 'asistida' siempre se utiliza autoRes (registro original + examen capturado)
+
+        if (effectiveRes.status === 'ERROR_PONDERACION' || effectiveRes.hasInvalidWeight) {
+          hasWeightError = true;
+        }
+
+        const critHasPendingSubitems = Boolean(effectiveRes.hasPending || effectiveRes.status === 'PENDIENTE');
+        if (critHasPendingSubitems) {
           hasPending = true;
         }
 
-        if (res.status === 'VALIDO' || res.status === 'CERO_REGISTRADO') {
-          const contribution = (res.score * (weightPct / 100)) / 10;
-          breakdown[crit].contribution = contribution;
-          totalWeightedSum += contribution;
+        if (effectiveRes.status === 'VALIDO' || effectiveRes.status === 'CERO_REGISTRADO') {
+          const grade10 = (effectiveRes.normalized10 !== undefined && effectiveRes.normalized10 !== null && !isNaN(Number(effectiveRes.normalized10)))
+            ? Number(effectiveRes.normalized10)
+            : Number(effectiveRes.score) / 10;
+
+          const metrics = this.computeCriterionMetrics(grade10, weightPct);
+          breakdown[crit] = {
+            weightPct,
+            grade10: metrics.grade10,
+            percentObtained: metrics.percentObtained,
+            contribution: metrics.contribution,
+            status: effectiveRes.status,
+            hasPendingSubitems: Boolean(effectiveRes.hasPending),
+            origin,
+            originLabel,
+            result: effectiveRes,
+            originalAutoResult: autoRes,
+            isManualOverride: (normalizedMode === 'mixta' && hasManualOverride) || (normalizedMode === 'manual' && hasManualOverride)
+          };
+
+          if (metrics.contribution !== null) {
+            totalContribution += metrics.contribution;
+            totalPercentObtained += metrics.percentObtained;
+            evaluatedWeightPct += weightPct;
+          }
+
+          if (effectiveRes.hasPending) {
+            pendingCriteria.push({
+              id: crit,
+              nombre: critNameMap[crit] || crit,
+              weightPct,
+              status: 'ACTIVIDADES_PENDIENTES'
+            });
+          }
         } else {
+          // Criterio pendiente o sin información: JAMÁS convertir a cero ni redistribuir ponderación
           hasMissingInfo = true;
+          hasPending = true;
+          pendingCriteria.push({
+            id: crit,
+            nombre: critNameMap[crit] || crit,
+            weightPct,
+            status: effectiveRes.status || 'SIN_INFORMACION'
+          });
+          breakdown[crit] = {
+            weightPct,
+            grade10: null,
+            percentObtained: null,
+            contribution: null,
+            status: effectiveRes.status || 'SIN_INFORMACION',
+            hasPendingSubitems: false,
+            origin,
+            originLabel,
+            result: effectiveRes,
+            originalAutoResult: autoRes,
+            isManualOverride: false
+          };
         }
       }
 
-      const calculatedGrade = totalWeightedSum;
+      const hasAnyValid = evaluatedWeightPct > 0;
+      const calculatedGrade = hasAnyValid ? totalContribution : null;
+      const isComplete = !hasWeightError && !hasMissingInfo && !hasPending && hasAnyValid && Math.abs(evaluatedWeightPct - 100) < this.TOLERANCIA_DECIMAL;
 
       let finalGrade = calculatedGrade;
       let isAdjusted = false;
-
-      if (manualAdjustment && manualAdjustment.adjustedGrade !== undefined && manualAdjustment.adjustedGrade !== null) {
+      if (manualAdjustment && manualAdjustment.adjustedGrade !== undefined && manualAdjustment.adjustedGrade !== null && manualAdjustment.adjustedGrade !== '') {
         const adj = Number(manualAdjustment.adjustedGrade);
-        if (!isNaN(adj) && adj >= 0 && adj <= 10) {
+        if (!isNaN(adj) && isFinite(adj) && adj >= 0 && adj <= 10) {
           finalGrade = adj;
           isAdjusted = true;
         }
       }
 
-      const hasAnyValid = activeCriteria.some(crit => {
-        const res = criteriaResults[crit];
-        return res && (res.status === 'VALIDO' || res.status === 'CERO_REGISTRADO');
-      });
-
-      const isComplete = !hasMissingInfo && !hasPending && hasAnyValid;
-
-      if (!isComplete && !hasAnyValid && !isAdjusted) {
-        finalGrade = null;
+      let status = 'INCOMPLETO';
+      if (hasWeightError) {
+        status = 'ERROR_PONDERACION';
+      } else if (isComplete) {
+        status = normalizedMode === 'manual' ? 'VALIDO_MANUAL' : 'COMPLETO';
+      } else if (hasPending) {
+        status = 'PRELIMINAR_CON_PENDIENTES';
       }
 
+      // Impedir autorización definitiva cuando existan criterios obligatorios pendientes de resolver
+      const canAuthorize = Boolean(isComplete && !hasWeightError && pendingCriteria.length === 0);
+
       return {
-        mode,
+        mode: normalizedMode,
         subject,
         studentId,
         originalCalculated: calculatedGrade,
+        calculatedGrade,
+        totalPercentObtained: hasAnyValid ? totalPercentObtained : null,
+        evaluatedWeightPct,
+        isPartial: hasAnyValid && !isComplete,
         finalGrade,
         displayGrade: this.formatGrade(finalGrade),
         isAdjusted,
         manualAdjustment: isAdjusted ? manualAdjustment : null,
-        status: isComplete ? 'COMPLETO' : (hasPending ? 'PRELIMINAR_CON_PENDIENTES' : 'INCOMPLETO'),
+        status,
         isComplete,
+        canAuthorize,
         hasPending,
         hasMissingInfo,
+        pendingCriteria,
         breakdown
       };
     },
@@ -4611,7 +4899,7 @@
 
     const existingCapMatch = findScopedSubjectEntry(evalState.capturaStore, studentId, subject, t);
     if (existingCapMatch.value) {
-      setStudentFieldData(studentId, subject, {
+      applyGradeEditWithReauthCheck(studentId, subject, {
         adjustedGrade: numGrade,
         adjustmentReason: reasonText
       }, t);
@@ -4726,87 +5014,17 @@
       }
     }
 
-    // 4. Recuperación de datos para el cálculo
-    const raw = getRawActivities();
-    const sel = getCurrentActivitySelection(t);
-    const activitiesInPeriod = raw.classes.filter(a => isActivityInPeriod(a, t));
-    const evaluations = raw.evaluations;
-
+    // 4. Cálculo unificado (misma fuente de verdad que Captura Individual, Grupal y Resumen)
     const ALL_FIELDS = [
       'Lenguajes',
       'Saberes y Pensamiento Científico',
       'Ética, Naturaleza y Sociedades',
       'De lo Humano y lo Comunitario'
     ];
-
-    const subjectGrades = {};
-
-    ALL_FIELDS.forEach(field => {
-      // Filtrar actividades seleccionadas de este campo formativo
-      const fieldActs = activitiesInPeriod.filter(a => 
-        (a.materia === field) && sel.selectedIds.includes(String(a.id))
-      );
-
-      // Calcular criterios
-      const tasksRes = EvaluacionEngine.calculateTasksCriterion(currentStudent.id, fieldActs, evaluations, {
-        weightMode: sel.weightMode,
-        customWeights: sel.customWeights,
-        exclusions: sel.exclusions
-      });
-
-      const actClassRes = EvaluacionEngine.calculateTasksCriterion(currentStudent.id, [], evaluations, {
-        weightMode: sel.weightMode,
-        customWeights: sel.customWeights,
-        exclusions: sel.exclusions
-      });
-
-      const conductRes = EvaluacionEngine.calculateConductCriterion(currentStudent.id, evaluations);
-      const partRes = EvaluacionEngine.calculateParticipationCriterion(currentStudent.id, evaluations);
-
-      // Recuperar examen, ajuste manual, modalidad y autorización desde borradores/estado vigente
-      const fieldData = getStudentFieldData(currentStudent.id, field, t);
-      const examRes = EvaluacionEngine.calculateExamCriterion(fieldData.manualExam);
-
-      const criteriaResults = {
-        tareas: tasksRes,
-        actividades: actClassRes,
-        examen: examRes,
-        conducta: conductRes,
-        participacion: partRes,
-        asistencia: { status: 'PENDIENTE', score: null },
-        puntualidad: { status: 'PENDIENTE', score: null }
-      };
-
-      const manualAdjustment = (fieldData.adjustedGrade !== null && fieldData.adjustedGrade !== undefined)
-        ? {
-            adjustedGrade: fieldData.adjustedGrade,
-            reason: fieldData.adjustmentReason || ''
-          }
-        : null;
-
-      const calcRes = EvaluacionEngine.calculateSubjectGrade({
-        studentId: currentStudent.id,
-        subject: field,
-        percentages,
-        criteriaResults,
-        mode: evalState.calcMode || fieldData.mode || 'mixta',
-        manualGrade: fieldData.manualGrade,
-        manualAdjustment
-      });
-
-      calcRes.isAuthorized = fieldData.isAuthorized === true;
-      calcRes.authorizedGrade = fieldData.authorizedGrade;
-      calcRes.manualExam = fieldData.manualExam;
-      calcRes.fieldData = fieldData;
-
-      if (calcRes.isAuthorized && isValidEvalGradeValue(calcRes.authorizedGrade)) {
-        calcRes.finalGrade = Number(calcRes.authorizedGrade);
-        calcRes.displayGrade = EvaluacionEngine.formatGrade(calcRes.finalGrade);
-        calcRes.status = 'COMPLETO';
-      }
-
-      subjectGrades[field] = calcRes;
+    const fullEval = calculateStudentFullEvaluation(currentStudent.id, t, {
+      overrideMode: evalState.calcMode || null
     });
+    const subjectGrades = fullEval.subjects;
 
     // 5. Renderizar los 4 campos formativos rápidos en #evalFourFieldsSummary
     const fourFieldsContainer = document.getElementById('evalFourFieldsSummary');
@@ -4815,25 +5033,26 @@
         const g = subjectGrades[f];
         const isCurrent = f === evalState.selectedSubject;
         const shortName = f.length > 18 ? f.slice(0, 15) + '…' : f;
+        const revFlag = g?.scaleReview?.requiresReview ? ' ⚠️' : '';
         return `
-          <div class="eval-field-pill-card ${isCurrent ? 'active' : ''}" data-action="eval-select-calc-field" data-field="${f}" title="${f}">
+          <div class="eval-field-pill-card ${isCurrent ? 'active' : ''}" data-action="eval-select-calc-field" data-field="${f}" title="${escapeHtml(f)}${g?.scaleReview?.requiresReview ? ' — ' + escapeHtml(g.scaleReview.reason) : ''}">
             <span>${shortName}</span>
-            <b>${g ? g.displayGrade : '—'}</b>
+            <b>${g ? g.displayGrade : '—'}${revFlag}</b>
           </div>
         `;
       }).join('');
     }
 
     // 6. Promedio general del trimestre
-    const trimAvgRes = EvaluacionEngine.calculateTrimesterAverage(subjectGrades);
+    const trimAvgRes = fullEval.trimesterAverage;
     const trimAvgEl = document.getElementById('evalCalcTrimesterAvg');
     if (trimAvgEl) {
-      trimAvgEl.textContent = trimAvgRes.isComplete 
-        ? trimAvgRes.displayAverage 
+      trimAvgEl.textContent = trimAvgRes.isComplete
+        ? trimAvgRes.displayAverage
         : (trimAvgRes.displayAverage !== '—' ? `${trimAvgRes.displayAverage} (Preliminar)` : 'Pendiente');
     }
 
-    // 7. Campo Formativo Seleccionado actualmente
+    // 7. Campo Formativo Seleccionado actualmente (diferenciando Calculada, Ajustada y Definitiva autorizada)
     const currentSubject = evalState.selectedSubject || 'Lenguajes';
     const currentSubGrade = subjectGrades[currentSubject];
 
@@ -4842,7 +5061,7 @@
 
     const gradeEl = document.getElementById('evalCalcFinalGrade');
     if (gradeEl) {
-      gradeEl.textContent = currentSubGrade ? currentSubGrade.displayGrade : '0.00';
+      gradeEl.textContent = currentSubGrade ? currentSubGrade.displayGrade : '—';
     }
 
     const statusBadge = document.getElementById('evalCalcStatusBadge');
@@ -4851,12 +5070,21 @@
 
     if (currentSubGrade) {
       if (statusBadge) {
-        if (currentSubGrade.status === 'COMPLETO' || currentSubGrade.status === 'VALIDO_MANUAL') {
+        if (currentSubGrade.isAuthorized && currentSubGrade.scaleReview?.requiresReview) {
+          statusBadge.className = 'eval-status-pill status-review';
+          statusBadge.textContent = '⚠️ Autorizada · Requiere revisión';
+        } else if (currentSubGrade.isAuthorized) {
           statusBadge.className = 'eval-status-pill status-completed';
-          statusBadge.textContent = 'Calculado definitivo';
+          statusBadge.textContent = '✓ Definitiva autorizada';
+        } else if (currentSubGrade.fieldData?.needsReauthorization) {
+          statusBadge.className = 'eval-status-pill status-review';
+          statusBadge.textContent = 'Requiere nueva autorización';
+        } else if (currentSubGrade.status === 'COMPLETO' || currentSubGrade.status === 'VALIDO_MANUAL') {
+          statusBadge.className = 'eval-status-pill status-completed';
+          statusBadge.textContent = 'Calculada completa';
         } else if (currentSubGrade.status === 'PRELIMINAR_CON_PENDIENTES') {
           statusBadge.className = 'eval-status-pill status-review';
-          statusBadge.textContent = 'Preliminar con pendientes';
+          statusBadge.textContent = `Parcial (${currentSubGrade.evaluatedWeightPct || 0}% evaluado · con pendientes)`;
         } else {
           statusBadge.className = 'eval-status-pill status-pending';
           statusBadge.textContent = 'Incompleto';
@@ -4864,91 +5092,58 @@
       }
 
       if (adjustedBadge && noteEl) {
-        if (currentSubGrade.isAdjusted) {
-          adjustedBadge.style.display = 'inline-block';
-          noteEl.textContent = `Cálculo automático original: ${EvaluacionEngine.formatGrade(currentSubGrade.originalCalculated)} · Motivo: ${currentSubGrade.manualAdjustment?.reason || '—'}`;
-        } else {
-          adjustedBadge.style.display = 'none';
-          noteEl.textContent = '';
+        const calcLabel = EvaluacionEngine.formatGrade(currentSubGrade.calculatedGrade);
+        const adjLabel = currentSubGrade.isAdjusted ? EvaluacionEngine.formatGrade(currentSubGrade.manualAdjustment?.adjustedGrade) : 'Sin ajuste';
+        const authLabel = currentSubGrade.isAuthorized ? EvaluacionEngine.formatGrade(currentSubGrade.authorizedGrade) : 'Pendiente';
+        const parts = [
+          `Calculada: ${calcLabel}`,
+          `Ajustada docente: ${adjLabel}`,
+          `Definitiva autorizada: ${authLabel}`
+        ];
+        if (currentSubGrade.scaleReview?.requiresReview) {
+          parts.push(`⚠️ ${currentSubGrade.scaleReview.reason}`);
+        } else if (currentSubGrade.pendingCriteria && currentSubGrade.pendingCriteria.length > 0) {
+          const pendNames = currentSubGrade.pendingCriteria.map(p => `${p.nombre} (${p.weightPct}%)`).join(', ');
+          parts.push(`Pendientes obligatorios: ${pendNames}`);
         }
+        adjustedBadge.style.display = currentSubGrade.isAdjusted ? 'inline-block' : 'none';
+        noteEl.textContent = parts.join(' · ');
       }
 
       // Cargar en inputs de ajuste manual
       const gradeInput = document.getElementById('evalManualGradeInput');
       const reasonInput = document.getElementById('evalManualReasonInput');
       if (gradeInput) {
-        gradeInput.value = currentSubGrade.isAdjusted ? currentSubGrade.finalGrade : '';
+        gradeInput.value = currentSubGrade.isAdjusted ? currentSubGrade.manualAdjustment.adjustedGrade : '';
       }
       if (reasonInput) {
         reasonInput.value = currentSubGrade.manualAdjustment?.reason || '';
       }
     }
 
-    // 8. Tabla de desglose de criterios
+    // 8. Tabla de desglose ponderado de 5 columnas + origen/estado + fila Total
     const tbody = document.getElementById('evalBreakdownTableBody');
     if (tbody && currentSubGrade && currentSubGrade.breakdown) {
-      const criteriaList = [
-        { id: 'tareas', name: 'Tareas' },
-        { id: 'actividades', name: 'Actividades en clase' },
-        { id: 'examen', name: 'Examen escrito' },
-        { id: 'conducta', name: 'Conducta' },
-        { id: 'participacion', name: 'Participación' },
-        { id: 'asistencia', name: 'Asistencia' },
-        { id: 'puntualidad', name: 'Puntualidad' }
-      ];
-
-      tbody.innerHTML = criteriaList.map(c => {
-        const item = currentSubGrade.breakdown[c.id];
-        const weightPct = item ? item.weightPct : (percentages[c.id] || 0);
-        const res = item ? item.result : null;
-        const contrib = item ? item.contribution : 0;
-
-        let statusText = '—';
-        let statusClass = 'status-pending';
-        let detailText = 'Sin ponderación activa en este trimestre';
-
-        if (weightPct === 0) {
-          statusText = 'Desactivado (0%)';
-          statusClass = 'status-pending';
-          detailText = 'No se computa para la calificación';
-        } else if (!res || res.status === 'SIN_INFORMACION') {
-          statusText = 'Sin información';
-          statusClass = 'status-review';
-          detailText = c.id === 'examen' ? 'Examen pendiente de captura' : 'Sin registros válidos en el periodo';
-        } else if (res.status === 'PENDIENTE') {
-          statusText = 'Pendiente de revisión';
-          statusClass = 'status-review';
-          detailText = 'Existen actividades o registros pendientes';
-        } else if (res.status === 'CERO_REGISTRADO') {
-          statusText = 'Cero registrado (0%)';
-          statusClass = 'status-completed';
-          detailText = 'No entregada / 0 verificado';
-        } else if (res.status === 'VALIDO') {
-          statusText = 'Válido';
-          statusClass = 'status-completed';
-          if (c.id === 'tareas') {
-            detailText = `${res.validCount} de ${res.totalSelected} actividades seleccionadas`;
-          } else if (c.id === 'conducta' || c.id === 'participacion') {
-            detailText = `${res.count} registros evaluados`;
-          } else {
-            detailText = 'Registro verificado';
-          }
+      const parentTable = tbody.closest('table');
+      if (parentTable) {
+        const thead = parentTable.querySelector('thead');
+        if (thead) {
+          thead.innerHTML = `
+            <tr>
+              <th>Rubro o criterio</th>
+              <th style="text-align: center;">Ponderación (%)</th>
+              <th style="text-align: center;">Calificación (0–10)</th>
+              <th style="text-align: center;">Porcentaje obtenido</th>
+              <th style="text-align: center;">Aportación</th>
+              <th>Origen / Estado</th>
+            </tr>
+          `;
         }
-
-        const baseVal = (res && res.score !== null) ? `${EvaluacionEngine.formatGrade(res.score)}%` : '—';
-        const contribVal = (weightPct > 0 && res && res.score !== null) ? EvaluacionEngine.formatGrade(contrib) : '0.00';
-
-        return `
-          <tr>
-            <td><b>${c.name}</b></td>
-            <td style="text-align: center;"><span class="badge">${weightPct}%</span></td>
-            <td style="text-align: center; font-weight: 700;">${baseVal}</td>
-            <td style="text-align: center; font-weight: 800; color: var(--teal);">${contribVal}</td>
-            <td><span class="eval-status-pill ${statusClass}" style="font-size: 11px;">${statusText}</span></td>
-            <td style="font-size: 12px; color: var(--muted);">${detailText}</td>
-          </tr>
-        `;
-      }).join('');
+      }
+      tbody.innerHTML = renderWeightedBreakdownRowsHtml(currentSubGrade, percentages, {
+        interactive: false,
+        showZeroWeight: true
+      });
     }
 
     // 9. Renderizar trayectoria trimestral y promedio anual en #evalAnnualCardsRow
@@ -5042,13 +5237,20 @@
       mode: evalState.grupalMode || 'mixta',
       manualExam: null,
       manualGrade: null,
+      manualRubrics: {},
       adjustedGrade: null,
       adjustmentReason: '',
       authorizedGrade: null,
       isAuthorized: false,
       authorizedAt: null,
-      authorizedBy: null
+      authorizedBy: null,
+      needsReauthorization: false,
+      previousAuthorizedGrade: null
     }, stored || {});
+
+    merged.manualRubrics = (merged.manualRubrics && typeof merged.manualRubrics === 'object')
+      ? Object.assign({}, merged.manualRubrics)
+      : {};
 
     if (!isValidEvalGradeValue(merged.adjustedGrade) && adj && isValidEvalGradeValue(adj.adjustedGrade)) {
       merged.adjustedGrade = Number(adj.adjustedGrade);
@@ -5058,6 +5260,42 @@
     }
 
     return merged;
+  }
+
+  /**
+   * TÍTULO: Guardado de modificación de calificación con solicitud explícita de nueva autorización
+   * NOMBRE TÉCNICO: applyGradeEditWithReauthCheck
+   * FECHA DE CREACIÓN: 05/12/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+   *
+   * QUÉ HACE:
+   *   Aplica un cambio en examen, rubro manual, modalidad o ajuste de un campo formativo. Si el
+   *   campo ya estaba autorizado, conserva 'previousAuthorizedGrade', revoca 'isAuthorized' y
+   *   solicita explícitamente una nueva autorización docente sin alterar registros originales.
+   *
+   * PARÁMETROS:
+   *   @param {string} studentId Identificador del alumno.
+   *   @param {string} subject Campo formativo.
+   *   @param {Object} patch Cambios a aplicar en capturaStore.
+   *   @param {number} [trimester] Trimestre.
+   * RESULTADO: @return {boolean} true si requirió nueva autorización.
+   * HISTORIAL: - 05/12/2026 (Modificación funcional — Etapa 7B): Creación inicial.
+   */
+  function applyGradeEditWithReauthCheck(studentId, subject, patch, trimester = evalState.trimester) {
+    const existing = getStudentFieldData(studentId, subject, trimester);
+    const wasAuthorized = existing.isAuthorized === true;
+    const finalPatch = Object.assign({}, patch);
+    if (wasAuthorized) {
+      finalPatch.previousAuthorizedGrade = existing.authorizedGrade;
+      finalPatch.isAuthorized = false;
+      finalPatch.authorizedGrade = null;
+      finalPatch.needsReauthorization = true;
+    }
+    setStudentFieldData(studentId, subject, finalPatch, trimester);
+    if (wasAuthorized && typeof toast === 'function') {
+      toast(`Se modificó ${subject} (antes autorizada en ${EvaluacionEngine.formatGrade(existing.authorizedGrade)}). Requiere nueva autorización docente.`);
+    }
+    return wasAuthorized;
   }
 
   /**
@@ -5098,16 +5336,203 @@
   }
 
   /**
-   * Calcula la evaluación completa de un alumno en los 4 campos formativos
+   * TÍTULO: Generación de filas HTML del desglose ponderado por rubro (5 columnas + origen/estado)
+   * NOMBRE TÉCNICO: renderWeightedBreakdownRowsHtml
+   * FECHA DE CREACIÓN: 05/12/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+   *
+   * QUÉ HACE:
+   *   Construye las filas de la tabla de desglose ponderado (Rubro, Ponderación %, Calificación 0-10,
+   *   Porcentaje obtenido, Aportación y Origen/Estado) más la fila Total, soportando captura directa
+   *   por rubro en Captura Individual (Manual/Mixta) y solo lectura en Cálculo Preliminar/Resumen.
+   *
+   * PARÁMETROS:
+   *   @param {Object} sub Resultado calculado del campo formativo.
+   *   @param {Object} percentages Mapa de ponderaciones del trimestre.
+   *   @param {Object} [opts] { interactive, studentId, subject, isLocked, showZeroWeight }
+   * RESULTADO: @return {string} HTML de filas <tr>.
+   * HISTORIAL: - 05/12/2026 (Modificación funcional — Etapa 7B): Creación inicial.
    */
-  function calculateStudentFullEvaluation(studentId, trimester = evalState.trimester) {
+  function renderWeightedBreakdownRowsHtml(sub, percentages, opts = {}) {
+    const interactive = Boolean(opts.interactive);
+    const isLocked = Boolean(opts.isLocked);
+    const showZeroWeight = opts.showZeroWeight !== false;
+    const sId = opts.studentId || sub?.studentId || '';
+    const subj = opts.subject || sub?.subject || '';
+    const mode = sub?.mode || 'mixta';
+
+    const criteriaList = [
+      { id: 'tareas', name: 'Tareas' },
+      { id: 'actividades', name: 'Actividades' },
+      { id: 'examen', name: 'Examen' },
+      { id: 'conducta', name: 'Conducta' },
+      { id: 'participacion', name: 'Participación' },
+      { id: 'asistencia', name: 'Asistencia' },
+      { id: 'puntualidad', name: 'Puntualidad' }
+    ];
+
+    const visibleCriteria = criteriaList.filter(c => {
+      const w = Number(sub?.breakdown?.[c.id]?.weightPct ?? percentages?.[c.id] ?? 0);
+      return showZeroWeight || w > 0;
+    });
+
+    const rowsHtml = visibleCriteria.map(c => {
+      const item = sub?.breakdown?.[c.id] || null;
+      const weightPct = Number(item ? item.weightPct : (percentages?.[c.id] || 0));
+      const status = item?.status || (weightPct === 0 ? 'NO_APLICA' : 'SIN_INFORMACION');
+      const grade10 = item?.grade10;
+      const pctObt = item?.percentObtained;
+      const contrib = item?.contribution;
+
+      const isZeroWeight = weightPct <= 0;
+      const isZeroRecorded = status === 'CERO_REGISTRADO';
+      const isPending = !isZeroWeight && (status === 'PENDIENTE' || status === 'SIN_INFORMACION' || item?.hasPendingSubitems);
+      const hasScore = !isZeroWeight && grade10 !== null && grade10 !== undefined && !isNaN(Number(grade10));
+
+      const canEditCell = interactive && !isLocked && !isZeroWeight && (
+        c.id === 'examen' || mode === 'manual' || mode === 'mixta'
+      );
+
+      let gradeCellHtml = '—';
+      if (isZeroWeight) {
+        gradeCellHtml = '<span class="muted">—</span>';
+      } else if (canEditCell) {
+        const inputVal = hasScore ? Number(Number(grade10).toFixed(2)) : '';
+        const isOverride = Boolean(item?.isManualOverride && mode === 'mixta' && c.id !== 'examen');
+        gradeCellHtml = `
+          <div class="eval-rubric-input-wrap">
+            <input type="number" step="0.1" min="0" max="10"
+                   class="eval-rubric-input ${inputVal === '' ? 'cell-empty' : (Number(inputVal) === 0 ? 'cell-zero' : '')}"
+                   value="${inputVal}"
+                   placeholder="—"
+                   data-action="eval-ind-rubric-change"
+                   data-student-id="${escapeHtml(String(sId))}"
+                   data-field="${escapeHtml(subj)}"
+                   data-criterion="${c.id}"
+                   aria-label="Calificación de ${escapeHtml(c.name)} en ${escapeHtml(subj)}">
+            ${isOverride ? `<button type="button" class="eval-rubric-reset-btn" data-action="eval-ind-rubric-reset" data-student-id="${escapeHtml(String(sId))}" data-field="${escapeHtml(subj)}" data-criterion="${c.id}" title="Restaurar valor del registro original">↺</button>` : ''}
+          </div>
+        `;
+      } else if (hasScore) {
+        gradeCellHtml = `<span class="eval-grade-val ${isZeroRecorded ? 'is-zero' : ''}">${EvaluacionEngine.formatGrade(grade10)}</span>`;
+      } else {
+        gradeCellHtml = '<span class="eval-pending-dash">Pendiente</span>';
+      }
+
+      const pctText = hasScore ? EvaluacionEngine.formatPercent(pctObt) : '—';
+      const contribText = hasScore ? EvaluacionEngine.formatGrade(contrib) : '—';
+
+      let badgeClass = 'origin-auto';
+      let badgeText = item?.originLabel || 'Registro original';
+      let stateTag = '';
+
+      if (isZeroWeight) {
+        badgeClass = 'origin-na';
+        badgeText = 'No aplica (0%)';
+      } else if (status === 'PENDIENTE' || status === 'SIN_INFORMACION') {
+        badgeClass = 'origin-pending';
+        badgeText = status === 'PENDIENTE' ? 'Pendiente' : 'Sin registro';
+      } else if (isZeroRecorded) {
+        badgeClass = item?.isManualOverride || mode === 'manual' || c.id === 'examen' ? 'origin-manual' : 'origin-auto';
+        stateTag = '<span class="eval-micro-tag tag-zero">Cero registrado</span>';
+      } else if (item?.hasPendingSubitems) {
+        badgeClass = 'origin-pending';
+        stateTag = '<span class="eval-micro-tag tag-pending">Act. pendiente</span>';
+      } else if (item?.origin === 'manual' || item?.origin === 'mixta_manual' || item?.origin === 'examen_capturado') {
+        badgeClass = 'origin-manual';
+      }
+
+      return `
+        <tr class="${isZeroWeight ? 'eval-row-na' : (isPending ? 'eval-row-pending' : '')}">
+          <td class="eval-col-rubro"><b>${c.name}</b></td>
+          <td class="eval-col-num">${weightPct}%</td>
+          <td class="eval-col-num">${gradeCellHtml}</td>
+          <td class="eval-col-num">${pctText}</td>
+          <td class="eval-col-num eval-col-contrib">${contribText}</td>
+          <td class="eval-col-origin">
+            <span class="eval-origin-pill ${badgeClass}">${escapeHtml(badgeText)}</span>
+            ${stateTag}
+          </td>
+        </tr>
+      `;
+    }).join('');
+
+    const totalPctWeight = CRITERIOS_CATALOGO.reduce((acc, c) => acc + (Number(percentages?.[c.id]) || 0), 0);
+    const totalPctObtText = (sub?.totalPercentObtained !== null && sub?.totalPercentObtained !== undefined)
+      ? EvaluacionEngine.formatPercent(sub.totalPercentObtained)
+      : '—';
+    const totalContribText = (sub?.calculatedGrade !== null && sub?.calculatedGrade !== undefined)
+      ? EvaluacionEngine.formatGrade(sub.calculatedGrade)
+      : '—';
+    const totalStatusNote = sub?.isComplete
+      ? 'Completo (100%)'
+      : (sub?.evaluatedWeightPct > 0
+        ? `Parcial (${sub.evaluatedWeightPct}% evaluado)`
+        : 'Pendiente');
+
+    return `
+      ${rowsHtml}
+      <tr class="eval-breakdown-total-row">
+        <td><b>Total</b></td>
+        <td class="eval-col-num"><b>${totalPctWeight}%</b></td>
+        <td class="eval-col-num muted">—</td>
+        <td class="eval-col-num"><b>${totalPctObtText}</b></td>
+        <td class="eval-col-num eval-col-contrib"><b>${totalContribText}</b></td>
+        <td class="eval-col-origin"><span class="eval-total-note ${sub?.isComplete ? 'is-complete' : 'is-partial'}">${escapeHtml(totalStatusNote)}</span></td>
+      </tr>
+    `;
+  }
+
+  /**
+   * TÍTULO: Cálculo integral de evaluación del alumno en los 4 campos formativos
+   * NOMBRE TÉCNICO: calculateStudentFullEvaluation
+   * FECHA DE CREACIÓN: 27/11/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+   *
+   * QUÉ HACE:
+   *   Calcula los 4 campos formativos con las ponderaciones dinámicas del trimestre, filtrando
+   *   evaluaciones al periodo vigente, aplicando modalidades (asistida/manual/mixta) sin modificar
+   *   registros originales y anexando el diagnóstico de escala oficial ('scaleReview').
+   *
+   * PARÁMETROS:
+   *   @param {string} studentId Identificador del alumno.
+   *   @param {number} [trimester] Trimestre.
+   *   @param {Object} [options] { overrideMode }
+   * RESULTADO: @return {Object} { studentId, subjects, trimesterAverage, isAllAuthorized }
+   * HISTORIAL DE MODIFICACIONES:
+   *   - 27/11/2026: Creación inicial.
+   *   - 05/12/2026 (Modificación funcional — Etapa 7B Mejora de Cálculo Ponderado): Filtrado por
+   *     periodo para conducta/participación, soporte de manualRubrics, diferenciación de las 3
+   *     calificaciones y diagnóstico 'scaleReview' sin alterar autorizaciones previas.
+   */
+  function calculateStudentFullEvaluation(studentId, trimester = evalState.trimester, options = {}) {
     const t = trimester;
     const cfg = evalState.config;
     const percentages = cfg.porcentajes?.[t] || { tareas: 50, examen: 30, conducta: 10, participacion: 10 };
     const raw = getRawActivities();
     const sel = getCurrentActivitySelection(t);
     const activitiesInPeriod = raw.classes.filter(a => isActivityInPeriod(a, t));
-    const evaluations = raw.evaluations;
+    const evaluations = raw.evaluations || [];
+
+    // Filtrar evaluaciones de conducta y participación al periodo del trimestre seleccionado cuando existan fechas o clases vinculadas
+    const periodClassIds = new Set(activitiesInPeriod.map(a => String(a.id)));
+    const hasLinkableMeta = evaluations.some(ev => ev && (ev.claseId || ev.activityId || ev.actividadId || ev.fecha));
+    let evaluationsForPeriod = evaluations;
+    if (hasLinkableMeta && raw.classes.length > 0) {
+      const pInfo = cfg?.periodos?.[t];
+      const pStart = normalizeIsoDate(pInfo?.inicio);
+      const pEnd = normalizeIsoDate(pInfo?.fin);
+      evaluationsForPeriod = evaluations.filter(ev => {
+        if (!ev) return false;
+        const cId = String(ev.claseId || ev.activityId || ev.actividadId || '');
+        if (cId && periodClassIds.has(cId)) return true;
+        if (ev.fecha && pStart && pEnd) {
+          const fIso = normalizeIsoDate(ev.fecha);
+          if (fIso) return fIso >= pStart && fIso <= pEnd;
+        }
+        return false;
+      });
+    }
 
     const subjects = {};
     let allAuthorized = true;
@@ -5116,10 +5541,10 @@
       const fieldData = getStudentFieldData(studentId, field, t);
 
       // Actividades de este campo formativo (tipo TAREA para tareas, tipo ACTIVIDAD para actividades en clase)
-      const taskActs = activitiesInPeriod.filter(a => 
+      const taskActs = activitiesInPeriod.filter(a =>
         (a.materia === field) && (a.tipoActividad !== 'ACTIVIDAD') && sel.selectedIds.includes(String(a.id))
       );
-      const classActs = activitiesInPeriod.filter(a => 
+      const classActs = activitiesInPeriod.filter(a =>
         (a.materia === field) && (a.tipoActividad === 'ACTIVIDAD') && sel.selectedIds.includes(String(a.id))
       );
 
@@ -5135,8 +5560,8 @@
         exclusions: sel.exclusions
       });
 
-      const conductRes = EvaluacionEngine.calculateConductCriterion(studentId, evaluations);
-      const partRes = EvaluacionEngine.calculateParticipationCriterion(studentId, evaluations);
+      const conductRes = EvaluacionEngine.calculateConductCriterion(studentId, evaluationsForPeriod);
+      const partRes = EvaluacionEngine.calculateParticipationCriterion(studentId, evaluationsForPeriod);
 
       // Examen escrito (desde captura manual)
       const examRes = EvaluacionEngine.calculateExamCriterion(fieldData.manualExam);
@@ -5147,22 +5572,25 @@
         examen: examRes,
         conducta: conductRes,
         participacion: partRes,
-        asistencia: { status: 'PENDIENTE', score: null },
-        puntualidad: { status: 'PENDIENTE', score: null }
+        asistencia: { status: 'PENDIENTE', score: null, normalized10: null },
+        puntualidad: { status: 'PENDIENTE', score: null, normalized10: null }
       };
 
-      const manualAdjustment = fieldData.adjustedGrade !== null ? {
+      const manualAdjustment = (fieldData.adjustedGrade !== null && fieldData.adjustedGrade !== undefined) ? {
         adjustedGrade: fieldData.adjustedGrade,
-        reason: fieldData.adjustmentReason
+        reason: fieldData.adjustmentReason || ''
       } : null;
+
+      const activeMode = options.overrideMode || fieldData.mode || 'mixta';
 
       const calcRes = EvaluacionEngine.calculateSubjectGrade({
         studentId,
         subject: field,
         percentages,
         criteriaResults,
-        mode: fieldData.mode,
+        mode: activeMode,
         manualGrade: fieldData.manualGrade,
+        manualRubrics: fieldData.manualRubrics,
         manualAdjustment
       });
 
@@ -5170,11 +5598,15 @@
       calcRes.authorizedGrade = fieldData.authorizedGrade;
       calcRes.manualExam = fieldData.manualExam;
       calcRes.fieldData = fieldData;
+      calcRes.scaleReview = EvaluacionEngine.evaluateOfficialScale(
+        calcRes.isAuthorized ? calcRes.authorizedGrade : calcRes.finalGrade,
+        calcRes.isAuthorized
+      );
 
       if (calcRes.isAuthorized && calcRes.authorizedGrade !== null && calcRes.authorizedGrade !== undefined) {
-        calcRes.finalGrade = calcRes.authorizedGrade;
+        calcRes.finalGrade = Number(calcRes.authorizedGrade);
         calcRes.displayGrade = EvaluacionEngine.formatGrade(calcRes.authorizedGrade);
-        calcRes.status = 'COMPLETO';
+        calcRes.status = calcRes.scaleReview.requiresReview ? 'AUTORIZADA_CON_REVISION' : 'COMPLETO';
       }
 
       if (!calcRes.isAuthorized) {
@@ -5416,38 +5848,60 @@
 
       const criteriaCells = activeCriteria.map((c, colIdx) => {
         const item = sub.breakdown?.[c.id];
-        let valDisplay = '—';
         if (c.id === 'examen') {
           const exVal = fieldData.manualExam !== null && fieldData.manualExam !== undefined ? fieldData.manualExam : '';
+          const exPct = item && item.percentObtained !== null ? EvaluacionEngine.formatPercent(item.percentObtained) : '—';
+          const exContrib = item && item.contribution !== null ? EvaluacionEngine.formatGrade(item.contribution) : '—';
           return `
             <td style="text-align: center;">
-              <input type="number" step="0.1" min="0" max="10" 
-                     class="eval-cell-input ${exVal === '' ? 'cell-empty' : ''} ${isLocked ? 'eval-cell-locked' : ''}" 
-                     value="${exVal}" 
+              <input type="number" step="0.1" min="0" max="10"
+                     class="eval-cell-input ${exVal === '' ? 'cell-empty' : (Number(exVal) === 0 ? 'cell-zero' : '')} ${isLocked ? 'eval-cell-locked' : ''}"
+                     value="${exVal}"
                      placeholder="—"
-                     data-student-id="${s.id}" 
+                     data-student-id="${s.id}"
                      data-field="${subject}"
-                     data-row="${rowIdx}" 
+                     data-row="${rowIdx}"
                      data-col="${colIdx}"
                      ${isLocked ? 'disabled readonly' : ''}
-                     title="${isLocked ? 'Evaluación cerrada institucionalmente 🔒' : ('Examen: ' + exVal)}">
+                     title="${isLocked ? 'Evaluación cerrada institucionalmente 🔒' : ('Examen: ' + (exVal !== '' ? `${exVal} (${exPct} · aport. ${exContrib})` : 'Pendiente'))}">
+              ${exVal !== '' ? `<div class="eval-grupal-micro">${exPct} · ${exContrib}</div>` : ''}
             </td>
           `;
         }
-        if (item && item.result && item.result.score !== null) {
-          valDisplay = `${EvaluacionEngine.formatGrade(item.result.score / 10)}`;
+        if (item && item.grade10 !== null && item.grade10 !== undefined) {
+          const gTxt = EvaluacionEngine.formatGrade(item.grade10);
+          const pTxt = EvaluacionEngine.formatPercent(item.percentObtained);
+          const cTxt = EvaluacionEngine.formatGrade(item.contribution);
+          return `
+            <td style="text-align: center; font-size: 13px; font-weight: 700;" title="${c.nombre} (${item.weightPct}%): Calificación ${gTxt} → ${pTxt} obtenido · Aportación ${cTxt} (${item.originLabel})">
+              <div>${gTxt}</div>
+              <div class="eval-grupal-micro">${pTxt} · ${cTxt}</div>
+            </td>
+          `;
         }
-        return `<td style="text-align: center; font-size: 13px; font-weight: 600;">${valDisplay}</td>`;
+        return `<td style="text-align: center; font-size: 11px; color: #b45309; font-weight: 600;" title="Pendiente / Sin registro (no equivale a cero)">Pend.</td>`;
       }).join('');
 
-      let statusPill = '<span class="eval-status-pill status-pending" style="font-size: 11px;">Incompleto</span>';
+      let statusPill = '<span class="eval-status-pill status-pending" style="font-size: 11px;">Pendiente</span>';
       if (isLocked) {
         statusPill = '<span class="eval-status-pill status-completed" style="font-size: 11px;">🔒 Cerrado</span>';
+      } else if (sub.isAuthorized && sub.scaleReview?.requiresReview) {
+        statusPill = `<span class="eval-status-pill status-review" style="font-size: 11px;" title="${escapeHtml(sub.scaleReview.reason)}">⚠️ Revisar</span>`;
       } else if (sub.isAuthorized) {
-        statusPill = '<span class="eval-status-pill status-completed" style="font-size: 11px;">Autorizado ✓</span>';
+        statusPill = '<span class="eval-status-pill status-completed" style="font-size: 11px;">Autorizada ✓</span>';
+      } else if (fieldData.needsReauthorization) {
+        statusPill = '<span class="eval-status-pill status-review" style="font-size: 11px;">Reautorizar</span>';
       } else if (sub.isComplete) {
-        statusPill = '<span class="eval-status-pill status-review" style="font-size: 11px;">Calculado</span>';
+        statusPill = '<span class="eval-status-pill status-review" style="font-size: 11px;">Calculada</span>';
+      } else if (sub.isPartial) {
+        statusPill = `<span class="eval-status-pill status-pending" style="font-size: 11px;">Parcial (${sub.evaluatedWeightPct}%)</span>`;
       }
+
+      const calcTxt = sub.calculatedGrade !== null ? EvaluacionEngine.formatGrade(sub.calculatedGrade) : '—';
+      const calcSub = sub.isAdjusted
+        ? `<div class="eval-grupal-micro" style="color:#a46d00;">Ajust.: ${EvaluacionEngine.formatGrade(sub.manualAdjustment?.adjustedGrade)}</div>`
+        : (sub.isPartial ? `<div class="eval-grupal-micro">${sub.evaluatedWeightPct}% eval.</div>` : '');
+      const authTxt = sub.isAuthorized ? EvaluacionEngine.formatGrade(sub.authorizedGrade) : '—';
 
       html += `
         <tr>
@@ -5457,8 +5911,8 @@
             <span class="badge" style="font-size: 10px; text-transform: uppercase;">${fieldData.mode}</span>
           </td>
           ${criteriaCells}
-          <td style="text-align: center; font-weight: 800; color: var(--navy);">${sub.displayGrade}</td>
-          <td style="text-align: center; font-weight: 800; color: var(--teal);">${sub.isAuthorized ? EvaluacionEngine.formatGrade(sub.authorizedGrade) : '—'}</td>
+          <td style="text-align: center; font-weight: 800; color: var(--navy);">${calcTxt}${calcSub}</td>
+          <td style="text-align: center; font-weight: 800; color: ${sub.scaleReview?.requiresReview ? '#b45309' : 'var(--teal)'};">${authTxt}${sub.scaleReview?.requiresReview ? ' ⚠️' : ''}</td>
           <td style="text-align: center;">${statusPill}</td>
         </tr>
       `;
@@ -5501,16 +5955,31 @@
       const subCells = EVAL_FIELDS.map(f => {
         const sub = evalData.subjects[f];
         const gradeText = sub.isAuthorized ? EvaluacionEngine.formatGrade(sub.authorizedGrade) : sub.displayGrade;
-        const color = sub.isAuthorized ? '#1b7c4b' : (sub.isAdjusted ? '#a46d00' : 'var(--navy)');
-        return `<td style="text-align: center; font-weight: 800; color: ${color};">${gradeText}</td>`;
+        const needsRev = Boolean(sub.scaleReview?.requiresReview);
+        const color = needsRev ? '#b45309' : (sub.isAuthorized ? '#1b7c4b' : (sub.isAdjusted ? '#a46d00' : 'var(--navy)'));
+        const tag = sub.isAuthorized
+          ? (needsRev ? '⚠️ Revisar' : 'Autoriz.')
+          : (sub.isAdjusted ? 'Ajustada' : (sub.isComplete ? 'Calculada' : (sub.isPartial ? `Parcial ${sub.evaluatedWeightPct}%` : 'Pend.')));
+        return `
+          <td style="text-align: center; font-weight: 800; color: ${color};" title="${escapeHtml(f)} · Calculada: ${EvaluacionEngine.formatGrade(sub.calculatedGrade)} · Autorizada: ${sub.isAuthorized ? EvaluacionEngine.formatGrade(sub.authorizedGrade) : 'Pendiente'}">
+            <div>${gradeText}${needsRev ? ' ⚠️' : ''}</div>
+            <div class="eval-grupal-micro">${tag}</div>
+          </td>
+        `;
       }).join('');
 
+      const anyReviewNeeded = EVAL_FIELDS.some(f => evalData.subjects[f]?.scaleReview?.requiresReview);
       let statusBadge = '<span class="eval-status-pill status-pending" style="font-size: 11px;">Pendiente</span>';
-      if (evalData.isAllAuthorized) {
+      if (anyReviewNeeded) {
+        statusBadge = '<span class="eval-status-pill status-review" style="font-size: 11px;">⚠️ Requiere revisión</span>';
+      } else if (evalData.isAllAuthorized) {
         statusBadge = '<span class="eval-status-pill status-completed" style="font-size: 11px;">Autorizado ✓</span>';
       } else if (avg.isComplete) {
         statusBadge = '<span class="eval-status-pill status-review" style="font-size: 11px;">Completo</span>';
       }
+
+      const isExpanded = String(evalState.grupalExpandedStudentId || '') === String(s.id);
+      const percentages = evalState.config?.porcentajes?.[t] || { tareas: 50, examen: 30, conducta: 10, participacion: 10 };
 
       html += `
         <tr>
@@ -5519,12 +5988,49 @@
           ${subCells}
           <td style="text-align: center; font-weight: 900; color: var(--teal); font-size: 15px;">${avg.displayAverage}</td>
           <td style="text-align: center;">${statusBadge}</td>
-          <td style="text-align: center;">
+          <td style="text-align: center; white-space: nowrap;">
+            <button class="btn small" data-action="eval-toggle-grupal-breakdown" data-student-id="${s.id}" title="Ver desglose ponderado de los 4 campos">
+              ${isExpanded ? 'Ocultar' : 'Desglose'}
+            </button>
             <button class="btn small" data-action="eval-open-individual" data-student-id="${s.id}" title="Abrir captura individual de este alumno">
               Abrir
             </button>
           </td>
         </tr>
+        ${isExpanded ? `
+          <tr class="eval-grupal-detail-row">
+            <td colspan="9">
+              <div class="eval-grupal-breakdown-grid">
+                ${EVAL_FIELDS.map(f => {
+                  const sub = evalData.subjects[f];
+                  return `
+                    <div class="eval-grupal-breakdown-card">
+                      <div class="eval-grupal-breakdown-head">
+                        <b>${escapeHtml(f)}</b>
+                        <span class="badge">${(sub.mode || 'mixta').toUpperCase()}</span>
+                      </div>
+                      <div class="eval-breakdown-scroll">
+                        <table class="eval-weighted-table compact">
+                          <thead>
+                            <tr>
+                              <th>Rubro</th>
+                              <th class="eval-col-num">Pond.</th>
+                              <th class="eval-col-num">Calif.</th>
+                              <th class="eval-col-num">% Obt.</th>
+                              <th class="eval-col-num">Aport.</th>
+                              <th>Origen</th>
+                            </tr>
+                          </thead>
+                          <tbody>${renderWeightedBreakdownRowsHtml(sub, percentages, { interactive: false, showZeroWeight: false })}</tbody>
+                        </table>
+                      </div>
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            </td>
+          </tr>
+        ` : ''}
       `;
     });
 
@@ -5571,26 +6077,29 @@
         }
       });
 
-      // Guardar cambio en celda
+      // Guardar cambio en celda (solicitando nueva autorización si el campo estaba autorizado)
       input.addEventListener('change', () => {
         const studentId = input.dataset.studentId;
         const field = input.dataset.field;
         const val = input.value.trim();
 
         if (val === '') {
-          setStudentFieldData(studentId, field, { manualExam: null });
+          applyGradeEditWithReauthCheck(studentId, field, { manualExam: null });
           input.className = 'eval-cell-input cell-empty';
         } else {
           const num = Number(val);
           if (isNaN(num) || num < 0 || num > 10) {
             if (typeof toast === 'function') toast('La calificación debe ser un número entre 0 y 10.');
             input.value = '';
-            setStudentFieldData(studentId, field, { manualExam: null });
+            applyGradeEditWithReauthCheck(studentId, field, { manualExam: null });
             input.className = 'eval-cell-input cell-empty';
           } else {
-            setStudentFieldData(studentId, field, { manualExam: num });
+            applyGradeEditWithReauthCheck(studentId, field, { manualExam: num });
             input.className = 'eval-cell-input' + (num === 0 ? ' cell-zero' : '');
           }
+        }
+        if (evalState.grupalSubview === 'criterios') {
+          renderCapturaGrupal();
         }
       });
     });
@@ -5736,79 +6245,189 @@
       `;
     }
 
-    // 3. Grid de los 4 campos formativos en el Subtab Académico
+    // 3. Grid de los 4 campos formativos en el Subtab Académico con desglose ponderado de 5 columnas
     const gridEl = document.getElementById('evalIndSubjectsGrid');
     if (gridEl) {
+      const percentages = evalState.config?.porcentajes?.[t] || { tareas: 50, examen: 30, conducta: 10, participacion: 10 };
       gridEl.innerHTML = EVAL_FIELDS.map(field => {
         const sub = evalData.subjects[field];
         const fieldData = sub.fieldData;
-        const examVal = fieldData.manualExam !== null && fieldData.manualExam !== undefined ? fieldData.manualExam : '';
         const isAuth = sub.isAuthorized;
         const isLocked = cStatus.isClosed;
+        const needsReview = Boolean(sub.scaleReview?.requiresReview);
+        const needsReauth = Boolean(fieldData.needsReauthorization && !isAuth);
+        const canAuth = Boolean(sub.canAuthorize && !isLocked);
+
+        const calcDisplay = EvaluacionEngine.formatGrade(sub.calculatedGrade);
+        const adjDisplay = sub.isAdjusted ? EvaluacionEngine.formatGrade(sub.manualAdjustment?.adjustedGrade) : '—';
+        const authDisplay = isAuth ? EvaluacionEngine.formatGrade(sub.authorizedGrade) : '—';
+
+        const pendingNames = (sub.pendingCriteria || []).map(p => `${p.nombre} (${p.weightPct}%)`).join(', ');
+
+        let pillClass = 'status-pending';
+        let pillText = 'Pendiente';
+        if (isLocked) {
+          pillClass = 'status-completed';
+          pillText = '🔒 Cerrada';
+        } else if (isAuth && needsReview) {
+          pillClass = 'status-review';
+          pillText = '⚠️ Requiere revisión';
+        } else if (isAuth) {
+          pillClass = 'status-completed';
+          pillText = 'Autorizada ✓';
+        } else if (needsReauth) {
+          pillClass = 'status-review';
+          pillText = 'Requiere nueva autorización';
+        } else if (sub.isComplete) {
+          pillClass = 'status-review';
+          pillText = 'Calculada completa';
+        } else if (sub.isPartial) {
+          pillClass = 'status-pending';
+          pillText = `Parcial (${sub.evaluatedWeightPct}%)`;
+        }
+
+        const authBtnTitle = isLocked
+          ? 'Evaluación cerrada institucionalmente'
+          : (!sub.canAuthorize
+            ? `Faltan criterios obligatorios por resolver: ${pendingNames || 'Configuración incompleta'}`
+            : (isAuth ? 'Calificación autorizada' : 'Autorizar calificación definitiva'));
 
         return `
           <div class="eval-ind-subject-card ${isLocked ? 'eval-locked-overlay' : ''}">
             <div class="eval-ind-subject-header">
               <div>
-                <h4 style="margin: 0; font-size: 15px; color: var(--navy);">${field} ${isLocked ? '🔒' : ''}</h4>
-                <span class="muted" style="font-size: 11px;">Modalidad: ${fieldData.mode.toUpperCase()}</span>
+                <h4 style="margin: 0; font-size: 15px; color: var(--navy);">${escapeHtml(field)} ${isLocked ? '🔒' : ''}</h4>
+                <div class="eval-ind-mode-row">
+                  <label class="muted" style="font-size: 11px;">Modalidad:</label>
+                  <select class="eval-ind-mode-select"
+                          data-action="eval-ind-mode-change"
+                          data-student-id="${escapeHtml(String(student.id))}"
+                          data-field="${escapeHtml(field)}"
+                          ${isLocked ? 'disabled' : ''}>
+                    <option value="asistida" ${fieldData.mode === 'asistida' ? 'selected' : ''}>Asistida</option>
+                    <option value="mixta" ${fieldData.mode === 'mixta' ? 'selected' : ''}>Mixta</option>
+                    <option value="manual" ${fieldData.mode === 'manual' ? 'selected' : ''}>Manual</option>
+                  </select>
+                </div>
               </div>
-              <span class="eval-status-pill ${isAuth ? 'status-completed' : (sub.isComplete ? 'status-review' : 'status-pending')}" style="font-size: 11px;">
-                ${isAuth ? 'Autorizada ✓' : (sub.isComplete ? 'Calculada' : 'Pendiente')}
+              <span class="eval-status-pill ${pillClass}" style="font-size: 11px;">
+                ${pillText}
               </span>
             </div>
 
-            <div style="display: flex; justify-content: space-between; align-items: baseline; margin: 6px 0;">
-              <div>
-                <span style="font-size: 11px; color: var(--muted); display: block;">Calificación</span>
-                <b style="font-size: 28px; color: ${isAuth ? '#1b7c4b' : 'var(--teal)'}; font-weight: 900;">
-                  ${isAuth ? EvaluacionEngine.formatGrade(sub.authorizedGrade) : sub.displayGrade}
-                </b>
+            <div class="eval-three-grades-strip">
+              <div class="eval-grade-tier">
+                <span class="eval-tier-label">Calculada</span>
+                <b class="eval-tier-value">${calcDisplay}</b>
+                <span class="eval-tier-sub">${sub.totalPercentObtained !== null ? EvaluacionEngine.formatPercent(sub.totalPercentObtained) + ' obt.' : 'Sin datos'}</span>
               </div>
-              <div style="text-align: right;">
-                <label for="evalIndExam_${student.id}_${field}" style="font-size: 11px; font-weight: 700; color: var(--muted); display: block;">Examen escrito:</label>
-                <input type="number" step="0.1" min="0" max="10" 
-                       id="evalIndExam_${student.id}_${field}"
-                       class="eval-cell-input ${examVal === '' ? 'cell-empty' : ''} ${isLocked ? 'eval-cell-locked' : ''}" 
-                       value="${examVal}" 
-                       placeholder="—"
-                       ${isLocked ? 'disabled readonly' : ''}
-                       data-action="eval-ind-exam-change" 
-                       data-student-id="${student.id}" 
-                       data-field="${field}">
+              <div class="eval-grade-tier ${sub.isAdjusted ? 'is-active' : ''}">
+                <span class="eval-tier-label">Ajustada docente</span>
+                <b class="eval-tier-value">${adjDisplay}</b>
+                <span class="eval-tier-sub">${sub.isAdjusted ? escapeHtml((sub.manualAdjustment?.reason || 'Con ajuste').slice(0, 26)) : 'Sin ajuste'}</span>
+              </div>
+              <div class="eval-grade-tier ${isAuth ? (needsReview ? 'is-warning' : 'is-authorized') : ''}">
+                <span class="eval-tier-label">Definitiva autorizada</span>
+                <b class="eval-tier-value">${authDisplay}</b>
+                <span class="eval-tier-sub">${isAuth ? (needsReview ? '⚠️ Revisar escala' : '✓ Oficial') : (needsReauth ? 'Reautorizar' : 'Pendiente')}</span>
               </div>
             </div>
 
-            <div style="display: flex; gap: 8px; justify-content: space-between; align-items: center; padding-top: 8px; border-top: 1px solid var(--line);">
-              <span class="muted" style="font-size: 11px;">${sub.isAdjusted ? 'Con ajuste docente' : 'Cálculo automático'}</span>
-              <button class="btn small ${isAuth ? '' : 'primary'}" 
-                      data-action="eval-authorize-subject" 
-                      data-student-id="${student.id}" 
-                      data-field="${field}" 
-                      ${isLocked ? 'disabled style="pointer-events: none; opacity: 0.5;"' : ''}
-                      title="${isAuth ? 'Calificación autorizada' : 'Autorizar calificación definitiva'}">
-                ${isAuth ? '✓ Autorizada' : 'Autorizar campo'}
+            ${needsReview ? `
+              <div class="eval-scale-review-banner">
+                ⚠️ <b>Requiere revisión:</b> ${escapeHtml(sub.scaleReview.reason)} (No se ha modificado automáticamente).
+              </div>
+            ` : ''}
+
+            ${(!sub.canAuthorize && pendingNames) ? `
+              <div class="eval-pending-criteria-banner">
+                ⏳ <b>Criterios obligatorios pendientes:</b> ${escapeHtml(pendingNames)}. No se convierten en cero; resuélvelos antes de autorizar.
+              </div>
+            ` : ''}
+
+            <div class="eval-breakdown-scroll">
+              <table class="eval-weighted-table">
+                <thead>
+                  <tr>
+                    <th>Rubro</th>
+                    <th class="eval-col-num">Pond.</th>
+                    <th class="eval-col-num">Calif. (0–10)</th>
+                    <th class="eval-col-num">% Obt.</th>
+                    <th class="eval-col-num">Aport.</th>
+                    <th>Origen / Estado</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${renderWeightedBreakdownRowsHtml(sub, percentages, {
+                    interactive: true,
+                    studentId: student.id,
+                    subject: field,
+                    isLocked,
+                    showZeroWeight: false
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            <div class="eval-ind-subject-footer">
+              <span class="muted" style="font-size: 11px;">
+                ${fieldData.mode === 'manual' ? 'Captura directa por rubro (0–10)' : (fieldData.mode === 'asistida' ? 'Registros originales + examen' : 'Registros originales + captura docente')}
+              </span>
+              <button class="btn small ${isAuth && !needsReview ? '' : 'primary'}"
+                      data-action="eval-authorize-subject"
+                      data-student-id="${escapeHtml(String(student.id))}"
+                      data-field="${escapeHtml(field)}"
+                      ${!canAuth ? 'disabled style="opacity: 0.55;"' : ''}
+                      title="${escapeHtml(authBtnTitle)}">
+                ${isAuth ? (needsReview ? 'Reautorizar campo' : '✓ Autorizada') : (needsReauth ? 'Reautorizar campo' : 'Autorizar campo')}
               </button>
             </div>
           </div>
         `;
       }).join('');
 
-      // Escuchar cambios en los inputs de examen de la captura individual
-      gridEl.querySelectorAll('[data-action="eval-ind-exam-change"]').forEach(inp => {
+      // Escuchar cambios de modalidad por campo formativo
+      gridEl.querySelectorAll('[data-action="eval-ind-mode-change"]').forEach(selEl => {
+        selEl.addEventListener('change', () => {
+          const sId = selEl.dataset.studentId;
+          const f = selEl.dataset.field;
+          const nextMode = selEl.value;
+          applyGradeEditWithReauthCheck(sId, f, { mode: nextMode });
+          renderCapturaIndividual();
+          renderTrackingPanel();
+        });
+      });
+
+      // Escuchar cambios en calificaciones por rubro (examen o rubros manuales/mixtos) con actualización inmediata
+      gridEl.querySelectorAll('[data-action="eval-ind-rubric-change"]').forEach(inp => {
         inp.addEventListener('change', () => {
           const sId = inp.dataset.studentId;
           const f = inp.dataset.field;
-          const val = inp.value.trim();
-          const numVal = val === '' ? null : Number(val);
-          if (numVal !== null && (isNaN(numVal) || numVal < 0 || numVal > 10)) {
-            if (typeof toast === 'function') toast('La calificación debe estar entre 0 y 10.');
-            inp.value = '';
-            setStudentFieldData(sId, f, { manualExam: null });
-          } else {
-            setStudentFieldData(sId, f, { manualExam: numVal });
+          const crit = inp.dataset.criterion;
+          const rawVal = inp.value.trim();
+          const numVal = rawVal === '' ? null : Number(rawVal);
+
+          if (numVal !== null && (isNaN(numVal) || !isFinite(numVal) || numVal < 0 || numVal > 10)) {
+            if (typeof toast === 'function') toast('La calificación debe ser un número entre 0 y 10.');
+            renderCapturaIndividual();
+            return;
           }
+
+          const existing = getStudentFieldData(sId, f, t);
+          if (crit === 'examen') {
+            const nextRubrics = Object.assign({}, existing.manualRubrics || {});
+            if (numVal === null) delete nextRubrics.examen;
+            else nextRubrics.examen = numVal;
+            applyGradeEditWithReauthCheck(sId, f, { manualExam: numVal, manualRubrics: nextRubrics }, t);
+          } else {
+            const nextRubrics = Object.assign({}, existing.manualRubrics || {});
+            if (numVal === null) delete nextRubrics[crit];
+            else nextRubrics[crit] = numVal;
+            applyGradeEditWithReauthCheck(sId, f, { manualRubrics: nextRubrics }, t);
+          }
+
           renderCapturaIndividual();
+          renderTrackingPanel();
         });
       });
     }
@@ -6412,19 +7031,43 @@
         const sEval = calculateStudentFullEvaluation(s.id, t);
         EVAL_FIELDS.forEach(f => {
           const sField = sEval?.subjects?.[f] || {};
+          const fd = sField.fieldData || {};
+          const desgloseAuto = {};
+          const desgloseManual = {};
+          Object.entries(sField.breakdown || {}).forEach(([cKey, cItem]) => {
+            if (!cItem) return;
+            const snap = {
+              weightPct: cItem.weightPct,
+              grade10: cItem.grade10,
+              percentObtained: cItem.percentObtained,
+              contribution: cItem.contribution,
+              status: cItem.status,
+              origin: cItem.origin
+            };
+            if (cItem.isManualOverride || cItem.origin === 'manual' || cItem.origin === 'mixta_manual' || cItem.origin === 'examen_capturado') {
+              desgloseManual[cKey] = snap;
+            } else {
+              desgloseAuto[cKey] = snap;
+            }
+          });
           calificaciones.push({
             alumnoId: s.id,
             numeroLista: num,
             campoFormativo: f,
-            modalidad: sField.mode || 'asistida',
-            examenGrade: sField.examGrade ?? null,
+            modalidad: sField.mode || fd.mode || 'asistida',
+            examenGrade: fd.manualExam ?? sField.manualExam ?? null,
+            desgloseAuto,
+            desgloseManual,
             desgloseCriterios: sField.breakdown || {},
-            calcGrade: sField.calcGrade ?? null,
-            manualGrade: sField.manualGrade ?? null,
-            motivoAjuste: sField.adjustmentReason || '',
-            authorizedGrade: sField.authorizedGrade ?? null,
+            calcGradeOriginal: sField.originalCalculated ?? null,
+            calcGradePreliminar: sField.calculatedGrade ?? null,
+            calcGrade: sField.calculatedGrade ?? null,
+            ajusteManual: sField.isAdjusted ? (sField.manualAdjustment?.adjustedGrade ?? null) : null,
+            manualGrade: fd.manualGrade ?? null,
+            motivoAjuste: fd.adjustmentReason || sField.manualAdjustment?.reason || '',
+            authorizedGrade: sField.isAuthorized ? (sField.authorizedGrade ?? null) : null,
             isAuthorized: Boolean(sField.isAuthorized),
-            status: sField.status || 'PENDIENTE'
+            status: sField.isAuthorized ? 'AUTORIZADA' : (sField.status || 'PENDIENTE')
           });
         });
       });
@@ -8051,22 +8694,52 @@
         ${statusPillHtml}
       </div>
 
-      <!-- 1. Calificaciones Académicas -->
+      <!-- 1. Calificaciones Académicas con desglose ponderado -->
       <div style="margin-top: 16px;">
         <h4 style="font-size: 14px; color: var(--navy); margin-bottom: 8px;">1. Calificaciones académicas por campo formativo</h4>
-        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px;">
+        <div class="eval-summary-fields-grid">
           ${EVAL_FIELDS.map(f => {
             const sub = evalData.subjects[f];
+            const needsRev = Boolean(sub.scaleReview?.requiresReview);
+            const pcts = evalState.config?.porcentajes?.[t] || { tareas: 50, examen: 30, conducta: 10, participacion: 10 };
             return `
-              <div class="eval-stat-card" style="padding: 10px;">
-                <span style="font-size: 11px;">${f}</span>
-                <b style="font-size: 20px; color: ${sub.isAuthorized ? '#1b7c4b' : 'var(--teal)'};">${sub.isAuthorized ? EvaluacionEngine.formatGrade(sub.authorizedGrade) : sub.displayGrade}</b>
-                <span class="muted" style="font-size: 10px;">${sub.isAuthorized ? '✓ Autorizada' : 'Pendiente de autorización'}</span>
+              <div class="eval-stat-card eval-summary-field-card" style="padding: 12px;">
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+                  <span style="font-size: 12px; font-weight: 700; color: var(--navy);">${escapeHtml(f)}</span>
+                  <span class="badge" style="font-size: 10px;">${(sub.mode || 'mixta').toUpperCase()}</span>
+                </div>
+                <b style="font-size: 22px; color: ${needsRev ? '#b45309' : (sub.isAuthorized ? '#1b7c4b' : 'var(--teal)')};">
+                  ${sub.isAuthorized ? EvaluacionEngine.formatGrade(sub.authorizedGrade) : sub.displayGrade}${needsRev ? ' ⚠️' : ''}
+                </b>
+                <div class="eval-summary-tiers">
+                  <span>Calc.: <b>${EvaluacionEngine.formatGrade(sub.calculatedGrade)}</b></span>
+                  <span>Ajust.: <b>${sub.isAdjusted ? EvaluacionEngine.formatGrade(sub.manualAdjustment?.adjustedGrade) : '—'}</b></span>
+                  <span>Autoriz.: <b>${sub.isAuthorized ? EvaluacionEngine.formatGrade(sub.authorizedGrade) : 'Pend.'}</b></span>
+                </div>
+                ${needsRev ? `<div class="eval-summary-review-note">⚠️ ${escapeHtml(sub.scaleReview.reason)}</div>` : ''}
+                <details class="eval-summary-details">
+                  <summary>Ver desglose ponderado (${sub.totalPercentObtained !== null ? EvaluacionEngine.formatPercent(sub.totalPercentObtained) : '—'})</summary>
+                  <div class="eval-breakdown-scroll" style="margin-top: 6px;">
+                    <table class="eval-weighted-table compact">
+                      <thead>
+                        <tr>
+                          <th>Rubro</th>
+                          <th class="eval-col-num">Pond.</th>
+                          <th class="eval-col-num">Calif.</th>
+                          <th class="eval-col-num">% Obt.</th>
+                          <th class="eval-col-num">Aport.</th>
+                          <th>Origen</th>
+                        </tr>
+                      </thead>
+                      <tbody>${renderWeightedBreakdownRowsHtml(sub, pcts, { interactive: false, showZeroWeight: false })}</tbody>
+                    </table>
+                  </div>
+                </details>
               </div>
             `;
           }).join('')}
         </div>
-        <div style="margin-top: 6px; font-size: 12px; font-weight: 700; color: var(--navy);">
+        <div style="margin-top: 8px; font-size: 12px; font-weight: 700; color: var(--navy);">
           Promedio general trimestral: <span style="color: var(--teal); font-size: 15px;">${evalData.trimesterAverage?.displayAverage || '—'}</span>
         </div>
       </div>
@@ -8558,7 +9231,22 @@
   }
 
   /**
-   * Autoriza individualmente una materia de un alumno
+   * TÍTULO: Autorización docente de calificación por campo formativo con validación de pendientes
+   * NOMBRE TÉCNICO: authorizeSubject
+   * FECHA DE CREACIÓN: 27/11/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+   *
+   * QUÉ HACE:
+   *   Verifica que el alumno no esté cerrado, que no existan criterios obligatorios pendientes ni
+   *   errores de ponderación y que la calificación candidata respete el mínimo de 5 en 4.° de
+   *   primaria antes de autorizar la calificación definitiva del campo formativo.
+   *
+   * PARÁMETROS: @param {string} studentId @param {string} subject @param {number} [trimester]
+   * RESULTADO: @return {void}
+   * HISTORIAL:
+   *   - 27/11/2026: Creación inicial.
+   *   - 05/12/2026 (Modificación funcional — Etapa 7B): Bloqueo estricto cuando existan criterios
+   *     obligatorios pendientes ('!sub.canAuthorize') o calificación candidata inferior a 5.
    */
   function authorizeSubject(studentId, subject, trimester = evalState.trimester) {
     const cStatus = getStudentClosureStatus(studentId, trimester);
@@ -8570,7 +9258,7 @@
     const evalData = calculateStudentFullEvaluation(studentId, trimester);
     const sub = evalData.subjects[subject];
     if (!sub || sub.finalGrade === null) {
-      if (typeof toast === 'function') toast('No se puede autorizar una materia con información pendiente.');
+      if (typeof toast === 'function') toast('No se puede autorizar una materia sin calificación calculada.');
       return;
     }
 
@@ -8579,22 +9267,42 @@
       return;
     }
 
+    if (!sub.canAuthorize) {
+      const pendList = (sub.pendingCriteria || []).map(p => `${p.nombre} (${p.weightPct}%)`).join(', ');
+      if (typeof toast === 'function') {
+        toast(`No es posible autorizar ${subject}: faltan criterios obligatorios por resolver (${pendList || 'evaluación incompleta'}).`, true);
+      }
+      return;
+    }
+
+    const candidateGrade = sub.isAdjusted ? Number(sub.manualAdjustment.adjustedGrade) : Number(sub.calculatedGrade);
+    if (isNaN(candidateGrade) || candidateGrade < 5 || candidateGrade > 10) {
+      if (typeof toast === 'function') {
+        toast(`No es posible autorizar ${EvaluacionEngine.formatGrade(candidateGrade)} en ${subject}: la escala oficial definitiva de 4.° de primaria es de 5 a 10 en enteros. Revisa los rubros o aplica un ajuste docente.`, true);
+      }
+      return;
+    }
+
     setStudentFieldData(studentId, subject, {
       isAuthorized: true,
-      authorizedGrade: sub.finalGrade,
-      authorizedAt: new Date().toISOString()
+      authorizedGrade: candidateGrade,
+      authorizedAt: new Date().toISOString(),
+      needsReauthorization: false
     }, trimester);
 
     renderCapturaIndividual();
     renderCapturaGrupal();
+    renderCalculoPreliminar();
     renderTrackingPanel();
     if (typeof toast === 'function') {
-      toast(`Calificación definitiva de ${EvaluacionEngine.formatGrade(sub.finalGrade)} autorizada para ${subject}.`);
+      const scaleInfo = EvaluacionEngine.evaluateOfficialScale(candidateGrade, true);
+      const extraNote = scaleInfo.requiresReview ? ' (Nota: contiene decimales; pendiente de regla normativa de redondeo a enteros 5–10).' : '';
+      toast(`Calificación de ${EvaluacionEngine.formatGrade(candidateGrade)} autorizada para ${subject}.${extraNote}`);
     }
   }
 
   /**
-   * Autoriza los 4 campos formativos de un alumno
+   * Autoriza los 4 campos formativos completos de un alumno (omitiendo los que tengan criterios pendientes)
    */
   function authorizeStudent(studentId, trimester = evalState.trimester) {
     const cStatus = getStudentClosureStatus(studentId, trimester);
@@ -8605,41 +9313,60 @@
 
     const evalData = calculateStudentFullEvaluation(studentId, trimester);
     let authCount = 0;
+    let skippedPending = 0;
+    let skippedScale = 0;
     let hasWeightError = false;
 
     EVAL_FIELDS.forEach(f => {
       const sub = evalData.subjects[f];
-      if (sub && sub.finalGrade !== null) {
-        if (sub.status === 'ERROR_PONDERACION' || sub.calcDetails?.tasks?.hasInvalidWeight) {
-          hasWeightError = true;
-          return;
-        }
-        setStudentFieldData(studentId, f, {
-          isAuthorized: true,
-          authorizedGrade: sub.finalGrade,
-          authorizedAt: new Date().toISOString()
-        }, trimester);
-        authCount++;
+      if (!sub || sub.finalGrade === null) {
+        skippedPending++;
+        return;
       }
+      if (sub.status === 'ERROR_PONDERACION' || sub.calcDetails?.tasks?.hasInvalidWeight) {
+        hasWeightError = true;
+        return;
+      }
+      if (!sub.canAuthorize) {
+        skippedPending++;
+        return;
+      }
+      const candidate = sub.isAdjusted ? Number(sub.manualAdjustment.adjustedGrade) : Number(sub.calculatedGrade);
+      if (isNaN(candidate) || candidate < 5 || candidate > 10) {
+        skippedScale++;
+        return;
+      }
+      setStudentFieldData(studentId, f, {
+        isAuthorized: true,
+        authorizedGrade: candidate,
+        authorizedAt: new Date().toISOString(),
+        needsReauthorization: false
+      }, trimester);
+      authCount++;
     });
 
     renderCapturaIndividual();
     renderCapturaGrupal();
+    renderCalculoPreliminar();
     renderTrackingPanel();
     if (hasWeightError && typeof toast === 'function') {
       toast('Atención: Algunas materias no pudieron autorizarse debido a ponderaciones personalizadas inválidas.');
     } else if (typeof toast === 'function') {
-      toast(`${authCount} de 4 campos formativos autorizados para este alumno.`);
+      let msg = `${authCount} de 4 campos formativos autorizados para este alumno.`;
+      if (skippedPending > 0) msg += ` (${skippedPending} omitido(s) por criterios obligatorios pendientes)`;
+      if (skippedScale > 0) msg += ` (${skippedScale} omitido(s) por calificación < 5)`;
+      toast(msg);
     }
   }
 
   /**
-   * Autoriza calificaciones completas del grupo para los alumnos sin pendientes
+   * Autoriza calificaciones completas del grupo únicamente para materias sin criterios pendientes
    */
   function authorizeGroup(trimester = evalState.trimester) {
     const students = getStudentsList();
     let totalAuth = 0;
     let skippedClosed = 0;
+    let skippedIncomplete = 0;
 
     students.forEach(s => {
       const cStatus = getStudentClosureStatus(s.id, trimester);
@@ -8651,27 +9378,37 @@
       const evalData = calculateStudentFullEvaluation(s.id, trimester);
       EVAL_FIELDS.forEach(f => {
         const sub = evalData.subjects[f];
-        if (sub && sub.finalGrade !== null && !sub.isAuthorized) {
-          if (sub.status === 'ERROR_PONDERACION' || sub.calcDetails?.tasks?.hasInvalidWeight) {
-            return;
-          }
-          setStudentFieldData(s.id, f, {
-            isAuthorized: true,
-            authorizedGrade: sub.finalGrade,
-            authorizedAt: new Date().toISOString()
-          }, trimester);
-          totalAuth++;
+        if (!sub || sub.isAuthorized) return;
+        if (sub.status === 'ERROR_PONDERACION' || sub.calcDetails?.tasks?.hasInvalidWeight) {
+          skippedIncomplete++;
+          return;
         }
+        if (!sub.canAuthorize) {
+          skippedIncomplete++;
+          return;
+        }
+        const candidate = sub.isAdjusted ? Number(sub.manualAdjustment.adjustedGrade) : Number(sub.calculatedGrade);
+        if (isNaN(candidate) || candidate < 5 || candidate > 10) {
+          skippedIncomplete++;
+          return;
+        }
+        setStudentFieldData(s.id, f, {
+          isAuthorized: true,
+          authorizedGrade: candidate,
+          authorizedAt: new Date().toISOString(),
+          needsReauthorization: false
+        }, trimester);
+        totalAuth++;
       });
     });
 
     renderCapturaGrupal();
     renderCapturaIndividual();
+    renderCalculoPreliminar();
     renderTrackingPanel();
     let msg = `${totalAuth} calificaciones de materias autorizadas a nivel grupal.`;
-    if (skippedClosed > 0) {
-      msg += ` (${skippedClosed} alumno(s) cerrados omitidos)`;
-    }
+    if (skippedIncomplete > 0) msg += ` (${skippedIncomplete} omitida(s) por pendientes o escala < 5)`;
+    if (skippedClosed > 0) msg += ` (${skippedClosed} alumno(s) cerrados omitidos)`;
     if (typeof toast === 'function') {
       toast(msg);
     }
@@ -8843,9 +9580,27 @@
       if (sId) authorizeStudent(sId);
     },
     'eval-open-individual': btn => {
-      const sId = btn?.dataset?.id;
+      const sId = btn?.dataset?.id || btn?.dataset?.studentId;
       if (sId) evalState.indStudentId = sId;
       switchEvalTab('captura-individual');
+    },
+    'eval-toggle-grupal-breakdown': btn => {
+      const sId = btn?.dataset?.studentId || btn?.dataset?.id;
+      if (!sId) return;
+      evalState.grupalExpandedStudentId = (String(evalState.grupalExpandedStudentId || '') === String(sId)) ? null : String(sId);
+      renderCapturaGrupal();
+    },
+    'eval-ind-rubric-reset': btn => {
+      const sId = btn?.dataset?.studentId;
+      const f = btn?.dataset?.field;
+      const crit = btn?.dataset?.criterion;
+      if (!sId || !f || !crit) return;
+      const existing = getStudentFieldData(sId, f, evalState.trimester);
+      const nextRubrics = Object.assign({}, existing.manualRubrics || {});
+      delete nextRubrics[crit];
+      applyGradeEditWithReauthCheck(sId, f, { manualRubrics: nextRubrics }, evalState.trimester);
+      renderCapturaIndividual();
+      renderTrackingPanel();
     },
 
     // Acciones de Desempeño Integral y Mensajes (Etapa 6)
