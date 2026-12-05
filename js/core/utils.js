@@ -1,6 +1,35 @@
-/* ==========================================================================
-   MÓDULO: UTILIDADES, FORMULARIOS, BORRADORES (DRAFTS) Y NOTIFICACIONES TOAST
-   ========================================================================== */
+/**
+ * ============================================================================
+ * ARCHIVO: js/core/utils.js
+ * MÓDULO: Utilidades, Formularios, Borradores y Notificaciones Toast
+ * PROPÓSITO GENERAL:
+ *   Provee utilidades transversales de formularios, sanitización de fórmulas/payloads,
+ *   manejo de borradores locales, envoltorio de acciones de red (runAction) y notificaciones.
+ *
+ * FECHA DE CREACIÓN: Fecha de creación no registrada (Código base del proyecto).
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 04/12/2026
+ *
+ * ÍNDICE DE SECCIONES:
+ *   1. Formularios de catálogo y sanitización (openStudent, openProject, sanitizePayload).
+ *   2. Gestión de borradores locales (readDraft, writeDraft, clearDraft).
+ *   3. Ejecución controlada de acciones de red con control de sesión (runAction).
+ *   4. Utilidades de formato, carga y notificaciones (sortStudentsAlphabetically, setLoading, toast).
+ *
+ * FUNCIONES PRINCIPALES:
+ *   openStudent, openProject, saveStudentForm, saveProjectForm, sanitizePayload,
+ *   readDraft, writeDraft, clearDraft, runAction, setLoading, toast, escapeHtml.
+ *
+ * DEPENDENCIAS:
+ *   state-api.js (state, server, clearTeacherSession, getSessionGeneration), auth-boot.js (isSessionError).
+ *
+ * HISTORIAL ACUMULATIVO DE MODIFICACIONES:
+ *   - Fecha de creación no registrada: Implementación base de utilidades y borradores.
+ *   - 04/12/2026 (Modificación funcional y de seguridad — Seguridad Transversal):
+ *     * Documentación JSDoc conforme a Regla 6 de GEMINI.md.
+ *     * Integración de 'runAction' con 'clearTeacherSession' y 'getSessionGeneration' para
+ *       descartar fallos de sesiones anteriores y limpiar completamente la sesión al expirar.
+ * ============================================================================
+ */
 function openStudent(s={}){const f=$('#studentForm');f.reset();Object.entries(s).forEach(([k,v])=>{if(f.elements[k])f.elements[k].value=v??''});ensureRequestKey(f,'ALU',true);$('#studentModalTitle').textContent=s.id?'Editar alumno':'Nuevo alumno';$('#studentDialog').showModal()}
 function openProject(p={}){renderProjectSubjectOptions();const f=$('#projectForm');f.reset();Object.entries(p).forEach(([k,v])=>{if(!f.elements[k]||k==='ejes')return;if(f.elements[k].type==='checkbox')f.elements[k].checked=Boolean(v);else f.elements[k].value=v??''});const selected=new Set(String(p.ejes||'').split('|').map(x=>x.trim()).filter(Boolean));$$('input[name="ejes"]',f).forEach(input=>input.checked=selected.has(input.value));const draft=readDraft(DRAFT_KEYS.project),canRestore=draft&&((!p.id&&!draft.data?.id)||(p.id&&String(draft.data?.id)===String(p.id)));if(canRestore){restoreFormDraft(f,draft.data);showDraftStatus('projectDraftStatus',draft.updatedAt)}else $('#projectDraftStatus')?.classList.add('hidden-control');ensureRequestKey(f,'PRO',canRestore);$('#projectDialog').showModal();if(canRestore)toast('Se recuperó el borrador del proyecto.')}
 function openSubjectForm(subject={}){const f=$('#subjectForm');f.reset();f.elements.id.value=subject.id||'';f.elements.nombre.value=subject.nombre||'';$('#subjectDialog').showModal()}
@@ -20,7 +49,60 @@ function installDraftAutosave(form,key,extraProvider,statusId){if(!form)return;[
 function showDraftStatus(statusId,updatedAt=''){const box=$(`#${statusId}`);if(!box)return;const label=$('span',box);if(label){const time=updatedAt?new Date(updatedAt).toLocaleTimeString('es-MX',{hour:'2-digit',minute:'2-digit'}):'';label.textContent=`✓ Borrador guardado${time?' · '+time:''} en este dispositivo`}box.classList.remove('hidden-control')}
 function clearDraft(key,statusId){clearTimeout(draftTimers.get(key));draftTimers.delete(key);localStorage.removeItem(key);$(`#${statusId}`)?.classList.add('hidden-control');window.dispatchEvent(new CustomEvent('drafts-updated'))}
 function discardDraft(key,statusId){if(!confirm('¿Descartar este borrador guardado? Los datos que aún no se hayan registrado se perderán.'))return;clearDraft(key,statusId);toast('Borrador descartado.')}
-async function runAction(fn){setLoading(true,'Guardando o consultando información…');window.__lastActionError='';try{await fn();return true}catch(e){window.__lastActionError=String(e&&e.message||'Error desconocido');if(isSessionError(e.message)){sessionToken='';localStorage.removeItem(SESSION_KEY);showLogin(e.message)}else toast(friendlySaveError(e.message),true);return false}finally{setLoading(false)}}
+/**
+ * TÍTULO: Ejecución controlada de acciones autenticadas con limpieza unificada de sesión
+ * NOMBRE TÉCNICO: runAction
+ * FECHA DE CREACIÓN: Fecha de creación no registrada
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 04/12/2026
+ *
+ * QUÉ HACE:
+ *   Ejecuta una operación asíncrona mostrando indicador de carga; ante error de sesión
+ *   invoca la limpieza unificada 'clearTeacherSession' y descarta errores obsoletos de
+ *   generaciones de sesión anteriores.
+ *
+ * PARA QUÉ SIRVE:
+ *   Garantizar comportamiento homogéneo ante expiración de sesión desde cualquier vista.
+ *
+ * POR QUÉ SE CREÓ:
+ *   Centralizar manejo de carga, errores amigables y caducidad de sesión.
+ *
+ * PARÁMETROS:
+ *   @param {Function} fn Función asíncrona a ejecutar.
+ * RESULTADO:
+ *   @return {Promise<boolean>} true si tuvo éxito, false si falló o se descartó.
+ *
+ * DEPENDENCIAS: setLoading, getSessionGeneration, isSessionError, clearTeacherSession, toast.
+ *
+ * HISTORIAL DE MODIFICACIONES:
+ *   - Fecha de creación no registrada: Implementación base.
+ *   - 04/12/2026 (Seguridad Transversal): Control de generación de sesión y limpieza unificada.
+ */
+async function runAction(fn){
+  const reqGen = (typeof getSessionGeneration === 'function') ? getSessionGeneration() : 0;
+  const isCurrentGen = () => (typeof getSessionGeneration !== 'function') || getSessionGeneration() === reqGen;
+  setLoading(true,'Guardando o consultando información…');
+  window.__lastActionError='';
+  try{
+    await fn();
+    return isCurrentGen();
+  }catch(e){
+    if(!isCurrentGen() || /SESSION_STALE/i.test(String(e&&e.message||''))) return false;
+    window.__lastActionError=String(e&&e.message||'Error desconocido');
+    if(isSessionError(e.message)){
+      if(typeof clearTeacherSession === 'function'){
+        clearTeacherSession({reason:'session_expired_action',message:e.message,showLoginModal:true,reload:false});
+      }else{
+        sessionToken='';
+        localStorage.removeItem(SESSION_KEY);
+        localStorage.removeItem(BOOTSTRAP_CACHE_KEY);
+        showLogin(e.message);
+      }
+    }else toast(friendlySaveError(e.message),true);
+    return false;
+  }finally{
+    setLoading(false);
+  }
+}
 function friendlySaveError(message){const text=String(message||'');if(/candado|otro proceso|utilizada por otro/i.test(text))return 'Google Sheets está ocupado. Tu información permanece protegida como borrador.';if(/tardó demasiado|tiempo de espera/i.test(text))return 'Google tardó más de lo habitual. Tu información permanece protegida y puedes reintentar.';if(/conex/i.test(text))return 'No se pudo conectar con Google. Revisa internet; tu información permanece protegida.';return text||'No fue posible completar la operación.'}
 function ensureRequestKey(form,prefix='REQ',keep=false){let input=form.elements.requestKey;if(!input){input=document.createElement('input');input.type='hidden';input.name='requestKey';form.appendChild(input)}if(!keep||!input.value)input.value=`${prefix}-${Date.now()}-${Math.random().toString(36).slice(2,10)}`;return input.value}
 function resetRequestKey(form){const input=form.elements.requestKey;if(input)input.value=''}

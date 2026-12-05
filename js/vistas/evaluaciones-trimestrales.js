@@ -90,6 +90,10 @@
  *       directamente de usuario; suscripción a eventos 'carpeta-session-ended', 'carpeta-session-changed' y 'storage'.
  *     * Higiene de privacidad en localStorage: Eliminación de persistencia innecesaria de registros consolidados
  *       del servidor; únicamente se persisten borradores locales pendientes ('isDirty: true') y se depuran al sincronizar.
+ *   - 04/12/2026 (Seguridad Transversal — Protección de Sesiones y Datos Escolares):
+ *     * Integración con la generación monotónica de sesión ('getSessionGeneration' de state-api.js)
+ *       en 'syncSessionState', 'hydrateTrimesterBundleFromServer', 'EvalSyncEngine' y 'EvalClosureEngine'
+ *       para distinguir incluso dos sesiones consecutivas del mismo usuario y descartar toda respuesta tardía.
  * ============================================================================
  */
 
@@ -258,6 +262,7 @@
     searchQuery: '',
     statusFilter: '',
     _activePrefix: null,
+    _activeSessionGen: null,
     config: createDefaultConfig(),
     hasUnsavedChanges: false,
     evaluations: {},
@@ -368,6 +373,18 @@
   // =========================================================================
   function evalNormalizeGroup_(rawGroup) {
     return String(rawGroup || '4A').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  }
+
+  function getActiveSessionGeneration() {
+    try {
+      if (typeof window !== 'undefined' && typeof window.getSessionGeneration === 'function') {
+        return window.getSessionGeneration();
+      }
+      if (typeof getSessionGeneration === 'function') {
+        return getSessionGeneration();
+      }
+    } catch (e) {}
+    return 0;
   }
 
   function getAuthenticatedUser() {
@@ -885,6 +902,7 @@
     }
     resetEvalMemoryState();
     evalState._activePrefix = null;
+    evalState._activeSessionGen = null;
   }
 
   /**
@@ -919,10 +937,13 @@
   function syncSessionState() {
     if (typeof evalState === 'undefined' || !evalState) return;
     const currentPrefix = getActiveStoragePrefix();
-    if (evalState._activePrefix !== currentPrefix) {
-      // Limpiar siempre historial, estados temporales y referencias del usuario anterior
+    const currentGen = getActiveSessionGeneration();
+    if (evalState._activePrefix !== currentPrefix || evalState._activeSessionGen !== currentGen) {
+      // Limpiar siempre historial, estados temporales y referencias de la sesión anterior
+      // (incluso entre dos sesiones consecutivas del mismo usuario)
       resetEvalMemoryState();
       evalState._activePrefix = currentPrefix;
+      evalState._activeSessionGen = currentGen;
 
       if (currentPrefix) {
         // Usuario autenticado activo: recuperar únicamente sus borradores locales legítimos
@@ -1554,6 +1575,7 @@
     const ciclo = evalState.config?.cicloEscolar || '2026-2027';
     const grupo = evalNormalizeGroup_(evalState.config?.grupo || '4A');
     const requestUser = getAuthenticatedUser();
+    const requestGen = getActiveSessionGeneration();
     if (!requestUser) return null;
 
     const hasSession = (typeof sessionToken === 'string' && sessionToken.length >= 8) || (typeof window.sessionToken === 'string' && window.sessionToken.length >= 8);
@@ -1573,9 +1595,9 @@
         trimestre: t
       });
 
-      // Descartar si el usuario cambió o cerró sesión durante la llamada de red
-      if (getAuthenticatedUser() !== requestUser) {
-        console.warn(`[hydrateTrimesterBundleFromServer] Respuesta descartada para ${scopeKey}: la sesión del usuario cambió durante la solicitud.`);
+      // Descartar si el usuario cambió, cerró sesión o inició una nueva generación de sesión durante la solicitud
+      if (getAuthenticatedUser() !== requestUser || getActiveSessionGeneration() !== requestGen) {
+        console.warn(`[hydrateTrimesterBundleFromServer] Respuesta descartada para ${scopeKey}: la sesión cambió o venció durante la solicitud.`);
         return null;
       }
 
@@ -5496,6 +5518,8 @@
       this.setSyncStatus(this.STATUS.SINCRONIZANDO, 'Sincronizando con Google Sheets...');
 
       const payload = this.buildTrimesterBundle(trimester);
+      const requestUser = getAuthenticatedUser();
+      const requestGen = getActiveSessionGeneration();
 
       try {
         let serverRes = null;
@@ -5519,6 +5543,11 @@
               consolidationState: 'consolidado_simulado'
             }
           };
+        }
+
+        if (getAuthenticatedUser() !== requestUser || getActiveSessionGeneration() !== requestGen) {
+          console.warn('[EvalSyncEngine] Sesión modificada durante sincronización; descartando respuesta tardía.');
+          return { success: false, error: 'SESSION_CHANGED' };
         }
 
         if (serverRes && (serverRes.ok || serverRes.data)) {
@@ -5772,6 +5801,7 @@
 
       const opId = this.generateOperationId('CLOSE', ciclo, grupo, t, sId, (typeof evalState.syncVersion === 'number' ? evalState.syncVersion : 0) + '_' + (motivo || ''));
       const requestUser = getAuthenticatedUser();
+      const requestGen = getActiveSessionGeneration();
       if (canCallServer) {
         try {
           serverRes = await window.server('closeStudentEvaluation', {
@@ -5783,7 +5813,7 @@
             motivo: motivo || 'Cierre individual formal de evaluación trimestral',
             operacionId: opId
           });
-          if (getAuthenticatedUser() !== requestUser) {
+          if (getAuthenticatedUser() !== requestUser || getActiveSessionGeneration() !== requestGen) {
             console.warn('[EvaluacionesTrimestrales] Sesión modificada durante cierre individual; descartando respuesta.');
             return { success: false, error: 'SESSION_CHANGED' };
           }
@@ -5886,6 +5916,7 @@
 
       const opId = this.generateOperationId('REOPEN', ciclo, grupo, t, sId, (typeof evalState.syncVersion === 'number' ? evalState.syncVersion : 0) + '_' + motivo.trim());
       const requestUser = getAuthenticatedUser();
+      const requestGen = getActiveSessionGeneration();
       if (canCallServer) {
         try {
           serverRes = await window.server('reopenStudentEvaluation', {
@@ -5897,7 +5928,7 @@
             motivo: motivo.trim(),
             operacionId: opId
           });
-          if (getAuthenticatedUser() !== requestUser) {
+          if (getAuthenticatedUser() !== requestUser || getActiveSessionGeneration() !== requestGen) {
             console.warn('[EvaluacionesTrimestrales] Sesión modificada durante reapertura individual; descartando respuesta.');
             return { success: false, error: 'SESSION_CHANGED' };
           }
@@ -6045,6 +6076,7 @@
 
       const opId = this.generateOperationId('GROUP_' + modo, ciclo, grupo, t, 'ALL', (typeof evalState.syncVersion === 'number' ? evalState.syncVersion : 0) + '_' + (motivo || '') + '_' + preview.elegiblesCount);
       const requestUser = getAuthenticatedUser();
+      const requestGen = getActiveSessionGeneration();
       if (canCallServer) {
         try {
           serverRes = await window.server('closeTrimesterBatch', {
@@ -6057,7 +6089,7 @@
             motivo: motivo || (modo === 'trimestre_completo' ? 'Cierre oficial institucional del trimestre completo' : `Cierre grupal de ${preview.elegiblesCount} evaluaciones completas`),
             operacionId: opId
           });
-          if (getAuthenticatedUser() !== requestUser) {
+          if (getAuthenticatedUser() !== requestUser || getActiveSessionGeneration() !== requestGen) {
             console.warn('[EvaluacionesTrimestrales] Sesión modificada durante cierre grupal; descartando respuesta.');
             return { success: false, error: 'SESSION_CHANGED' };
           }
@@ -6162,6 +6194,7 @@
 
       if (canCallServer) {
         const requestUser = getAuthenticatedUser();
+        const requestGen = getActiveSessionGeneration();
         try {
           const res = await window.server('getEvaluationHistory', {
             cicloEscolar: ciclo,
@@ -6169,7 +6202,7 @@
             trimestre: t,
             alumnoId: studentId
           });
-          if (getAuthenticatedUser() !== requestUser) {
+          if (getAuthenticatedUser() !== requestUser || getActiveSessionGeneration() !== requestGen) {
             console.warn('[EvaluacionesTrimestrales] Sesión modificada durante consulta de historial; descartando respuesta.');
             return [];
           }
