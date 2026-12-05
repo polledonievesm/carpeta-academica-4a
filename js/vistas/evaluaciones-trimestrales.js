@@ -11,7 +11,7 @@
  *   cierre individual/grupal, bloqueo bidireccional, reapertura justificada e historial.
  * 
  * FECHA DE CREACIÓN: 27/11/2026
- * FECHA DE ÚLTIMA MODIFICACIÓN: 27/11/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 04/12/2026
  * 
  * ÍNDICE DE SECCIONES:
  *   1. Catálogos Institucionales y Constantes Canónicas.
@@ -80,6 +80,16 @@
  *       coincida con el usuario activo al recibir la respuesta en hidratación, cierres y reaperturas.
  *     * Soporte de exclusiones individuales en cálculo: 'calculateTasksCriterion' respeta las actividades excluidas
  *       por alumno para no penalizarlo ni generar falsos pendientes.
+ *   - 04/12/2026 (Etapa 7B.3 — Últimos Ajustes Bloqueantes):
+ *     * Recuperación exacta de actividades en 'hydrateTrimesterBundleFromServer': Sustitución íntegra de
+ *       selecciones, pesos y exclusiones desde el estado consolidado del servidor (incluyendo selecciones vacías
+ *       o exclusiones eliminadas), respetando únicamente borradores locales pendientes legítimos.
+ *     * Aislamiento completo de sesión: Implementación de 'resetEvalMemoryState' y 'clearEvalSession', limpiando
+ *       historial ('historyStore'), deshacer ('lastDesempenoUndo'), referencias de alumnos seleccionados, versiones,
+ *       secuencias de hidratación, filtros y estado de 'EvalSyncEngine' tanto al cerrar sesión como al cambiar
+ *       directamente de usuario; suscripción a eventos 'carpeta-session-ended', 'carpeta-session-changed' y 'storage'.
+ *     * Higiene de privacidad en localStorage: Eliminación de persistencia innecesaria de registros consolidados
+ *       del servidor; únicamente se persisten borradores locales pendientes ('isDirty: true') y se depuran al sincronizar.
  * ============================================================================
  */
 
@@ -362,9 +372,12 @@
 
   function getAuthenticatedUser() {
     try {
-      if (window.state?.user?.username) return String(window.state.user.username).trim();
-      if (window.state?.user?.id) return String(window.state.user.id).trim();
-      if (window.state?.user?.email) return String(window.state.user.email).trim();
+      const userObj = (typeof window !== 'undefined' && window.state?.user)
+        ? window.state.user
+        : (typeof state !== 'undefined' && state?.user ? state.user : null);
+      if (userObj?.username) return String(userObj.username).trim();
+      if (userObj?.id) return String(userObj.id).trim();
+      if (userObj?.email) return String(userObj.email).trim();
     } catch (e) {}
     return null;
   }
@@ -453,35 +466,42 @@
   }
 
   /**
-   * Guarda el almacén de evaluaciones en localStorage aislado
+   * Guarda el almacén de evaluaciones solo en memoria (los estados consolidados provienen del servidor;
+   * evita persistencia innecesaria de información académica sensible en localStorage).
    */
   function saveEvaluationsStore(store = evalState.evaluations) {
-    try {
-      setLocalStorageItem("evals", JSON.stringify(store));
-      return true;
-    } catch (e) {
-      console.error('Error al guardar evaluations:', e);
-      return false;
-    }
+    // Los estados institucionales consolidados permanecen exclusivamente en memoria
+    removeLocalStorageItem("evals");
+    return true;
   }
 
   /**
-   * Carga la selección de actividades guardada por trimestre
+   * Carga la selección de actividades guardada por trimestre (borradores locales pendientes)
    */
   function loadActivitySelections() {
     try {
-      const raw = getLocalStorageItem("activitySelection");
+      const raw = getLocalStorageItem("activityDraft") || getLocalStorageItem("activitySelection");
       if (raw) return JSON.parse(raw) || {};
     } catch (e) {}
     return {};
   }
 
   /**
-   * Guarda la selección de actividades en localStorage aislado
+   * Guarda la selección de actividades en localStorage aislado únicamente cuando existen borradores pendientes
    */
   function saveActivitySelections() {
     try {
-      setLocalStorageItem("activitySelection", JSON.stringify(evalState.activitySelections));
+      const dirtySelections = {};
+      for (const [k, v] of Object.entries(evalState.activitySelections || {})) {
+        if (v && (v.isDirty === true || evalState.hasUnsavedActivityChanges)) {
+          dirtySelections[k] = v;
+        }
+      }
+      if (Object.keys(dirtySelections).length > 0) {
+        setLocalStorageItem("activitySelection", JSON.stringify(dirtySelections));
+      } else {
+        removeLocalStorageItem("activitySelection");
+      }
       return true;
     } catch (e) {
       return false;
@@ -489,11 +509,15 @@
   }
 
   /**
-   * Guarda la configuración en localStorage aislado
+   * Guarda la configuración en localStorage aislado únicamente cuando hay cambios locales pendientes
    */
   function saveConfigStore() {
     try {
-      setLocalStorageItem("draft", JSON.stringify(evalState.config));
+      if (evalState.hasUnsavedChanges) {
+        setLocalStorageItem("draft", JSON.stringify(evalState.config));
+      } else {
+        removeLocalStorageItem("draft");
+      }
       return true;
     } catch (e) {
       return false;
@@ -501,7 +525,7 @@
   }
 
   /**
-   * Carga los ajustes manuales de calificaciones guardados
+   * Carga los ajustes manuales de calificaciones guardados (borradores pendientes)
    */
   function loadManualAdjustments() {
     try {
@@ -512,11 +536,20 @@
   }
 
   /**
-   * Guarda los ajustes manuales de calificaciones en localStorage
+   * Guarda en localStorage exclusivamente los ajustes manuales en borrador (isDirty: true),
+   * evitando persistir innecesariamente información académica ya consolidada en el servidor.
    */
   function saveManualAdjustmentsStore(adjustments = evalState.manualAdjustments) {
     try {
-      setLocalStorageItem("adjustments", JSON.stringify(adjustments));
+      const dirtyOnly = {};
+      for (const [k, v] of Object.entries(adjustments || {})) {
+        if (v && v.isDirty === true) dirtyOnly[k] = v;
+      }
+      if (Object.keys(dirtyOnly).length > 0) {
+        setLocalStorageItem("adjustments", JSON.stringify(dirtyOnly));
+      } else {
+        removeLocalStorageItem("adjustments");
+      }
       return true;
     } catch (e) {
       console.error('Error al guardar ajustes manuales de evaluación:', e);
@@ -525,7 +558,7 @@
   }
 
   /**
-   * Carga el almacén de calificaciones capturadas (exámenes, modos, autorizaciones)
+   * Carga el almacén de calificaciones capturadas en borrador (exámenes, modos, autorizaciones)
    */
   function loadCapturaStore() {
     try {
@@ -536,14 +569,23 @@
   }
 
   /**
-   * Guarda el almacén de captura en localStorage
+   * Guarda en localStorage exclusivamente las capturas locales en borrador (isDirty: true),
+   * eliminando la clave cuando no existan borradores pendientes para evitar persistencia innecesaria.
    */
   function saveCapturaStore(store = evalState.capturaStore) {
     try {
-      setLocalStorageItem("captura", JSON.stringify(store));
-      evalState.hasUnsavedCaptura = false;
+      const dirtyOnly = {};
+      for (const [k, v] of Object.entries(store || {})) {
+        if (v && v.isDirty === true) dirtyOnly[k] = v;
+      }
+      if (Object.keys(dirtyOnly).length > 0) {
+        setLocalStorageItem("captura", JSON.stringify(dirtyOnly));
+      } else {
+        removeLocalStorageItem("captura");
+      }
+      evalState.hasUnsavedCaptura = Object.keys(dirtyOnly).length > 0;
       const notice = document.getElementById('evalCapturaUnsavedNotice');
-      if (notice) notice.style.display = 'none';
+      if (notice) notice.style.display = evalState.hasUnsavedCaptura ? 'inline-flex' : 'none';
       const status = document.getElementById('evalCapturaPersistStatus');
       if (status) status.textContent = '✓ Cambios guardados localmente';
       return true;
@@ -573,10 +615,28 @@
     return { 1: {}, 2: {}, 3: {} };
   }
 
+  /**
+   * Persiste en localStorage exclusivamente los borradores locales de desempeño (isDirty: true).
+   */
   function saveDesempenoStore(store = evalState.desempenoStore) {
     try {
-      setLocalStorageItem("desempeno", JSON.stringify(store));
-      evalState.hasUnsavedDesempeno = false;
+      const dirtyOnly = { 1: {}, 2: {}, 3: {} };
+      let hasDirty = false;
+      [1, 2, 3].forEach(tKey => {
+        const trimObj = (store && store[tKey]) ? store[tKey] : {};
+        for (const [sId, rec] of Object.entries(trimObj)) {
+          if (rec && rec.isDirty === true) {
+            dirtyOnly[tKey][sId] = rec;
+            hasDirty = true;
+          }
+        }
+      });
+      if (hasDirty) {
+        setLocalStorageItem("desempeno", JSON.stringify(dirtyOnly));
+      } else {
+        removeLocalStorageItem("desempeno");
+      }
+      evalState.hasUnsavedDesempeno = hasDirty;
       const status = document.getElementById('evalIndDesempenoSaveStatus');
       if (status) status.textContent = '✓ Borrador de desempeño guardado localmente';
       return true;
@@ -600,10 +660,28 @@
     return { 1: {}, 2: {}, 3: {} };
   }
 
+  /**
+   * Persiste en localStorage exclusivamente los borradores locales de mensajes (isDirty: true).
+   */
   function saveMensajesStore(store = evalState.mensajesStore) {
     try {
-      setLocalStorageItem("mensajes", JSON.stringify(store));
-      evalState.hasUnsavedMensajes = false;
+      const dirtyOnly = { 1: {}, 2: {}, 3: {} };
+      let hasDirty = false;
+      [1, 2, 3].forEach(tKey => {
+        const trimObj = (store && store[tKey]) ? store[tKey] : {};
+        for (const [sId, rec] of Object.entries(trimObj)) {
+          if (rec && rec.isDirty === true) {
+            dirtyOnly[tKey][sId] = rec;
+            hasDirty = true;
+          }
+        }
+      });
+      if (hasDirty) {
+        setLocalStorageItem("mensajes", JSON.stringify(dirtyOnly));
+      } else {
+        removeLocalStorageItem("mensajes");
+      }
+      evalState.hasUnsavedMensajes = hasDirty;
       const status = document.getElementById('evalIndMessageSaveStatus');
       if (status) status.textContent = '✓ Mensaje guardado localmente';
       return true;
@@ -645,75 +723,209 @@
   // =========================================================================
 
   /**
-   * Carga el almacén local de estados de cierre por alumno y trimestre
+   * Los estados de cierre institucional se mantienen exclusivamente en memoria
+   * y se hidratan desde el servidor para evitar persistencia innecesaria en localStorage.
    */
   function loadClosureStore() {
-    try {
-      const raw = getLocalStorageItem("closureStore");
-      if (raw) return JSON.parse(raw) || { 1: {}, 2: {}, 3: {} };
-    } catch (e) {}
     return { 1: {}, 2: {}, 3: {} };
   }
 
   /**
-   * Guarda el almacén local de cierre en localStorage aislado
+   * Mantiene closureStore únicamente en memoria (purga cualquier clave heredada en localStorage).
    */
   function saveClosureStore(store = evalState.closureStore) {
-    try {
-      setLocalStorageItem("closureStore", JSON.stringify(store));
-      return true;
-    } catch (e) {
-      console.error('Error al guardar closureStore:', e);
-      return false;
-    }
+    removeLocalStorageItem("closureStore");
+    return true;
   }
 
   function loadSyncVersions() {
-    try {
-      const raw = getLocalStorageItem("syncVersions");
-      if (raw) return JSON.parse(raw) || {};
-    } catch (e) {}
     return {};
   }
 
   function saveSyncVersions(versions = evalState.syncVersions) {
+    removeLocalStorageItem("syncVersions");
+    return true;
+  }
+
+  let activeHydrationSequence = 0;
+
+  /**
+   * TÍTULO: Reinicio integral del estado en memoria de Evaluaciones Trimestrales
+   * NOMBRE TÉCNICO: resetEvalMemoryState
+   * FECHA DE CREACIÓN: 04/12/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 04/12/2026
+   *
+   * QUÉ HACE:
+   *   Limpia absolutamente todos los almacenes en memoria, historial de auditoría,
+   *   estados temporales (deshacer, versiones, secuencias de hidratación, filtros)
+   *   y referencias a alumnos seleccionados del usuario anterior.
+   *
+   * PARA QUÉ SIRVE:
+   *   Garantiza aislamiento total entre sesiones tanto al cerrar sesión como al cambiar
+   *   directamente de usuario sin recargar la página.
+   *
+   * POR QUÉ SE CREÓ:
+   *   Eliminar cualquier residuo en memoria ('historyStore', 'lastDesempenoUndo',
+   *   'selectedStudentId', 'indStudentId', 'selectedClosureStudentId', etc.) entre usuarios.
+   *
+   * PARÁMETROS: Ninguno.
+   * RESULTADO: @return {void}
+   *
+   * DEPENDENCIAS: evalState, createDefaultConfig, BANCO_MENSAJES_DEFAULT, EvalSyncEngine.
+   *
+   * HISTORIAL DE MODIFICACIONES:
+   *   - 04/12/2026 (Modificación funcional - Etapa 7B.3 Últimos Ajustes Bloqueantes): Creación inicial.
+   */
+  function resetEvalMemoryState() {
+    if (typeof evalState === 'undefined' || !evalState) return;
+    evalState.trimester = 1;
+    evalState.activeTab = 'seguimiento';
+    evalState.configTrimesterTab = 1;
+    evalState.searchQuery = '';
+    evalState.statusFilter = '';
+    evalState.config = createDefaultConfig();
+    evalState.evaluations = {};
+    evalState.activityFilters = {
+      search: '',
+      field: '',
+      type: '',
+      status: 'all',
+      dateStart: '',
+      dateEnd: ''
+    };
+    evalState.activitySelections = {};
+    evalState.selectedStudentId = null;
+    evalState.selectedSubject = 'Lenguajes';
+    evalState.calcMode = 'mixta';
+    evalState.manualAdjustments = {};
+    evalState.grupalSubview = 'examenes';
+    evalState.grupalSearch = '';
+    evalState.grupalStatusFilter = 'all';
+    evalState.grupalSubject = 'Lenguajes';
+    evalState.grupalMode = 'mixta';
+    evalState.indStudentId = null;
+    evalState.indSubtab = 'academicas';
+    evalState.capturaStore = {};
+    evalState.desempenoStore = { 1: {}, 2: {}, 3: {} };
+    evalState.mensajesStore = { 1: {}, 2: {}, 3: {} };
+    evalState.bancoMensajesStore = JSON.parse(JSON.stringify(BANCO_MENSAJES_DEFAULT));
+    evalState.desempenoCategoryFilter = 'all';
+    evalState.desempenoIndicatorFilter = 'all';
+    evalState.desempenoLevelFilter = 'all';
+    evalState.bancoSearch = '';
+    evalState.bancoCategory = 'all';
+    evalState.bancoLevel = 'all';
+    evalState.lastDesempenoUndo = null;
+    evalState.closureStore = { 1: {}, 2: {}, 3: {} };
+    evalState.historyStore = [];
+    evalState.selectedClosureStudentId = null;
+    evalState.groupCloseMode = 'solo_completas';
+    evalState.syncVersions = {};
+    evalState.syncVersion = 0;
+    evalState.latestHydrationSeqByScope = {};
+    activeHydrationSequence++;
+
+    evalState.hasUnsavedChanges = false;
+    evalState.hasUnsavedActivityChanges = false;
+    evalState.hasUnsavedCaptura = false;
+    evalState.hasUnsavedDesempeno = false;
+    evalState.hasUnsavedMensajes = false;
+
     try {
-      setLocalStorageItem("syncVersions", JSON.stringify(versions));
-      return true;
-    } catch (e) {
-      return false;
-    }
+      if (typeof EvalSyncEngine !== 'undefined' && EvalSyncEngine) {
+        EvalSyncEngine.lastSyncTimestamp = null;
+        EvalSyncEngine.retryCount = 0;
+        EvalSyncEngine.inFlight = false;
+      }
+    } catch (e) {}
   }
 
   /**
-   * Sincroniza el estado en memoria de la vista con la sesión del usuario activo.
-   * Si la sesión cambió o se cerró, limpia la memoria o carga los datos del usuario autenticado.
+   * TÍTULO: Limpieza segura de sesión activa (memoria y claves no borrador en localStorage)
+   * NOMBRE TÉCNICO: clearEvalSession
+   * FECHA DE CREACIÓN: 04/12/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 04/12/2026
+   *
+   * QUÉ HACE:
+   *   Purga del espacio de nombres del usuario saliente cualquier clave en localStorage que
+   *   no corresponda a borradores pendientes legítimos (o todas si clearAllLocal es true),
+   *   reinicia por completo el estado en memoria e invalida respuestas de red pendientes.
+   *
+   * PARA QUÉ SIRVE:
+   *   Integrarse con el cierre de sesión real ('logout' en auth-boot.js) y con cambios de sesión.
+   *
+   * POR QUÉ SE CREÓ:
+   *   Evitar fuga de memoria y persistencia innecesaria de información académica al salir.
+   *
+   * PARÁMETROS:
+   *   @param {Object} [options] Opciones de limpieza ({ reason, clearAllLocal }).
+   * RESULTADO: @return {void}
+   *
+   * DEPENDENCIAS: resetEvalMemoryState, removeLocalStorageItem, evalState.
+   *
+   * HISTORIAL DE MODIFICACIONES:
+   *   - 04/12/2026 (Modificación funcional - Etapa 7B.3 Últimos Ajustes Bloqueantes): Creación inicial.
+   */
+  function clearEvalSession(options = {}) {
+    const prevPrefix = evalState._activePrefix || getActiveStoragePrefix();
+    if (prevPrefix) {
+      try {
+        const ephemeralKeys = ['evals', 'closureStore', 'syncVersions', 'syncMetadata', 'config', 'activitySelection'];
+        ephemeralKeys.forEach(baseKey => {
+          const rawBase = STORAGE_KEYS[baseKey] || baseKey;
+          localStorage.removeItem(`${prevPrefix}_${rawBase}`);
+        });
+        if (options && options.clearAllLocal === true) {
+          Object.keys(STORAGE_KEYS).forEach(baseKey => {
+            const rawBase = STORAGE_KEYS[baseKey] || baseKey;
+            localStorage.removeItem(`${prevPrefix}_${rawBase}`);
+          });
+        }
+      } catch (e) {}
+    }
+    resetEvalMemoryState();
+    evalState._activePrefix = null;
+  }
+
+  /**
+   * TÍTULO: Sincronización de estado de sesión en memoria y aislamiento entre usuarios
+   * NOMBRE TÉCNICO: syncSessionState
+   * FECHA DE CREACIÓN: 27/11/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 04/12/2026
+   *
+   * QUÉ HACE:
+   *   Detecta cierres de sesión y cambios directos de usuario (Usuario A -> Usuario B).
+   *   En ambos casos purga íntegramente el estado en memoria (historial, deshacer, alumnos
+   *   seleccionados, versiones, secuencias y almacenes) antes de cargar únicamente los
+   *   borradores locales pendientes del usuario autenticado activo.
+   *
+   * PARA QUÉ SIRVE:
+   *   Prevenir contaminación cruzada entre docentes en el mismo navegador.
+   *
+   * POR QUÉ SE CREÓ:
+   *   Cumplimiento de la Regla 7 de GEMINI.md y aislamiento de sesiones (Etapa 7B.3).
+   *
+   * PARÁMETROS: Ninguno.
+   * RESULTADO: @return {void}
+   *
+   * DEPENDENCIAS: getActiveStoragePrefix, resetEvalMemoryState, load*Store.
+   *
+   * HISTORIAL DE MODIFICACIONES:
+   *   - 27/11/2026: Creación inicial.
+   *   - 04/12/2026 (Modificación funcional - Etapa 7B.3 Últimos Ajustes Bloqueantes):
+   *     * Limpieza incondicional de memoria vía 'resetEvalMemoryState' tanto al cerrar sesión
+   *       como al cambiar directamente de usuario; carga restringida a borradores locales legítimos.
    */
   function syncSessionState() {
     if (typeof evalState === 'undefined' || !evalState) return;
     const currentPrefix = getActiveStoragePrefix();
     if (evalState._activePrefix !== currentPrefix) {
+      // Limpiar siempre historial, estados temporales y referencias del usuario anterior
+      resetEvalMemoryState();
       evalState._activePrefix = currentPrefix;
-      if (!currentPrefix) {
-        // Cierre de sesión o usuario no autenticado: limpiar completamente la memoria
-        evalState.capturaStore = {};
-        evalState.manualAdjustments = {};
-        evalState.desempenoStore = { 1: {}, 2: {}, 3: {} };
-        evalState.mensajesStore = { 1: {}, 2: {}, 3: {} };
-        evalState.bancoMensajesStore = JSON.parse(JSON.stringify(BANCO_MENSAJES_DEFAULT));
-        evalState.activitySelections = {};
-        evalState.closureStore = { 1: {}, 2: {}, 3: {} };
-        evalState.evaluations = {};
-        evalState.historyStore = [];
-        evalState.syncVersions = {};
-        evalState.config = createDefaultConfig();
-        evalState.hasUnsavedChanges = false;
-        evalState.hasUnsavedActivityChanges = false;
-        evalState.hasUnsavedCaptura = false;
-        evalState.hasUnsavedDesempeno = false;
-        evalState.hasUnsavedMensajes = false;
-      } else {
-        // Usuario autenticado activo: cargar sus propios almacenes aislados desde localStorage
+
+      if (currentPrefix) {
+        // Usuario autenticado activo: recuperar únicamente sus borradores locales legítimos
         evalState.config = loadConfig();
         evalState.capturaStore = loadCapturaStore();
         evalState.manualAdjustments = loadManualAdjustments();
@@ -721,14 +933,16 @@
         evalState.mensajesStore = loadMensajesStore();
         evalState.bancoMensajesStore = loadBancoMensajesStore();
         evalState.activitySelections = loadActivitySelections();
-        evalState.closureStore = loadClosureStore();
-        evalState.evaluations = loadEvaluationsStore();
-        evalState.syncVersions = loadSyncVersions();
-        evalState.hasUnsavedChanges = false;
-        evalState.hasUnsavedActivityChanges = false;
-        evalState.hasUnsavedCaptura = false;
-        evalState.hasUnsavedDesempeno = false;
-        evalState.hasUnsavedMensajes = false;
+        evalState.hasUnsavedChanges = Boolean(getLocalStorageItem("draft"));
+        evalState.hasUnsavedActivityChanges = Boolean(getLocalStorageItem("activityDraft")) ||
+          Object.values(evalState.activitySelections || {}).some(s => s && s.isDirty === true);
+        evalState.hasUnsavedCaptura = Object.values(evalState.capturaStore || {}).some(c => c && c.isDirty === true);
+        evalState.hasUnsavedDesempeno = [1, 2, 3].some(t =>
+          Object.values(evalState.desempenoStore?.[t] || {}).some(d => d && d.isDirty === true)
+        );
+        evalState.hasUnsavedMensajes = [1, 2, 3].some(t =>
+          Object.values(evalState.mensajesStore?.[t] || {}).some(m => m && m.isDirty === true)
+        );
       }
     }
   }
@@ -1290,17 +1504,49 @@
 
   function markUnsavedActivityChanges() {
     evalState.hasUnsavedActivityChanges = true;
+    const actKey = getTrimesterKey(evalState.trimester);
+    if (evalState.activitySelections && evalState.activitySelections[actKey]) {
+      evalState.activitySelections[actKey].isDirty = true;
+    }
     const badge = document.getElementById('evalActUnsavedNotice');
     if (badge) badge.style.display = 'inline-flex';
     const status = document.getElementById('evalActPersistStatus');
     if (status) status.textContent = 'Selección modificada sin guardar';
   }
 
-  let activeHydrationSequence = 0;
-
   /**
-   * Reconstruye el estado de cierre y sincronización desde los registros consolidados del servidor.
-   * El servidor es la fuente definitiva de la verdad institucional escolar (Etapa 7B.2).
+   * TÍTULO: Hidratación autoritativa del paquete trimestral desde el servidor
+   * NOMBRE TÉCNICO: hydrateTrimesterBundleFromServer
+   * FECHA DE CREACIÓN: 27/11/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 04/12/2026
+   *
+   * QUÉ HACE:
+   *   Consulta 'getTrimesterEvaluationBundle' en el servidor e hidrata en memoria (sin persistir
+   *   innecesariamente datos consolidados en localStorage): calificaciones, ajustes, estados de cierre,
+   *   los 23 indicadores de desempeño, mensajes familiares, configuración de ponderaciones y la
+   *   selección exacta de actividades (sustituyendo selecciones vacías o exclusiones eliminadas salvo
+   *   borrador pendiente legítimo). Descarta respuestas tardías o de sesiones anteriores.
+   *
+   * PARA QUÉ SIRVE:
+   *   Mantener al servidor como fuente única de la verdad institucional sin fugas entre sesiones.
+   *
+   * POR QUÉ SE CREÓ:
+   *   Asegurar recuperación exacta y trazable del estado consolidado escolar (Etapas 7B.1–7B.3).
+   *
+   * PARÁMETROS:
+   *   @param {number} [trimester=evalState.trimester] Trimestre a hidratar (1, 2 o 3).
+   *
+   * RESULTADO:
+   *   @return {Promise<Object|null>} Paquete consolidado o null si se descarta/falla.
+   *
+   * DEPENDENCIAS: syncSessionState, getAuthenticatedUser, window.server, getTrimesterKey.
+   *
+   * HISTORIAL DE MODIFICACIONES:
+   *   - 27/11/2026: Creación y ajustes de aislamiento por ámbito y secuencia.
+   *   - 04/12/2026 (Modificación funcional - Etapa 7B.3 Últimos Ajustes Bloqueantes):
+   *     * Sustitución exacta de selecciones, pesos y exclusiones (incluyendo selecciones vacías y
+   *       exclusiones eliminadas) respetando únicamente borradores locales pendientes legítimos.
+   *     * Eliminación de persistencia innecesaria en localStorage de datos consolidados del servidor.
    */
   async function hydrateTrimesterBundleFromServer(trimester = evalState.trimester) {
     syncSessionState();
@@ -1412,8 +1658,6 @@
               }
             }
           });
-          saveCapturaStore();
-          saveManualAdjustmentsStore();
 
           // Limpiar estados locales obsoletos para alumnos sin registros consolidados
           for (const sId in evalState.closureStore[t]) {
@@ -1441,8 +1685,7 @@
               if (evalState.evaluations[evalKey]) evalState.evaluations[evalKey].estado = 'abierta';
             }
           }
-          saveClosureStore();
-          saveEvaluationsStore();
+          // Datos consolidados del servidor se mantienen únicamente en memoria (sin duplicar en localStorage)
         }
 
         // 2. Reconstruir correctamente los 23 indicadores agrupando por alumno e indicadorId
@@ -1494,10 +1737,9 @@
               };
             }
           }
-          saveDesempenoStore();
         }
 
-        // 3. Hidratar mensajes familiares consolidados (respetando borradores dirty)
+        // 3. Hidratar mensajes familiares consolidados en memoria (respetando borradores dirty)
         if (Array.isArray(bundle.mensajes)) {
           if (!evalState.mensajesStore) evalState.mensajesStore = {};
           if (!evalState.mensajesStore[t]) evalState.mensajesStore[t] = {};
@@ -1514,48 +1756,46 @@
               };
             }
           });
-          saveMensajesStore();
         }
 
-        // 4. Hidratar selección de actividades consolidadas
-        if (!evalState.hasUnsavedActivityChanges) {
-          const actKey = getTrimesterKey(t);
+        // 4. Hidratar exactamente selecciones, pesos y exclusiones consolidados
+        // Una selección vacía o una exclusión eliminada sustituye íntegramente el estado anterior,
+        // salvo que exista un borrador pendiente legítimo.
+        const actKey = getTrimesterKey(t);
+        const hasPendingActivityDraft = Boolean(
+          evalState.hasUnsavedActivityChanges ||
+          evalState.activitySelections?.[actKey]?.isDirty === true
+        );
+        if (!hasPendingActivityDraft) {
           evalState.activitySelections = evalState.activitySelections || {};
-          const currentSel = evalState.activitySelections[actKey] || {
-            weightMode: 'uniform',
-            selectedIds: [],
-            customWeights: {},
-            exclusions: {},
-            updatedAt: new Date().toISOString()
-          };
-
-          if (Array.isArray(bundle.actividades) && bundle.actividades.length > 0) {
+          if (Array.isArray(bundle.actividades)) {
             const selectedIds = [];
-            const customWeights = Object.assign({}, currentSel.customWeights || {});
-            const exclusions = Object.assign({}, currentSel.exclusions || {});
+            const customWeights = {};
+            const exclusions = {};
             let hasCustomWeight = false;
 
             bundle.actividades.forEach(a => {
-              const aId = String(a.actividadId || a.id || '');
+              if (!a || typeof a !== 'object') return;
+              const aId = String(a.actividadId || a.id || '').trim();
               if (!aId) return;
 
-              // Respetar selecciones: seleccionada !== false
-              if (a.seleccionada !== false) {
-                if (!selectedIds.includes(aId)) selectedIds.push(aId);
+              const isSelected = !(a.seleccionada === false || a.seleccionada === 'false');
+              if (isSelected && !selectedIds.includes(aId)) {
+                selectedIds.push(aId);
               }
 
-              // Respetar pesos personalizados
-              if (a.peso !== undefined && a.peso !== null) {
+              if (a.peso !== undefined && a.peso !== null && a.peso !== '') {
                 const pNum = Number(a.peso);
-                if (!isNaN(pNum) && pNum > 0) {
+                if (!isNaN(pNum) && isFinite(pNum) && pNum > 0) {
                   customWeights[aId] = pNum;
                   if (pNum !== 1.0) hasCustomWeight = true;
                 }
               }
 
-              // Respetar exclusiones de alumnos
-              const rawExcl = a.exclusionesAlumnos || a.exclusionesAlumnosJson || a.exclusions;
-              if (rawExcl) {
+              const rawExcl = a.exclusionesAlumnos !== undefined
+                ? a.exclusionesAlumnos
+                : (a.exclusionesAlumnosJson !== undefined ? a.exclusionesAlumnosJson : a.exclusions);
+              if (rawExcl !== undefined && rawExcl !== null) {
                 let parsedExcl = rawExcl;
                 if (typeof rawExcl === 'string') {
                   try { parsedExcl = JSON.parse(rawExcl); } catch (e) { parsedExcl = []; }
@@ -1566,24 +1806,39 @@
               }
             });
 
-            const weightMode = (hasCustomWeight || currentSel.weightMode === 'custom') ? 'custom' : 'uniform';
-
             evalState.activitySelections[actKey] = {
-              weightMode: weightMode,
-              selectedIds: selectedIds.length > 0 ? selectedIds : (currentSel.selectedIds || []),
-              customWeights: customWeights,
+              weightMode: hasCustomWeight ? 'custom' : 'uniform',
+              selectedIds: selectedIds,
+              customWeights: hasCustomWeight ? customWeights : {},
               exclusions: exclusions,
+              isDirty: false,
               updatedAt: new Date().toISOString()
             };
-            saveActivitySelections();
-          } else if (bundle.actividades && typeof bundle.actividades === 'object' && !Array.isArray(bundle.actividades)) {
-            // Si el servidor entregó directamente el objeto de selección estructurado
-            evalState.activitySelections[actKey] = Object.assign({}, currentSel, bundle.actividades);
-            saveActivitySelections();
+          } else if (bundle.actividades && typeof bundle.actividades === 'object') {
+            const src = bundle.actividades;
+            const rawWeights = (src.customWeights && typeof src.customWeights === 'object')
+              ? Object.assign({}, src.customWeights)
+              : {};
+            const rawExcl = (src.exclusions && typeof src.exclusions === 'object')
+              ? src.exclusions
+              : {};
+            const cleanExcl = {};
+            for (const [k, v] of Object.entries(rawExcl)) {
+              if (Array.isArray(v) && v.length > 0) cleanExcl[k] = v.map(String);
+            }
+            const weightMode = src.weightMode === 'custom' ? 'custom' : 'uniform';
+            evalState.activitySelections[actKey] = {
+              weightMode: weightMode,
+              selectedIds: Array.isArray(src.selectedIds) ? src.selectedIds.map(String) : [],
+              customWeights: weightMode === 'custom' ? rawWeights : {},
+              exclusions: cleanExcl,
+              isDirty: false,
+              updatedAt: src.updatedAt || new Date().toISOString()
+            };
           }
         }
 
-        // 5. Hidratar configuración consolidada (ponderaciones y demás valores institucionales)
+        // 5. Hidratar configuración consolidada en memoria (ponderaciones y demás valores institucionales)
         if (bundle.config && typeof bundle.config === 'object' && !evalState.hasUnsavedChanges) {
           evalState.config = evalState.config || {};
 
@@ -1591,10 +1846,10 @@
           const incomingWeights = bundle.config.ponderaciones || bundle.config.porcentajes;
           if (incomingWeights && typeof incomingWeights === 'object') {
             evalState.config.porcentajes = evalState.config.porcentajes || {};
-            evalState.config.porcentajes[t] = Object.assign({}, evalState.config.porcentajes[t] || {}, incomingWeights);
+            evalState.config.porcentajes[t] = Object.assign({}, incomingWeights);
 
             evalState.config.ponderaciones = evalState.config.ponderaciones || {};
-            evalState.config.ponderaciones[t] = Object.assign({}, evalState.config.ponderaciones[t] || {}, incomingWeights);
+            evalState.config.ponderaciones[t] = Object.assign({}, incomingWeights);
           }
 
           // Recuperar demás valores institucionales
@@ -1616,13 +1871,22 @@
           if (bundle.config.estadoPeriodo === 'cerrado' && evalState.config?.periodos?.[t]) {
             evalState.config.periodos[t].estado = 'completed';
           }
-          saveConfigStore();
+        }
+
+        // 5.1. Hidratar historial consolidado en memoria si el servidor lo incluye
+        if (Array.isArray(bundle.historial)) {
+          evalState.historyStore = bundle.historial.slice();
         }
 
         // 6. Independencia de solicitudes entre trimestres
         if (currentSeq === activeHydrationSequence && evalState.trimester === t) {
           renderTrackingPanel();
           renderTrimesterSelector();
+          if (evalState.activeTab === 'seleccion-actividades') {
+            renderActivitiesTab();
+          } else if (evalState.activeTab === 'criterios') {
+            renderConfigTab();
+          }
         }
         return bundle;
       }
@@ -3866,9 +4130,10 @@
     const key = getCapturaItemKey(studentId, subject, trimester);
     evalState.capturaStore = evalState.capturaStore || {};
     const existing = getStudentFieldData(studentId, subject, trimester);
-    evalState.capturaStore[key] = Object.assign({}, existing, data);
+    const dirtyFlag = (data && data.isDirty === false) ? false : true;
+    evalState.capturaStore[key] = Object.assign({}, existing, data, { isDirty: dirtyFlag });
     saveCapturaStore();
-    markUnsavedCaptura();
+    if (dirtyFlag) markUnsavedCaptura();
   }
 
   /**
@@ -4661,6 +4926,7 @@
         evalState.desempenoStore[t][sId].ratings[indicatorId] = rating;
       }
       evalState.desempenoStore[t][sId].updatedAt = new Date().toISOString();
+      evalState.desempenoStore[t][sId].isDirty = true;
       markUnsavedDesempeno();
     },
 
@@ -4688,6 +4954,7 @@
         }
       });
       evalState.desempenoStore[t][sId].updatedAt = new Date().toISOString();
+      evalState.desempenoStore[t][sId].isDirty = true;
       markUnsavedDesempeno();
     },
 
@@ -4714,6 +4981,7 @@
         }
       });
       evalState.desempenoStore[t][sId].updatedAt = new Date().toISOString();
+      evalState.desempenoStore[t][sId].isDirty = true;
       markUnsavedDesempeno();
     },
 
@@ -4733,6 +5001,7 @@
         if (!evalState.desempenoStore[t]) evalState.desempenoStore[t] = {};
         if (!evalState.desempenoStore[t][sId]) evalState.desempenoStore[t][sId] = { ratings: {} };
         evalState.desempenoStore[t][sId].ratings = { ...evalState.lastDesempenoUndo.ratings };
+        evalState.desempenoStore[t][sId].isDirty = true;
         evalState.lastDesempenoUndo = null;
         markUnsavedDesempeno();
         return true;
@@ -4773,6 +5042,7 @@
       evalState.desempenoStore[toTrimester][sId].source = `copia_t${fromTrimester}`;
       evalState.desempenoStore[toTrimester][sId].isReviewed = false;
       evalState.desempenoStore[toTrimester][sId].updatedAt = new Date().toISOString();
+      evalState.desempenoStore[toTrimester][sId].isDirty = true;
       markUnsavedDesempeno();
 
       return { success: true, copiedCount };
@@ -4820,7 +5090,8 @@
       evalState.mensajesStore[t][sId] = {
         message: String(message || ''),
         templateId: templateId || null,
-        updatedAt: new Date().toISOString()
+        updatedAt: new Date().toISOString(),
+        isDirty: true
       };
       markUnsavedMensaje();
     },
@@ -5265,18 +5536,24 @@
             }
           }
           evalState.hasUnsavedChanges = false;
+          evalState.hasUnsavedActivityChanges = false;
           evalState.hasUnsavedCaptura = false;
           evalState.hasUnsavedDesempeno = false;
           evalState.hasUnsavedMensajes = false;
 
-          try {
-            setLocalStorageItem("syncMetadata", JSON.stringify({
-              lastSyncTimestamp: this.lastSyncTimestamp,
-              syncVersion: evalState.syncVersion,
-              trimester,
-              isSimulated
-            }));
-          } catch (e) {}
+          if (!isSimulated) {
+            // Depurar banderas dirty y eliminar borradores ya consolidados en servidor de localStorage
+            Object.values(evalState.capturaStore || {}).forEach(c => { if (c) c.isDirty = false; });
+            Object.values(evalState.manualAdjustments || {}).forEach(a => { if (a) a.isDirty = false; });
+            [1, 2, 3].forEach(tk => {
+              Object.values(evalState.desempenoStore?.[tk] || {}).forEach(d => { if (d) d.isDirty = false; });
+              Object.values(evalState.mensajesStore?.[tk] || {}).forEach(m => { if (m) m.isDirty = false; });
+            });
+            Object.values(evalState.activitySelections || {}).forEach(sel => { if (sel) sel.isDirty = false; });
+            ['captura', 'adjustments', 'desempeno', 'mensajes', 'activityDraft', 'activitySelection', 'draft', 'config', 'evals', 'closureStore'].forEach(k => {
+              removeLocalStorageItem(k);
+            });
+          }
 
           if (isSimulated) {
             this.setSyncStatus(this.STATUS.SIMULACION_LOCAL, '[SIMULACIÓN] Guardado de prueba (No persistido en Google Sheets)');
@@ -5884,6 +6161,7 @@
       const canCallServer = (typeof window.server === 'function' && hasSession && typeof API_URL === 'string' && API_URL.length > 10);
 
       if (canCallServer) {
+        const requestUser = getAuthenticatedUser();
         try {
           const res = await window.server('getEvaluationHistory', {
             cicloEscolar: ciclo,
@@ -5891,6 +6169,10 @@
             trimestre: t,
             alumnoId: studentId
           });
+          if (getAuthenticatedUser() !== requestUser) {
+            console.warn('[EvaluacionesTrimestrales] Sesión modificada durante consulta de historial; descartando respuesta.');
+            return [];
+          }
           if (res && res.ok && Array.isArray(res.data)) {
             evalState.historyStore = res.data;
             return res.data;
@@ -7757,6 +8039,23 @@
   window.saveMensajesStore = saveMensajesStore;
   window.saveActivitySelections = saveActivitySelections;
   window.syncSessionState = syncSessionState;
+  window.resetEvalMemoryState = resetEvalMemoryState;
+  window.clearEvalSession = clearEvalSession;
+
+  // Integración real con cierre y cambio de sesión (eventos globales y sincronización entre pestañas)
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('carpeta-session-ended', () => {
+      clearEvalSession({ reason: 'session_ended_event' });
+    });
+    window.addEventListener('carpeta-session-changed', () => {
+      syncSessionState();
+    });
+    window.addEventListener('storage', ev => {
+      if (ev && ev.key === 'carpeta_academica_session_v1' && !ev.newValue) {
+        clearEvalSession({ reason: 'storage_logout' });
+      }
+    });
+  }
 
   // Soporte nativo para eventos táctiles en dispositivos móviles y tabletas
   document.addEventListener('touchend', e => {

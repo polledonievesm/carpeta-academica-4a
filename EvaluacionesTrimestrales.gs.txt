@@ -8,7 +8,7 @@
  *   e instalación segura del módulo de Evaluaciones Trimestrales en Google Sheets.
  * 
  * FECHA DE CREACIÓN: 27/11/2026
- * FECHA DE ÚLTIMA MODIFICACIÓN: 27/11/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 04/12/2026
  * 
  * ÍNDICE DE SECCIONES:
  *   1. Catálogos Canónicos Oficiales: EVAL_INDICADORES_VALIDOS, EVAL_NIVELES_VALIDOS, EVAL_CAMPOS_FORMATIVOS.
@@ -120,6 +120,12 @@
  *     * Validación académica rigurosa: Verificación estricta de que ponderaciones sumen exactamente 100% (+- 0.01) con criterios válidos; respeto de modalidades (manual, asistida, mixta) y rechazo de actividades seleccionadas pendientes de resolución.
  *     * Idempotencia robusta: Rechazo de reutilización incompatible de 'operacionId' por tipo de operación, alumno o ámbito escolar.
  *     * Trazabilidad histórica anterior/posterior: Uso exclusivo de 'EvalVersiones' (sin hojas adicionales no autorizadas) proveyendo estructuras 'anterior' y 'posterior' para auditoría comparativa.
+ *   - 04/12/2026 (Modificación funcional y de seguridad - Etapa 7B.3 Últimos Ajustes Bloqueantes):
+ *     * Validación contra registros académicos originales del servidor: Implementación de 'evalCheckActivityResolutionInServer_'
+ *       y actualización de 'evalValidateStudentEligibilityForClosure_' para contrastar directamente contra las tablas
+ *       originales 'Evaluaciones', 'ResultadosInstrumento', 'Clases' y 'Asistencia', sin aceptar desgloses ni referencias
+ *       proporcionados por el cliente como evidencia suficiente de resolución.
+ *     * Respeto estricto de modalidades (manual, asistida, mixta), exclusiones por alumno y ponderaciones activas (> 0).
  * ============================================================================
  */
 
@@ -1353,20 +1359,223 @@ function syncTrimesterEvaluationBatch(payload, sessionToken) {
 // ============================================================================
 
 /**
+ * TÍTULO: Verificación de resolución de una actividad contra registros académicos originales del servidor
+ * NOMBRE TÉCNICO: evalCheckActivityResolutionInServer_
+ * FECHA DE CREACIÓN: 04/12/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 04/12/2026
+ *
+ * QUÉ HACE:
+ *   Verifica de manera autoritativa si una actividad seleccionada y no excluida para un alumno
+ *   se encuentra efectivamente resuelta en las tablas académicas originales del servidor
+ *   ('Evaluaciones', 'ResultadosInstrumento', 'Clases' y 'Asistencia').
+ *
+ * PARA QUÉ SIRVE:
+ *   Impide que un cliente desactualizado o manipulado cierre una evaluación enviando desgloses
+ *   o referencias locales ('desgloseAutoJson' / 'actividadesRefJson') que contradigan el estado
+ *   académico real registrado en Google Sheets.
+ *
+ * POR QUÉ SE CREÓ:
+ *   Para garantizar validación estricta del lado del servidor con fuente única de verdad en los
+ *   registros académicos originales (Etapa 7B.3 — Últimos Ajustes Bloqueantes).
+ *
+ * PARÁMETROS:
+ *   @param {Object} act Fila de actividad seleccionada en 'EvalActividades'.
+ *   @param {string} studentId Identificador canónico del alumno.
+ *   @param {Object} evalsByClassStudent Índice de 'Evaluaciones' por '<claseId>_<alumnoId>'.
+ *   @param {Object} instrByClassStudent Índice de 'ResultadosInstrumento' por '<claseId>_<alumnoId>'.
+ *   @param {Object} classesById Índice de 'Clases' por '<claseId>'.
+ *   @param {Object} attendanceByStudentDate Índice de 'Asistencia' por '<alumnoId>_<fecha>'.
+ *
+ * RESULTADO:
+ *   @return {{ resolved: boolean, reason: string }} Resultado de resolución en servidor.
+ *
+ * DEPENDENCIAS:
+ *   Datos leídos en servidor de 'Evaluaciones', 'ResultadosInstrumento', 'Clases' y 'Asistencia'.
+ *
+ * HISTORIAL DE MODIFICACIONES:
+ *   - 04/12/2026 (Modificación funcional - Etapa 7B.3 Últimos Ajustes Bloqueantes):
+ *     * Creación inicial para validación autoritativa sin confiar en desgloses del cliente.
+ */
+function evalCheckActivityResolutionInServer_(act, studentId, evalsByClassStudent, instrByClassStudent, classesById, attendanceByStudentDate) {
+  var actId = String(act.actividadId || act.id || '').trim();
+  var sId = String(studentId || '').trim();
+  var crit = String(act.criterio || 'tareas').trim().toLowerCase();
+  var lookupKey = actId + '_' + sId;
+
+  var evRow = evalsByClassStudent[lookupKey] || null;
+  var instRow = instrByClassStudent[lookupKey] || null;
+  var classRow = classesById[actId] || null;
+
+  var norm = function (v) {
+    return String(v === null || v === undefined ? '' : v).trim().toLowerCase();
+  };
+
+  var isValidNumericScore = function (v) {
+    if (v === null || v === undefined) return false;
+    var s = String(v).trim();
+    if (!s) return false;
+    var n = Number(s);
+    return !isNaN(n) && isFinite(n) && n >= 0;
+  };
+
+  var attStatus = '';
+  if (classRow && classRow.fecha) {
+    var fechaStr = String(classRow.fecha).trim().slice(0, 10);
+    attStatus = String(attendanceByStudentDate[sId + '_' + fechaStr] || '').trim().toUpperCase();
+  }
+
+  // 1. Criterio de conducta
+  if (crit === 'conducta') {
+    if (evRow) {
+      if (evRow.ausente === true || evRow.exento === true || evRow.noAplica === true) {
+        return { resolved: true, reason: '' };
+      }
+      var condVal = norm(evRow.conducta);
+      if (condVal === 'pendiente') {
+        return { resolved: false, reason: 'pendiente de resolución de conducta en los registros académicos del servidor' };
+      }
+      if (condVal !== '') {
+        return { resolved: true, reason: '' };
+      }
+    }
+    if (attStatus === 'F') {
+      return { resolved: true, reason: '' };
+    }
+    return { resolved: false, reason: 'sin registro de conducta resuelto en los registros académicos del servidor' };
+  }
+
+  // 2. Criterio de participación
+  if (crit === 'participacion') {
+    if (evRow) {
+      if (evRow.ausente === true || evRow.exento === true || evRow.noAplica === true) {
+        return { resolved: true, reason: '' };
+      }
+      var partVal = norm(evRow.participacion);
+      if (partVal === 'pendiente') {
+        return { resolved: false, reason: 'pendiente de resolución de participación en los registros académicos del servidor' };
+      }
+      if (partVal !== '') {
+        return { resolved: true, reason: '' };
+      }
+    }
+    if (attStatus === 'F') {
+      return { resolved: true, reason: '' };
+    }
+    return { resolved: false, reason: 'sin registro de participación resuelto en los registros académicos del servidor' };
+  }
+
+  // 3. Criterios de tareas / actividades / general
+  var RESOLVED_DELIVERY_STATUSES = {
+    'completo': true,
+    'completa': true,
+    'incompleto': true,
+    'incompleta': true,
+    'no trabajó': true,
+    'no trabajo': true,
+    'entregada tarde': true,
+    'entregado tarde': true,
+    'tarde': true,
+    'entregado': true,
+    'entregada': true,
+    'no entregó': true,
+    'no entrego': true,
+    'no entregada': true,
+    'no entregado': true
+  };
+
+  var EXEMPT_OR_ABSENT_STATUSES = {
+    'falta': true,
+    'ausente': true,
+    'exento': true,
+    'exenta': true,
+    'no aplica': true
+  };
+
+  if (evRow) {
+    var trabajoNorm = norm(evRow.trabajo);
+    var estadoNorm = norm(evRow.estadoEntrega);
+    var nivelNorm = norm(evRow.nivelInstrumento);
+
+    // Rechazo inmediato si el registro académico oficial marca estado pendiente
+    if (
+      evRow.pendiente === true ||
+      trabajoNorm === 'pendiente' ||
+      estadoNorm === 'pendiente' ||
+      nivelNorm === 'pendiente'
+    ) {
+      return { resolved: false, reason: 'pendiente de resolución en los registros académicos del servidor (Evaluaciones)' };
+    }
+
+    // Ausencia o exención formal registrada en Evaluaciones
+    if (
+      evRow.ausente === true ||
+      evRow.exento === true ||
+      evRow.noAplica === true ||
+      EXEMPT_OR_ABSENT_STATUSES[trabajoNorm] ||
+      EXEMPT_OR_ABSENT_STATUSES[estadoNorm]
+    ) {
+      return { resolved: true, reason: '' };
+    }
+
+    // Calificación numérica válida registrada en Evaluaciones o ResultadosInstrumento
+    if (isValidNumericScore(evRow.calificacionInstrumento)) {
+      return { resolved: true, reason: '' };
+    }
+    if (instRow && norm(instRow.nivel) !== 'pendiente' && isValidNumericScore(instRow.calificacion)) {
+      return { resolved: true, reason: '' };
+    }
+
+    // Estado de entrega cualitativo oficial resuelto
+    if (RESOLVED_DELIVERY_STATUSES[trabajoNorm] || RESOLVED_DELIVERY_STATUSES[estadoNorm]) {
+      return { resolved: true, reason: '' };
+    }
+
+    return { resolved: false, reason: 'sin estado de entrega ni calificación resuelta en los registros académicos del servidor (Evaluaciones)' };
+  }
+
+  // Sin fila en Evaluaciones, comprobar ResultadosInstrumento oficial del servidor
+  if (instRow) {
+    if (norm(instRow.nivel) === 'pendiente') {
+      return { resolved: false, reason: 'pendiente de resolución en ResultadosInstrumento del servidor' };
+    }
+    if (isValidNumericScore(instRow.calificacion)) {
+      return { resolved: true, reason: '' };
+    }
+    return { resolved: false, reason: 'sin calificación válida en ResultadosInstrumento del servidor' };
+  }
+
+  // Sin fila en Evaluaciones ni ResultadosInstrumento: comprobar Asistencia oficial del servidor
+  if (attStatus === 'F') {
+    return { resolved: true, reason: '' };
+  }
+  if (attStatus === 'J') {
+    return { resolved: false, reason: 'pendiente de entrega tras inasistencia justificada en los registros del servidor' };
+  }
+
+  return { resolved: false, reason: 'sin registro académico resuelto en el servidor (Evaluaciones/ResultadosInstrumento)' };
+}
+
+/**
  * TÍTULO: Validación estricta de requisitos institucionales para cierre de evaluación
  * NOMBRE TÉCNICO: evalValidateStudentEligibilityForClosure_
  * FECHA DE CREACIÓN: 27/11/2026
- * FECHA DE ÚLTIMA MODIFICACIÓN: 27/11/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 04/12/2026
  * 
  * QUÉ HACE:
- *   Inspecciona en el servidor los registros consolidados del alumno en el lote vigente:
+ *   Inspecciona en el servidor los registros consolidados del alumno en el lote vigente
+ *   y contrasta la resolución de actividades directamente contra las tablas académicas
+ *   originales del servidor ('Evaluaciones', 'ResultadosInstrumento', 'Clases' y 'Asistencia'):
  *   1. 4 campos formativos con calificaciones autorizadas en rango 0.00 a 10.00.
  *   2. Los 23 indicadores de desempeño integral completos, valorados y revisados.
  *   3. Mensaje familiar no vacío, válido y de hasta 245 caracteres.
- *   4. Actividades seleccionadas pendientes resueltas.
+ *   4. Actividades seleccionadas activas y no excluidas efectivamente resueltas en el servidor
+ *      (sin aceptar desgloses ni referencias del cliente como evidencia suficiente).
  * 
  * PARA QUÉ SIRVE:
- *   Garantiza que ninguna evaluación incompleta o con datos pendientes pueda cerrarse.
+ *   Garantiza que ninguna evaluación incompleta o con actividades pendientes en el servidor pueda cerrarse.
+ * 
+ * POR QUÉ SE CREÓ:
+ *   Proteger la integridad académica validando exclusivamente en el servidor.
  * 
  * PARÁMETROS:
  *   @param {string} studentId Identificador del alumno.
@@ -1378,8 +1587,15 @@ function syncTrimesterEvaluationBatch(payload, sessionToken) {
  * RESULTADO:
  *   @return {Object} { elegible: boolean, motivos: string[], studentId: string }
  * 
- * HISTORIAL:
+ * DEPENDENCIAS:
+ *   readRows_, evalCheckActivityResolutionInServer_, EVAL_CAMPOS_FORMATIVOS, EVAL_INDICADORES_VALIDOS, EVAL_NIVELES_VALIDOS.
+ * 
+ * HISTORIAL DE MODIFICACIONES:
  *   - 27/11/2026: Creación inicial conforme al requisito 7B.03.
+ *   - 04/12/2026 (Modificación funcional - Etapa 7B.3 Últimos Ajustes Bloqueantes):
+ *     * Validación autoritativa directa contra tablas originales 'Evaluaciones', 'ResultadosInstrumento',
+ *       'Clases' y 'Asistencia'; rechazo de desgloses o referencias proporcionados por el cliente como
+ *       evidencia suficiente de resolución.
  */
 function evalValidateStudentEligibilityForClosure_(studentId, ciclo, grupo, t, latestBatchId) {
   var motivos = [];
@@ -1404,13 +1620,60 @@ function evalValidateStudentEligibilityForClosure_(studentId, ciclo, grupo, t, l
            c.batchId === latestBatchId;
   });
   var activeWeights = {};
-  if (configs.length > 0 && configs[0].ponderacionesJson) {
-    try {
-      activeWeights = JSON.parse(configs[0].ponderacionesJson) || {};
-    } catch (e) {
-      activeWeights = {};
-    }
+  if (configs.length > 0) {
+    activeWeights = evalParseJsonField_(configs[0].ponderacionesJson, configs[0].ponderaciones || {});
   }
+
+  // Pre-indexar registros académicos originales del servidor para validación autoritativa
+  var sIdStr = String(studentId);
+  var evalsByClassStudent = {};
+  var rawEvals = (typeof readRows_ === 'function' ? readRows_('Evaluaciones') : []);
+  if (Array.isArray(rawEvals)) {
+    rawEvals.forEach(function (ev) {
+      if (ev && String(ev.alumnoId) === sIdStr && ev.claseId !== undefined && ev.claseId !== null) {
+        evalsByClassStudent[String(ev.claseId) + '_' + sIdStr] = ev;
+      }
+    });
+  }
+
+  var instrByClassStudent = {};
+  var rawInstr = (typeof readRows_ === 'function' ? readRows_('ResultadosInstrumento') : []);
+  if (Array.isArray(rawInstr)) {
+    rawInstr.forEach(function (ir) {
+      if (ir && String(ir.alumnoId) === sIdStr && ir.claseId !== undefined && ir.claseId !== null) {
+        instrByClassStudent[String(ir.claseId) + '_' + sIdStr] = ir;
+      }
+    });
+  }
+
+  var classesById = {};
+  var rawClasses = (typeof readRows_ === 'function' ? readRows_('Clases') : []);
+  if (Array.isArray(rawClasses)) {
+    rawClasses.forEach(function (cl) {
+      if (cl && cl.id !== undefined && cl.id !== null) {
+        classesById[String(cl.id)] = cl;
+      }
+    });
+  }
+
+  var attendanceByStudentDate = {};
+  var rawAttendance = (typeof readRows_ === 'function' ? readRows_('Asistencia') : []);
+  if (Array.isArray(rawAttendance)) {
+    rawAttendance.forEach(function (att) {
+      if (att && String(att.alumnoId || att.studentId) === sIdStr && (att.fecha || att.date)) {
+        var fKey = String(att.fecha || att.date).trim().slice(0, 10);
+        attendanceByStudentDate[sIdStr + '_' + fKey] = String(att.estado || att.status || '').trim().toUpperCase();
+      }
+    });
+  }
+
+  var allSelectedActsForBatch = (typeof readRows_ === 'function' ? readRows_('EvalActividades') : []).filter(function (a) {
+    return String(a.cicloEscolar) === ciclo &&
+           evalNormalizeGroup_(a.grupo) === grupo &&
+           parseInt(a.trimestre, 10) === t &&
+           a.batchId === latestBatchId &&
+           !(a.seleccionada === false || a.seleccionada === 'false');
+  });
 
   // 1. Calificaciones de los 4 campos formativos
   var califs = (typeof readRows_ === 'function' ? readRows_('EvalCalificaciones') : []).filter(function (c) {
@@ -1418,7 +1681,7 @@ function evalValidateStudentEligibilityForClosure_(studentId, ciclo, grupo, t, l
            evalNormalizeGroup_(c.grupo) === grupo &&
            parseInt(c.trimestre, 10) === t &&
            c.batchId === latestBatchId &&
-           String(c.alumnoId) === String(studentId);
+           String(c.alumnoId) === sIdStr;
   });
 
   var camposMap = {};
@@ -1440,86 +1703,47 @@ function evalValidateStudentEligibilityForClosure_(studentId, ciclo, grupo, t, l
         motivos.push('Falta sello de autorización docente en el campo "' + campo + '"');
       }
 
-      // Validación de modalidades (manual, asistida, mixta) y actividades seleccionadas pendientes fundamentada en servidor
+      // Validación de modalidades (manual, asistida, mixta) y actividades contra registros académicos originales del servidor
       var mod = String(rec.modalidad || 'asistida').toLowerCase();
       if (mod !== 'manual' && mod !== 'asistida' && mod !== 'mixta') {
         motivos.push('Modalidad de evaluación no válida en el campo "' + campo + '": ' + rec.modalidad);
       } else if (mod === 'asistida' || mod === 'mixta') {
         // Actividades seleccionadas autorizadas en el servidor para este campo formativo y trimestre
-        var selectedActs = (typeof readRows_ === 'function' ? readRows_('EvalActividades') : []).filter(function (a) {
-          return String(a.cicloEscolar) === ciclo &&
-                 evalNormalizeGroup_(a.grupo) === grupo &&
-                 parseInt(a.trimestre, 10) === t &&
-                 a.batchId === latestBatchId &&
-                 a.campoFormativo === campo &&
-                 (a.seleccionada === true || a.seleccionada === 'true' || a.seleccionada === undefined || a.seleccionada === null || a.seleccionada !== false);
+        var selectedActs = allSelectedActsForBatch.filter(function (a) {
+          return a.campoFormativo === campo;
         });
 
-        // Actividades no excluidas para este alumno
+        // Respetar exclusiones individuales del alumno
         var nonExcludedActs = selectedActs.filter(function (a) {
           var excl = evalParseJsonField_(a.exclusionesAlumnosJson, a.exclusionesAlumnos || []);
-          return Array.isArray(excl) ? excl.indexOf(String(studentId)) === -1 : true;
+          return Array.isArray(excl) ? excl.map(String).indexOf(sIdStr) === -1 : true;
         });
 
-        // Filtrar actividades que correspondan a criterios activos (con ponderación > 0 en configuración)
+        // Respetar ponderaciones activas (> 0 en configuración consolidada)
         var relevantActs = nonExcludedActs.filter(function (a) {
-          var crit = a.criterio || 'tareas';
+          var crit = String(a.criterio || 'tareas').trim().toLowerCase();
           if (activeWeights && Object.keys(activeWeights).length > 0) {
             return (Number(activeWeights[crit]) > 0);
           }
           return true;
         });
 
-        var desglose = {};
-        try {
-          desglose = JSON.parse(rec.desgloseAutoJson || '{}');
-        } catch (e) {
-          desglose = {};
-        }
-
-        var actsRef = [];
-        try {
-          actsRef = JSON.parse(rec.actividadesRefJson || '[]');
-        } catch (e) {
-          actsRef = [];
-        }
-
-        // Inspección individual de cada actividad seleccionada relevante
+        // Validación autoritativa directa contra tablas originales del servidor (sin aceptar desglose/ref del cliente)
         relevantActs.forEach(function (act) {
-          var actId = String(act.actividadId || act.id || '');
-          var crit = act.criterio || 'tareas';
-
-          var foundItem = null;
-          if (desglose.criterios && desglose.criterios[crit] && Array.isArray(desglose.criterios[crit].items)) {
-            foundItem = desglose.criterios[crit].items.find(function (it) {
-              return String(it.actividadId || it.id || it.claseId) === actId;
-            });
-          }
-          if (!foundItem && Array.isArray(actsRef)) {
-            foundItem = actsRef.find(function (it) {
-              return String(it.actividadId || it.id || it.claseId) === actId;
-            });
-          }
-
-          if (!foundItem) {
-            motivos.push('El campo formativo "' + campo + '" tiene la actividad "' + actId + '" sin desglose académico para el criterio "' + crit + '"');
-          } else {
-            var isPending = (foundItem.pendiente === true ||
-                             foundItem.estado === 'pendiente' ||
-                             foundItem.status === 'PENDIENTE' ||
-                             foundItem.trabajo === 'Pendiente' ||
-                             foundItem.valor === null ||
-                             foundItem.score === null);
-            if (isPending) {
-              motivos.push('El campo formativo "' + campo + '" tiene la actividad "' + actId + '" pendiente de resolución para el criterio "' + crit + '"');
-            }
+          var actId = String(act.actividadId || act.id || '').trim();
+          var crit = String(act.criterio || 'tareas').trim().toLowerCase();
+          var serverCheck = evalCheckActivityResolutionInServer_(
+            act,
+            sIdStr,
+            evalsByClassStudent,
+            instrByClassStudent,
+            classesById,
+            attendanceByStudentDate
+          );
+          if (!serverCheck.resolved) {
+            motivos.push('El campo formativo "' + campo + '" tiene la actividad "' + actId + '" ' + serverCheck.reason + ' para el criterio "' + crit + '"');
           }
         });
-
-        // Si existen actividades seleccionadas en el servidor pero el cliente omitió o manipuló desgloseAutoJson dejándolo vacío
-        if (relevantActs.length > 0 && (!rec.desgloseAutoJson || rec.desgloseAutoJson === '{}')) {
-          motivos.push('El campo formativo "' + campo + '" tiene ' + relevantActs.length + ' actividad(es) seleccionada(s) en el servidor sin desglose ni resolución autorizada');
-        }
       }
     }
   }
