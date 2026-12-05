@@ -8,7 +8,7 @@
  *   e instalación segura del módulo de Evaluaciones Trimestrales en Google Sheets.
  * 
  * FECHA DE CREACIÓN: 27/11/2026
- * FECHA DE ÚLTIMA MODIFICACIÓN: 04/12/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
  * 
  * ÍNDICE DE SECCIONES:
  *   1. Catálogos Canónicos Oficiales: EVAL_INDICADORES_VALIDOS, EVAL_NIVELES_VALIDOS, EVAL_CAMPOS_FORMATIVOS.
@@ -126,6 +126,10 @@
  *       originales 'Evaluaciones', 'ResultadosInstrumento', 'Clases' y 'Asistencia', sin aceptar desgloses ni referencias
  *       proporcionados por el cliente como evidencia suficiente de resolución.
  *     * Respeto estricto de modalidades (manual, asistida, mixta), exclusiones por alumno y ponderaciones activas (> 0).
+ *   - 05/12/2026 (Modificación funcional puntual — Etapa 7B Normalización Canónica de Grupo):
+ *     * Ampliación de 'evalNormalizeGroup_' para eliminar puntos, guiones, espacios, diacríticos y signos
+ *       ordinales (°, º), logrando equivalencia exacta entre '4.A', '4°A', '4.° A', '4.º A' y '4A' sin
+ *       debilitar el rechazo estricto de grupos o ciclos no autorizados en 'validateTeacherAuth_'.
  * ============================================================================
  */
 
@@ -225,22 +229,34 @@ var EVAL_CAMPOS_FORMATIVOS = {
  * TÍTULO: Normalización canónica del identificador de grupo escolar
  * NOMBRE TÉCNICO: evalNormalizeGroup_
  * FECHA DE CREACIÓN: 27/11/2026
- * FECHA DE ÚLTIMA MODIFICACIÓN: 27/11/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
  * 
  * QUÉ HACE:
- *   Elimina espacios, caracteres de grado (°, º) y convierte a mayúsculas.
+ *   Normaliza diacríticos y elimina signos ordinales (°, º), puntos, espacios y separadores
+ *   tipográficos no alfanuméricos, convirtiendo el resultado a mayúsculas.
  * 
  * PARA QUÉ SIRVE:
- *   Garantiza que '4°A', '4° A', '4A' y '4 A' se resuelvan de forma idéntica ('4A').
+ *   Garantiza que variantes tipográficas del mismo grupo ('4°A', '4.° A', '4.º A', '4.A', '4 A', '4A')
+ *   se resuelvan de forma idéntica ('4A') manteniendo intacta la separación estricta entre grupos distintos
+ *   (ej. '4A' vs '4B' vs '5A').
  * 
  * PARÁMETROS:
  *   @param {string} g Cadena con el identificador del grupo.
  * 
  * RESULTADO:
- *   @return {string} Identificador normalizado en mayúsculas (ej. '4A').
+ *   @return {string} Identificador canónico en mayúsculas (ej. '4A').
+ * 
+ * HISTORIAL DE MODIFICACIONES:
+ *   - 27/11/2026: Creación inicial (eliminaba únicamente °, º y espacios).
+ *   - 05/12/2026 (Etapa 7B Corrección AUTH_ERROR): Eliminación de puntos y separadores tipográficos
+ *     para compatibilidad entre '4.° A' / '4.º A' / '4.A' y '4°A' / '4A'.
  */
 function evalNormalizeGroup_(g) {
-  return String(g || '').replace(/[°º\s]/g, '').toUpperCase();
+  var raw = String(g || '');
+  if (typeof raw.normalize === 'function') {
+    raw = raw.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  }
+  return raw.replace(/[°º.\s\-_'"´`]/g, '').toUpperCase();
 }
 
 /**
@@ -373,11 +389,50 @@ function evalValidateStudentId_(alumnoId, authorizedMap, normalizedGroup) {
   }
 }
 
+/**
+ * TÍTULO: Validación de autenticación docente y ámbito académico (grupo y ciclo)
+ * NOMBRE TÉCNICO: validateTeacherAuth_
+ * FECHA DE CREACIÓN: 27/11/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+ *
+ * QUÉ HACE:
+ *   Valida el token de sesión docente mediante 'validarSesion_' y exige coincidencia
+ *   exacta entre el grupo escolar normalizado y el ciclo escolar de la sesión y los
+ *   solicitados en la operación.
+ *
+ * PARA QUÉ SIRVE:
+ *   Impide lecturas o escrituras anónimas o dirigidas a un grupo o ciclo escolar ajeno
+ *   al ámbito autorizado del docente autenticado, aceptando variantes tipográficas del
+ *   mismo grupo ('4.A', '4°A', '4.° A', '4.º A', '4A') sin relajar el control de acceso.
+ *
+ * POR QUÉ SE CREÓ:
+ *   Centralizar la guardia Zero-Trust de identidad y ámbito en todas las operaciones
+ *   del módulo de Evaluaciones Trimestrales.
+ *
+ * PARÁMETROS:
+ *   @param {string} sessionToken Token de sesión docente.
+ *   @param {string} targetGroup Identificador del grupo escolar solicitado.
+ *   @param {string} ciclo Ciclo escolar solicitado (ej. '2026-2027').
+ *
+ * RESULTADO:
+ *   @return {Object} Objeto de sesión autenticado devuelto por 'validarSesion_'.
+ *   @throws {Error} Error con prefijo 'AUTH_ERROR' si la sesión es inválida o el ámbito no coincide.
+ *
+ * DEPENDENCIAS:
+ *   validarSesion_, evalNormalizeGroup_.
+ *
+ * HISTORIAL DE MODIFICACIONES:
+ *   - 27/11/2026 (Modificación funcional): Creación de guardia docente con validación de grupo y ciclo.
+ *   - 05/12/2026 (Modificación funcional): Recorte explícito de ciclo escolar y rechazo estricto de
+ *     grupo o ciclo vacíos, apoyado en la normalización canónica de 'evalNormalizeGroup_' (Etapa 7B).
+ */
 function validateTeacherAuth_(sessionToken, targetGroup, ciclo) {
   var session = validarSesion_(sessionToken);
   var gExpected = evalNormalizeGroup_(targetGroup);
   var gSession = evalNormalizeGroup_(session ? session.grupo : '');
-  if (!session || !session.ok || !session.usuario || gSession !== gExpected || String(session.cicloEscolar) !== String(ciclo)) {
+  var cExpected = String(ciclo || '').trim();
+  var cSession = String(session ? session.cicloEscolar : '').trim();
+  if (!session || !session.ok || !session.usuario || !gExpected || !gSession || gSession !== gExpected || !cExpected || cSession !== cExpected) {
     throw new Error('AUTH_ERROR: ámbito no autorizado para el grupo escolar ' + targetGroup + ' y ciclo ' + ciclo + '.');
   }
   return session;
@@ -1559,7 +1614,7 @@ function evalCheckActivityResolutionInServer_(act, studentId, evalsByClassStuden
  * TÍTULO: Validación estricta de requisitos institucionales para cierre de evaluación
  * NOMBRE TÉCNICO: evalValidateStudentEligibilityForClosure_
  * FECHA DE CREACIÓN: 27/11/2026
- * FECHA DE ÚLTIMA MODIFICACIÓN: 04/12/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
  * 
  * QUÉ HACE:
  *   Inspecciona en el servidor los registros consolidados del alumno en el lote vigente

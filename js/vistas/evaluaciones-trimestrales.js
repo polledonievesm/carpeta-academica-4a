@@ -107,6 +107,11 @@
  *     * Estados de sincronización veraces (sin mostrar 'Guardado en Google Sheets' ni 'Configuración
  *       confirmada y sincronizada' sin confirmación real del servidor).
  *     * Sincronización contextual del encabezado superior ('syncEvalTopbarTitle').
+ *   - 05/12/2026 (Modificación funcional puntual — Etapa 7B Corrección AUTH_ERROR de Grupo):
+ *     * Incorporación de 'getNormalizedAcademicScope()' para enviar siempre el grupo canónico ('4A')
+ *       y el ciclo escolar oficial en sincronización ('buildTrimesterBundle'), hidratación, historial,
+ *       cierre individual, cierre grupal y reapertura, incluyendo 'cicloEscolar' y 'baseVersion' en
+ *       'buildTrimesterBundle' y conservando intactas las claves de borradores locales.
  * ============================================================================
  */
 
@@ -480,8 +485,60 @@
   // IMPORTANTE: Este prefijo actúa como delimitador de sesión y ámbito escolar
   // en el cliente para evitar colisiones y fugas; NO constituye cifrado criptográfico.
   // =========================================================================
+  /**
+   * TÍTULO: Normalización canónica del identificador de grupo escolar en cliente
+   * NOMBRE TÉCNICO: evalNormalizeGroup_
+   * FECHA DE CREACIÓN: 04/12/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+   *
+   * QUÉ HACE:
+   *   Normaliza diacríticos y elimina puntos, espacios y caracteres no alfanuméricos
+   *   para producir el identificador canónico del grupo (ej. '4.° A', '4.º A', '4°A', '4.A' -> '4A').
+   *
+   * PARÁMETROS: @param {string} rawGroup Representación visual o técnica del grupo.
+   * RESULTADO: @return {string} Identificador canónico en mayúsculas.
+   * HISTORIAL DE MODIFICACIONES:
+   *   - 04/12/2026: Creación inicial para aislamiento de prefijos.
+   *   - 05/12/2026 (Etapa 7B Corrección AUTH_ERROR): Normalización Unicode NFD consistente con el backend.
+   */
   function evalNormalizeGroup_(rawGroup) {
-    return String(rawGroup || '4A').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    const raw = String(rawGroup || '4A');
+    const noDiacritics = (typeof raw.normalize === 'function')
+      ? raw.normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      : raw;
+    return noDiacritics.toUpperCase().replace(/[^A-Z0-9]/g, '') || '4A';
+  }
+
+  /**
+   * TÍTULO: Resolución del ámbito académico normalizado (ciclo escolar y grupo canónico)
+   * NOMBRE TÉCNICO: getNormalizedAcademicScope
+   * FECHA DE CREACIÓN: 05/12/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+   *
+   * QUÉ HACE:
+   *   Resuelve el ciclo escolar y el grupo escolar en formato canónico ('4A') priorizando
+   *   la configuración institucional autenticada y la configuración local del módulo.
+   *
+   * PARA QUÉ SIRVE:
+   *   Garantizar que sincronización, hidratación, cierre individual, cierre grupal, reapertura
+   *   e historial envíen siempre el mismo formato canónico esperado por validateTeacherAuth_.
+   *
+   * PARÁMETROS: Ninguno.
+   * RESULTADO: @return {{ cicloEscolar: string, grupo: string }}
+   * HISTORIAL DE MODIFICACIONES:
+   *   - 05/12/2026 (Etapa 7B Corrección AUTH_ERROR): Creación inicial.
+   */
+  function getNormalizedAcademicScope() {
+    const stCfg = (typeof state !== 'undefined' && state && state.config)
+      ? state.config
+      : (typeof window !== 'undefined' && window.state && window.state.config ? window.state.config : {});
+    const modCfg = (typeof evalState !== 'undefined' && evalState && evalState.config) ? evalState.config : {};
+    const cicloEscolar = String(stCfg.cicloEscolar || modCfg.cicloEscolar || '2026-2027').trim();
+    const rawGrupo = stCfg.gradoGrupo || stCfg.group || modCfg.grupo || '4A';
+    return {
+      cicloEscolar,
+      grupo: evalNormalizeGroup_(rawGrupo)
+    };
   }
 
   function getActiveSessionGeneration() {
@@ -1198,8 +1255,9 @@
    * Obtiene la clave de identificación única para la selección del trimestre actual
    */
   function getTrimesterKey(trimester = evalState.trimester) {
-    const ciclo = evalState.config?.cicloEscolar || '2026-2027';
-    const grupo = evalNormalizeGroup_(evalState.config?.grupo || '4A');
+    const scope = getNormalizedAcademicScope();
+    const ciclo = scope.cicloEscolar;
+    const grupo = scope.grupo;
     return `${ciclo}_${grupo}_T${trimester}`;
   }
 
@@ -2047,8 +2105,9 @@
   async function hydrateTrimesterBundleFromServer(trimester = evalState.trimester) {
     syncSessionState();
     const t = Number(trimester) || 1;
-    const ciclo = evalState.config?.cicloEscolar || '2026-2027';
-    const grupo = evalNormalizeGroup_(evalState.config?.grupo || '4A');
+    const scope = getNormalizedAcademicScope();
+    const ciclo = scope.cicloEscolar;
+    const grupo = scope.grupo;
     const requestUser = getAuthenticatedUser();
     const requestGen = getActiveSessionGeneration();
     if (!requestUser) return null;
@@ -4268,8 +4327,9 @@
    * Genera la clave única de ajuste manual por alumno, trimestre y campo formativo
    */
   function getAdjustmentKey(studentId, subject, trimester = evalState.trimester) {
-    const ciclo = evalState.config?.cicloEscolar || '2026-2027';
-    const grupo = evalNormalizeGroup_(evalState.config?.grupo || '4A');
+    const scope = getNormalizedAcademicScope();
+    const ciclo = scope.cicloEscolar;
+    const grupo = scope.grupo;
     return `${ciclo}_${grupo}_T${trimester}_${studentId}_${subject}`;
   }
 
@@ -4656,8 +4716,9 @@
    * Obtiene la clave de identificación única para la captura de un alumno y materia
    */
   function getCapturaItemKey(studentId, subject, trimester = evalState.trimester) {
-    const ciclo = evalState.config?.cicloEscolar || '2026-2027';
-    const grupo = evalNormalizeGroup_(evalState.config?.grupo || '4A');
+    const scope = getNormalizedAcademicScope();
+    const ciclo = scope.cicloEscolar;
+    const grupo = scope.grupo;
     return `${ciclo}_${grupo}_T${trimester}_${studentId}_${subject}`;
   }
 
@@ -6056,13 +6117,18 @@
         });
       });
 
+      const scope = getNormalizedAcademicScope();
+      const baseVer = (typeof evalState.syncVersion === 'number') ? evalState.syncVersion : 0;
+
       return {
         batchId: 'BATCH_' + Date.now() + '_' + Math.random().toString(36).slice(2, 9),
         consolidationState: 'en_preparacion',
-        ciclo: cfg.cicloEscolar || '2026-2027',
-        grupo: cfg.grupo || '4.° A',
+        cicloEscolar: scope.cicloEscolar,
+        ciclo: scope.cicloEscolar,
+        grupo: scope.grupo,
         trimestre: t,
-        version: (typeof evalState.syncVersion === 'number') ? evalState.syncVersion : 0,
+        baseVersion: baseVer,
+        version: baseVer,
         config: {
           inicio: cfg.periodos?.[t]?.inicio || '',
           fin: cfg.periodos?.[t]?.fin || '',
@@ -6347,8 +6413,9 @@
     async closeIndividual(studentId, motivo = '') {
       const sId = String(studentId);
       const t = evalState.trimester;
-      const ciclo = evalState.config?.cicloEscolar || '2026-2027';
-      const grupo = evalState.config?.grupo || '4A';
+      const scope = getNormalizedAcademicScope();
+      const ciclo = scope.cicloEscolar;
+      const grupo = scope.grupo;
 
       // 1. Validar en cliente
       const check = evalValidateStudentEligibilityClient(sId, t);
@@ -6468,8 +6535,9 @@
     async reopenIndividual(studentId, motivo) {
       const sId = String(studentId);
       const t = evalState.trimester;
-      const ciclo = evalState.config?.cicloEscolar || '2026-2027';
-      const grupo = evalState.config?.grupo || '4A';
+      const scope = getNormalizedAcademicScope();
+      const ciclo = scope.cicloEscolar;
+      const grupo = scope.grupo;
 
       if (!motivo || motivo.trim().length < 10) {
         if (typeof toast === 'function') toast('El motivo de reapertura debe contener al menos 10 caracteres.');
@@ -6623,8 +6691,9 @@
      */
     async executeGroupClose(modo = 'solo_completas', motivo = '', trimester = evalState.trimester) {
       const t = trimester;
-      const ciclo = evalState.config?.cicloEscolar || '2026-2027';
-      const grupo = evalState.config?.grupo || '4A';
+      const scope = getNormalizedAcademicScope();
+      const ciclo = scope.cicloEscolar;
+      const grupo = scope.grupo;
 
       const preview = await this.previewGroupClose(t);
       if (modo === 'trimestre_completo' && preview.pendientesCount > 0) {
@@ -6757,8 +6826,9 @@
      */
     async fetchHistory(studentId = null, trimester = evalState.trimester) {
       const t = trimester;
-      const ciclo = evalState.config?.cicloEscolar || '2026-2027';
-      const grupo = evalState.config?.grupo || '4A';
+      const scope = getNormalizedAcademicScope();
+      const ciclo = scope.cicloEscolar;
+      const grupo = scope.grupo;
 
       const isTestEnv = (window.__EVAL_TEST_ENV__ === true);
       const hasSession = (typeof sessionToken === 'string' && sessionToken.length >= 8) || (typeof window.sessionToken === 'string' && window.sessionToken.length >= 8);
