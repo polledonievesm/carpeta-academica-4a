@@ -112,6 +112,16 @@
  *       y el ciclo escolar oficial en sincronización ('buildTrimesterBundle'), hidratación, historial,
  *       cierre individual, cierre grupal y reapertura, incluyendo 'cicloEscolar' y 'baseVersion' en
  *       'buildTrimesterBundle' y conservando intactas las claves de borradores locales.
+ *   - 05/12/2026 (Modificación funcional puntual — Etapa 7B Recuperación de Calificaciones desde Borradores):
+ *     * Normalización canónica del ciclo escolar ('evalNormalizeCycle_') unificando guiones tipográficos
+ *       (en-dash '–', em-dash '—', signo menos '−') a guion ASCII '-' en 'getNormalizedAcademicScope' y
+ *       'getActiveStoragePrefix', resolviendo la pérdida visual de calificaciones y autorizaciones tras recarga.
+ *     * Búsqueda segura en memoria ('findScopedSubjectEntry' y 'findScopedTrimesterEntry') restringida al
+ *       mismo ciclo y grupo autorizados, protegiendo borradores pendientes frente a hidratación o respuestas
+ *       vacías del servidor sin alterar ni sobrescribir borradores reales en localStorage.
+ *     * Corrección de precedencia y persistencia en ajustes manuales ('saveManualAdjustmentFromUI' con
+ *       'isDirty: true', 'getStudentFieldData', 'renderCalculoPreliminar') y del contador de borradores
+ *       en 'prepareDraftMigrationPreview' para contabilizar únicamente registros válidos no vacíos.
  * ============================================================================
  */
 
@@ -510,35 +520,252 @@
   }
 
   /**
+   * TÍTULO: Normalización canónica del ciclo escolar en cliente
+   * NOMBRE TÉCNICO: evalNormalizeCycle_
+   * FECHA DE CREACIÓN: 05/12/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+   *
+   * QUÉ HACE:
+   *   Sustituye guiones tipográficos (en-dash '–', em-dash '—', signo menos '−') por guion ASCII '-'
+   *   y elimina espacios alrededor del separador (ej. '2026–2027', '2026 - 2027' -> '2026-2027').
+   *
+   * PARA QUÉ SIRVE:
+   *   Evitar desajustes entre el ciclo proveniente de Google Sheets ('2026–2027' con en-dash) y
+   *   las claves de borradores locales y sesiones ('2026-2027' con guion ASCII).
+   *
+   * POR QUÉ SE CREÓ:
+   *   Corregir la pérdida visual de calificaciones y estados de autorización al recargar tras
+   *   normalizar el ámbito académico (Etapa 7B).
+   *
+   * PARÁMETROS: @param {string} rawCycle Cadena del ciclo escolar.
+   * RESULTADO: @return {string} Ciclo escolar canónico en formato 'AAAA-AAAA'.
+   * DEPENDENCIAS: Ninguna.
+   * HISTORIAL DE MODIFICACIONES:
+   *   - 05/12/2026 (Modificación funcional — Etapa 7B): Creación inicial.
+   */
+  function evalNormalizeCycle_(rawCycle) {
+    const cleaned = String(rawCycle || '2026-2027')
+      .trim()
+      .replace(/[\u2010-\u2015\u2212]/g, '-')
+      .replace(/\s*-\s*/g, '-');
+    return cleaned || '2026-2027';
+  }
+
+  /**
    * TÍTULO: Resolución del ámbito académico normalizado (ciclo escolar y grupo canónico)
    * NOMBRE TÉCNICO: getNormalizedAcademicScope
    * FECHA DE CREACIÓN: 05/12/2026
    * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
    *
    * QUÉ HACE:
-   *   Resuelve el ciclo escolar y el grupo escolar en formato canónico ('4A') priorizando
-   *   la configuración institucional autenticada y la configuración local del módulo.
+   *   Resuelve el ciclo escolar y el grupo escolar en formato canónico ('2026-2027', '4A')
+   *   priorizando la configuración institucional autenticada y la configuración local del módulo.
    *
    * PARA QUÉ SIRVE:
-   *   Garantizar que sincronización, hidratación, cierre individual, cierre grupal, reapertura
-   *   e historial envíen siempre el mismo formato canónico esperado por validateTeacherAuth_.
+   *   Garantizar coherencia exacta entre claves de borradores locales, hidratación, sincronización,
+   *   cierre individual, cierre grupal, reapertura e historial.
    *
    * PARÁMETROS: Ninguno.
    * RESULTADO: @return {{ cicloEscolar: string, grupo: string }}
+   * DEPENDENCIAS: evalNormalizeCycle_, evalNormalizeGroup_.
    * HISTORIAL DE MODIFICACIONES:
    *   - 05/12/2026 (Etapa 7B Corrección AUTH_ERROR): Creación inicial.
+   *   - 05/12/2026 (Etapa 7B Recuperación de Borradores): Normalización canónica de cicloEscolar
+   *     con evalNormalizeCycle_ para prevenir incompatibilidad entre '2026–2027' y '2026-2027'.
    */
   function getNormalizedAcademicScope() {
     const stCfg = (typeof state !== 'undefined' && state && state.config)
       ? state.config
       : (typeof window !== 'undefined' && window.state && window.state.config ? window.state.config : {});
     const modCfg = (typeof evalState !== 'undefined' && evalState && evalState.config) ? evalState.config : {};
-    const cicloEscolar = String(stCfg.cicloEscolar || modCfg.cicloEscolar || '2026-2027').trim();
+    const rawCiclo = stCfg.cicloEscolar || modCfg.cicloEscolar || '2026-2027';
     const rawGrupo = stCfg.gradoGrupo || stCfg.group || modCfg.grupo || '4A';
     return {
-      cicloEscolar,
+      cicloEscolar: evalNormalizeCycle_(rawCiclo),
       grupo: evalNormalizeGroup_(rawGrupo)
     };
+  }
+
+  /**
+   * TÍTULO: Búsqueda segura en memoria de registro por alumno, campo formativo y trimestre
+   * NOMBRE TÉCNICO: findScopedSubjectEntry
+   * FECHA DE CREACIÓN: 05/12/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+   *
+   * QUÉ HACE:
+   *   Localiza el registro correspondiente al alumno, campo formativo y trimestre usando primero
+   *   la clave canónica exacta y, si no existe, busca en memoria una clave equivalente del mismo
+   *   ciclo normalizado y grupo normalizado autorizados (ej. variante con guion largo o '4.° A').
+   *
+   * PARA QUÉ SIRVE:
+   *   Recuperar borradores existentes sin alterar ni migrar automáticamente localStorage y sin
+   *   permitir acceso a registros de otros grupos o ciclos escolares.
+   *
+   * POR QUÉ SE CREÓ:
+   *   Resguardar la recuperación de calificaciones, exámenes, ajustes y autorizaciones locales.
+   *
+   * PARÁMETROS:
+   *   @param {Object} store Diccionario en memoria (capturaStore o manualAdjustments).
+   *   @param {string} studentId Identificador del alumno.
+   *   @param {string} subject Nombre oficial del campo formativo.
+   *   @param {number} trimester Número de trimestre (1, 2 o 3).
+   * RESULTADO: @return {{ key: string, value: Object|null, matchedVariant: boolean }}
+   * DEPENDENCIAS: getNormalizedAcademicScope, evalNormalizeCycle_, evalNormalizeGroup_.
+   * HISTORIAL DE MODIFICACIONES:
+   *   - 05/12/2026 (Modificación funcional — Etapa 7B): Creación inicial.
+   */
+  function findScopedSubjectEntry(store, studentId, subject, trimester = evalState.trimester) {
+    const scope = getNormalizedAcademicScope();
+    const t = Number(trimester) || 1;
+    const sId = String(studentId);
+    const subj = String(subject);
+    const canonicalKey = `${scope.cicloEscolar}_${scope.grupo}_T${t}_${sId}_${subj}`;
+
+    if (!store || typeof store !== 'object') {
+      return { key: canonicalKey, value: null, matchedVariant: false };
+    }
+    if (Object.prototype.hasOwnProperty.call(store, canonicalKey) && store[canonicalKey] && typeof store[canonicalKey] === 'object') {
+      return { key: canonicalKey, value: store[canonicalKey], matchedVariant: false };
+    }
+
+    const expectedTail = `_T${t}_${sId}_${subj}`;
+    for (const rawKey of Object.keys(store)) {
+      if (!rawKey.endsWith(expectedTail)) continue;
+      const prefixPart = rawKey.slice(0, rawKey.length - expectedTail.length);
+      const sepIdx = prefixPart.indexOf('_');
+      if (sepIdx <= 0) continue;
+      const rawCiclo = prefixPart.slice(0, sepIdx);
+      const rawGrupo = prefixPart.slice(sepIdx + 1);
+      if (
+        evalNormalizeCycle_(rawCiclo) === scope.cicloEscolar &&
+        evalNormalizeGroup_(rawGrupo) === scope.grupo &&
+        store[rawKey] &&
+        typeof store[rawKey] === 'object'
+      ) {
+        return { key: rawKey, value: store[rawKey], matchedVariant: true };
+      }
+    }
+
+    return { key: canonicalKey, value: null, matchedVariant: false };
+  }
+
+  /**
+   * TÍTULO: Búsqueda segura en memoria de registro por ámbito de trimestre
+   * NOMBRE TÉCNICO: findScopedTrimesterEntry
+   * FECHA DE CREACIÓN: 05/12/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+   *
+   * QUÉ HACE:
+   *   Recupera la entrada del almacén trimestral (ej. activitySelections) priorizando la clave
+   *   canónica y aceptando en memoria variantes tipográficas equivalentes del mismo ciclo y grupo.
+   *
+   * PARÁMETROS:
+   *   @param {Object} store Diccionario indexado por ámbito de trimestre.
+   *   @param {number} trimester Número de trimestre (1, 2 o 3).
+   * RESULTADO: @return {{ key: string, value: Object|null, matchedVariant: boolean }}
+   * DEPENDENCIAS: getNormalizedAcademicScope, evalNormalizeCycle_, evalNormalizeGroup_.
+   * HISTORIAL DE MODIFICACIONES:
+   *   - 05/12/2026 (Modificación funcional — Etapa 7B): Creación inicial.
+   */
+  function findScopedTrimesterEntry(store, trimester = evalState.trimester) {
+    const scope = getNormalizedAcademicScope();
+    const t = Number(trimester) || 1;
+    const canonicalKey = `${scope.cicloEscolar}_${scope.grupo}_T${t}`;
+    if (!store || typeof store !== 'object') {
+      return { key: canonicalKey, value: null, matchedVariant: false };
+    }
+    if (Object.prototype.hasOwnProperty.call(store, canonicalKey) && store[canonicalKey] && typeof store[canonicalKey] === 'object') {
+      return { key: canonicalKey, value: store[canonicalKey], matchedVariant: false };
+    }
+    const suffix = `_T${t}`;
+    for (const rawKey of Object.keys(store)) {
+      if (!rawKey.endsWith(suffix)) continue;
+      const prefixPart = rawKey.slice(0, rawKey.length - suffix.length);
+      const sepIdx = prefixPart.indexOf('_');
+      if (sepIdx <= 0) continue;
+      const rawCiclo = prefixPart.slice(0, sepIdx);
+      const rawGrupo = prefixPart.slice(sepIdx + 1);
+      if (
+        evalNormalizeCycle_(rawCiclo) === scope.cicloEscolar &&
+        evalNormalizeGroup_(rawGrupo) === scope.grupo &&
+        store[rawKey] &&
+        typeof store[rawKey] === 'object'
+      ) {
+        return { key: rawKey, value: store[rawKey], matchedVariant: true };
+      }
+    }
+    return { key: canonicalKey, value: null, matchedVariant: false };
+  }
+
+  /**
+   * TÍTULO: Validación numérica de calificación académica en escala 0 a 10
+   * NOMBRE TÉCNICO: isValidEvalGradeValue
+   * FECHA DE CREACIÓN: 05/12/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+   *
+   * QUÉ HACE: Comprueba que un valor represente una calificación numérica finita entre 0 y 10.
+   * PARÁMETROS: @param {*} val Valor a validar.
+   * RESULTADO: @return {boolean}
+   * HISTORIAL DE MODIFICACIONES:
+   *   - 05/12/2026 (Modificación funcional — Etapa 7B): Creación inicial.
+   */
+  function isValidEvalGradeValue(val) {
+    if (val === null || val === undefined || val === '' || typeof val === 'boolean') return false;
+    const n = Number(val);
+    return !isNaN(n) && isFinite(n) && n >= 0 && n <= 10;
+  }
+
+  /**
+   * TÍTULO: Validación de registro académico de borrador no vacío
+   * NOMBRE TÉCNICO: isValidCapturaDraftRecord
+   * FECHA DE CREACIÓN: 05/12/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+   *
+   * QUÉ HACE:
+   *   Determina si un registro de captura contiene al menos un dato académico válido
+   *   (examen, calificación manual, ajuste manual o calificación autorizada).
+   *
+   * PARA QUÉ SIRVE:
+   *   Garantizar que el contador de borradores locales refleje únicamente registros reales válidos
+   *   y excluya objetos vacíos o propiedades internas.
+   *
+   * PARÁMETROS: @param {Object} rec Registro de captura a evaluar.
+   * RESULTADO: @return {boolean}
+   * DEPENDENCIAS: isValidEvalGradeValue.
+   * HISTORIAL DE MODIFICACIONES:
+   *   - 05/12/2026 (Modificación funcional — Etapa 7B): Creación inicial.
+   */
+  function isValidCapturaDraftRecord(rec) {
+    if (!rec || typeof rec !== 'object' || Array.isArray(rec)) return false;
+    return (
+      isValidEvalGradeValue(rec.manualExam) ||
+      isValidEvalGradeValue(rec.manualGrade) ||
+      isValidEvalGradeValue(rec.adjustedGrade) ||
+      (rec.isAuthorized === true && isValidEvalGradeValue(rec.authorizedGrade))
+    );
+  }
+
+  /**
+   * TÍTULO: Normalización de clave compuesta de registro académico para deduplicación
+   * NOMBRE TÉCNICO: canonicalizeSubjectStoreKey
+   * FECHA DE CREACIÓN: 05/12/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+   *
+   * QUÉ HACE:
+   *   Normaliza el ciclo y el grupo en una clave de forma '<ciclo>_<grupo>_T<t>_<alumnoId>_<campo>'
+   *   para identificar de manera unívoca un registro académico.
+   *
+   * PARÁMETROS: @param {string} rawKey Clave original almacenada.
+   * RESULTADO: @return {string} Clave normalizada.
+   * DEPENDENCIAS: evalNormalizeCycle_, evalNormalizeGroup_.
+   * HISTORIAL DE MODIFICACIONES:
+   *   - 05/12/2026 (Modificación funcional — Etapa 7B): Creación inicial.
+   */
+  function canonicalizeSubjectStoreKey(rawKey) {
+    const str = String(rawKey || '');
+    const m = str.match(/^([^_]+)_([^_]+)_T(\d+)_([^_]+)_(.+)$/);
+    if (!m) return str;
+    return `${evalNormalizeCycle_(m[1])}_${evalNormalizeGroup_(m[2])}_T${m[3]}_${m[4]}_${m[5]}`;
   }
 
   function getActiveSessionGeneration() {
@@ -574,10 +801,10 @@
     let grupo = '4A';
     try {
       if (typeof evalState !== 'undefined' && evalState && evalState.config) {
-        if (evalState.config.cicloEscolar) ciclo = evalState.config.cicloEscolar;
+        if (evalState.config.cicloEscolar) ciclo = evalNormalizeCycle_(evalState.config.cicloEscolar);
         if (evalState.config.grupo) grupo = evalNormalizeGroup_(evalState.config.grupo);
       } else if (window.state) {
-        if (window.state.cicloEscolar) ciclo = window.state.cicloEscolar;
+        if (window.state.cicloEscolar) ciclo = evalNormalizeCycle_(window.state.cicloEscolar);
         if (window.state.grupo) grupo = evalNormalizeGroup_(window.state.grupo);
       }
     } catch (e) {}
@@ -733,6 +960,9 @@
       } else {
         removeLocalStorageItem("adjustments");
       }
+      const hasDirtyCap = Object.values(evalState.capturaStore || {}).some(c => c && c.isDirty === true);
+      evalState.hasUnsavedCaptura = hasDirtyCap || Object.keys(dirtyOnly).length > 0;
+      if (evalState.hasUnsavedCaptura) refreshTruthfulSyncIndicators();
       return true;
     } catch (e) {
       console.error('Error al guardar ajustes manuales de evaluación:', e);
@@ -766,7 +996,8 @@
       } else {
         removeLocalStorageItem("captura");
       }
-      evalState.hasUnsavedCaptura = Object.keys(dirtyOnly).length > 0;
+      const hasDirtyAdj = Object.values(evalState.manualAdjustments || {}).some(a => a && a.isDirty === true);
+      evalState.hasUnsavedCaptura = Object.keys(dirtyOnly).length > 0 || hasDirtyAdj;
       const notice = document.getElementById('evalCapturaUnsavedNotice');
       if (notice) notice.style.display = evalState.hasUnsavedCaptura ? 'inline-flex' : 'none';
       if (evalState.hasUnsavedCaptura) refreshTruthfulSyncIndicators();
@@ -1129,7 +1360,9 @@
         evalState.hasUnsavedChanges = Boolean(getLocalStorageItem("draft"));
         evalState.hasUnsavedActivityChanges = Boolean(getLocalStorageItem("activityDraft")) ||
           Object.values(evalState.activitySelections || {}).some(s => s && s.isDirty === true);
-        evalState.hasUnsavedCaptura = Object.values(evalState.capturaStore || {}).some(c => c && c.isDirty === true);
+        evalState.hasUnsavedCaptura =
+          Object.values(evalState.capturaStore || {}).some(c => c && c.isDirty === true) ||
+          Object.values(evalState.manualAdjustments || {}).some(a => a && a.isDirty === true);
         evalState.hasUnsavedDesempeno = [1, 2, 3].some(t =>
           Object.values(evalState.desempenoStore?.[t] || {}).some(d => d && d.isDirty === true)
         );
@@ -1152,8 +1385,9 @@
   function getStudentClosureStatus(studentId, trimester = evalState.trimester) {
     const t = trimester;
     const sId = String(studentId);
-    const ciclo = evalState.config?.cicloEscolar || '2026-2027';
-    const grupo = evalState.config?.grupo || '4A';
+    const scope = getNormalizedAcademicScope();
+    const ciclo = scope.cicloEscolar;
+    const grupo = scope.grupo;
     const evalKey = `${ciclo}_${grupo}_T${t}_${sId}`;
 
     // 1. Revisar en closureStore (hidratado directamente desde los registros del servidor)
@@ -1265,7 +1499,8 @@
    * Obtiene la estructura de selección para el trimestre actual
    */
   function getCurrentActivitySelection(trimester = evalState.trimester) {
-    const key = getTrimesterKey(trimester);
+    const found = findScopedTrimesterEntry(evalState.activitySelections, trimester);
+    const key = found.value ? found.key : getTrimesterKey(trimester);
     const actsInPeriod = getRawActivities().classes.filter(a => isActivityInPeriod(a, trimester));
     if (!evalState.activitySelections[key]) {
       evalState.activitySelections[key] = {
@@ -2175,9 +2410,10 @@
             if (!califsByStudent[sId]) califsByStudent[sId] = [];
             califsByStudent[sId].push(c);
 
-            // Adaptar a estructura real utilizada por capturaStore
+            // Adaptar a estructura real utilizada por capturaStore (respetando borradores locales pendientes)
             const capKey = getCapturaItemKey(sId, c.campoFormativo, t);
-            const existingCap = evalState.capturaStore[capKey];
+            const existingCapMatch = findScopedSubjectEntry(evalState.capturaStore, sId, c.campoFormativo, t);
+            const existingCap = existingCapMatch.value;
             if (!existingCap || !existingCap.isDirty) {
               let desgloseAuto = {};
               try { desgloseAuto = typeof c.desgloseAutoJson === 'string' ? JSON.parse(c.desgloseAutoJson) : (c.desgloseAuto || {}); } catch(e) {}
@@ -2209,10 +2445,11 @@
               };
             }
 
-            // Adaptar ajustes manuales a manualAdjustments
+            // Adaptar ajustes manuales a manualAdjustments (respetando borradores locales pendientes)
             if (c.ajusteManual !== null && c.ajusteManual !== undefined && c.ajusteManual !== '') {
               const adjKey = getAdjustmentKey(sId, c.campoFormativo, t);
-              if (!evalState.manualAdjustments[adjKey] || !evalState.manualAdjustments[adjKey].isDirty) {
+              const existingAdjMatch = findScopedSubjectEntry(evalState.manualAdjustments, sId, c.campoFormativo, t);
+              if (!existingAdjMatch.value || !existingAdjMatch.value.isDirty) {
                 evalState.manualAdjustments[adjKey] = {
                   adjustedGrade: Number(c.ajusteManual),
                   reason: c.motivoAjuste || '',
@@ -2325,9 +2562,10 @@
         // Una selección vacía o una exclusión eliminada sustituye íntegramente el estado anterior,
         // salvo que exista un borrador pendiente legítimo.
         const actKey = getTrimesterKey(t);
+        const existingActMatch = findScopedTrimesterEntry(evalState.activitySelections, t);
         const hasPendingActivityDraft = Boolean(
           evalState.hasUnsavedActivityChanges ||
-          evalState.activitySelections?.[actKey]?.isDirty === true
+          existingActMatch.value?.isDirty === true
         );
         if (!hasPendingActivityDraft) {
           evalState.activitySelections = evalState.activitySelections || {};
@@ -4358,17 +4596,32 @@
     }
 
     const key = getAdjustmentKey(studentId, subject, t);
+    const existingAdjMatch = findScopedSubjectEntry(evalState.manualAdjustments, studentId, subject, t);
+    if (existingAdjMatch.matchedVariant && existingAdjMatch.key !== key) {
+      delete evalState.manualAdjustments[existingAdjMatch.key];
+    }
+    const reasonText = (reasonInput?.value || '').trim() || 'Ajuste docente autorizado';
     evalState.manualAdjustments[key] = {
       adjustedGrade: numGrade,
-      reason: (reasonInput?.value || '').trim() || 'Ajuste docente autorizado',
+      reason: reasonText,
       author: 'Docente Titular',
-      timestamp: new Date().toISOString()
+      timestamp: new Date().toISOString(),
+      isDirty: true
     };
+
+    const existingCapMatch = findScopedSubjectEntry(evalState.capturaStore, studentId, subject, t);
+    if (existingCapMatch.value) {
+      setStudentFieldData(studentId, subject, {
+        adjustedGrade: numGrade,
+        adjustmentReason: reasonText
+      }, t);
+    }
 
     saveManualAdjustmentsStore();
     renderCalculoPreliminar();
+    renderTrackingPanel();
     if (typeof toast === 'function') {
-      toast(`Calificación autorizada de ${numGrade.toFixed(2)} aplicada para ${subject}.`);
+      toast(`Ajuste manual de ${numGrade.toFixed(2)} guardado en borrador local para ${subject}.`);
     }
   }
 
@@ -4381,11 +4634,26 @@
     const t = evalState.trimester;
     if (!studentId || !subject) return;
 
-    const key = getAdjustmentKey(studentId, subject, t);
-    if (evalState.manualAdjustments[key]) {
-      delete evalState.manualAdjustments[key];
+    const existingAdjMatch = findScopedSubjectEntry(evalState.manualAdjustments, studentId, subject, t);
+    const existingCapMatch = findScopedSubjectEntry(evalState.capturaStore, studentId, subject, t);
+    let changed = false;
+
+    if (existingAdjMatch.value) {
+      delete evalState.manualAdjustments[existingAdjMatch.key];
+      changed = true;
+    }
+    if (existingCapMatch.value && (existingCapMatch.value.adjustedGrade !== null && existingCapMatch.value.adjustedGrade !== undefined)) {
+      setStudentFieldData(studentId, subject, {
+        adjustedGrade: null,
+        adjustmentReason: ''
+      }, t);
+      changed = true;
+    }
+
+    if (changed) {
       saveManualAdjustmentsStore();
       renderCalculoPreliminar();
+      renderTrackingPanel();
       if (typeof toast === 'function') {
         toast(`Ajuste eliminado. Resultado automático restablecido.`);
       }
@@ -4495,9 +4763,9 @@
       const conductRes = EvaluacionEngine.calculateConductCriterion(currentStudent.id, evaluations);
       const partRes = EvaluacionEngine.calculateParticipationCriterion(currentStudent.id, evaluations);
 
-      // Examen escrito (preparado para captura manual por alumno y materia)
-      const examManualScore = null; // En Etapa 5 se conectará a la matriz de captura
-      const examRes = EvaluacionEngine.calculateExamCriterion(examManualScore);
+      // Recuperar examen, ajuste manual, modalidad y autorización desde borradores/estado vigente
+      const fieldData = getStudentFieldData(currentStudent.id, field, t);
+      const examRes = EvaluacionEngine.calculateExamCriterion(fieldData.manualExam);
 
       const criteriaResults = {
         tareas: tasksRes,
@@ -4509,17 +4777,35 @@
         puntualidad: { status: 'PENDIENTE', score: null }
       };
 
-      const adjKey = getAdjustmentKey(currentStudent.id, field, t);
-      const manualAdjustment = evalState.manualAdjustments[adjKey] || null;
+      const manualAdjustment = (fieldData.adjustedGrade !== null && fieldData.adjustedGrade !== undefined)
+        ? {
+            adjustedGrade: fieldData.adjustedGrade,
+            reason: fieldData.adjustmentReason || ''
+          }
+        : null;
 
-      subjectGrades[field] = EvaluacionEngine.calculateSubjectGrade({
+      const calcRes = EvaluacionEngine.calculateSubjectGrade({
         studentId: currentStudent.id,
         subject: field,
         percentages,
         criteriaResults,
-        mode: evalState.calcMode,
+        mode: evalState.calcMode || fieldData.mode || 'mixta',
+        manualGrade: fieldData.manualGrade,
         manualAdjustment
       });
+
+      calcRes.isAuthorized = fieldData.isAuthorized === true;
+      calcRes.authorizedGrade = fieldData.authorizedGrade;
+      calcRes.manualExam = fieldData.manualExam;
+      calcRes.fieldData = fieldData;
+
+      if (calcRes.isAuthorized && isValidEvalGradeValue(calcRes.authorizedGrade)) {
+        calcRes.finalGrade = Number(calcRes.authorizedGrade);
+        calcRes.displayGrade = EvaluacionEngine.formatGrade(calcRes.finalGrade);
+        calcRes.status = 'COMPLETO';
+      }
+
+      subjectGrades[field] = calcRes;
     });
 
     // 5. Renderizar los 4 campos formativos rápidos en #evalFourFieldsSummary
@@ -4723,37 +5009,89 @@
   }
 
   /**
-   * Obtiene los datos de captura de un alumno y materia
+   * TÍTULO: Recuperación de datos de captura y ajuste manual por alumno y campo formativo
+   * NOMBRE TÉCNICO: getStudentFieldData
+   * FECHA DE CREACIÓN: 27/11/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+   *
+   * QUÉ HACE:
+   *   Combina los datos de captura (examen, calificación manual, autorización) y los ajustes
+   *   manuales del alumno para el campo formativo y trimestre solicitados, usando búsqueda
+   *   canónica segura en memoria sin sobrescribir ni inventar valores.
+   *
+   * PARÁMETROS:
+   *   @param {string} studentId Identificador del alumno.
+   *   @param {string} subject Campo formativo.
+   *   @param {number} [trimester] Trimestre (por defecto evalState.trimester).
+   * RESULTADO: @return {Object} Estructura normalizada de captura del campo formativo.
+   * DEPENDENCIAS: syncSessionState, findScopedSubjectEntry, isValidEvalGradeValue.
+   * HISTORIAL DE MODIFICACIONES:
+   *   - 27/11/2026: Creación inicial.
+   *   - 05/12/2026 (Modificación funcional — Etapa 7B Recuperación de Borradores): Uso de
+   *     findScopedSubjectEntry para recuperar claves con variantes tipográficas del mismo ámbito
+   *     y corrección de precedencia para que adjustedGrade=null en captura no oculte un ajuste manual válido.
    */
   function getStudentFieldData(studentId, subject, trimester = evalState.trimester) {
     syncSessionState();
-    const key = getCapturaItemKey(studentId, subject, trimester);
-    const stored = evalState.capturaStore?.[key];
-    const adjKey = getAdjustmentKey(studentId, subject, trimester);
-    const adj = evalState.manualAdjustments?.[adjKey];
+    const capMatch = findScopedSubjectEntry(evalState.capturaStore, studentId, subject, trimester);
+    const stored = capMatch.value;
+    const adjMatch = findScopedSubjectEntry(evalState.manualAdjustments, studentId, subject, trimester);
+    const adj = adjMatch.value;
 
-    return Object.assign({
+    const merged = Object.assign({
       mode: evalState.grupalMode || 'mixta',
       manualExam: null,
       manualGrade: null,
-      adjustedGrade: adj ? adj.adjustedGrade : null,
-      adjustmentReason: adj ? adj.reason : '',
+      adjustedGrade: null,
+      adjustmentReason: '',
       authorizedGrade: null,
       isAuthorized: false,
       authorizedAt: null,
       authorizedBy: null
     }, stored || {});
+
+    if (!isValidEvalGradeValue(merged.adjustedGrade) && adj && isValidEvalGradeValue(adj.adjustedGrade)) {
+      merged.adjustedGrade = Number(adj.adjustedGrade);
+      if (!merged.adjustmentReason && adj.reason) {
+        merged.adjustmentReason = String(adj.reason);
+      }
+    }
+
+    return merged;
   }
 
   /**
-   * Guarda los datos de captura de un alumno y materia
+   * TÍTULO: Guardado en borrador local de datos de captura por alumno y campo formativo
+   * NOMBRE TÉCNICO: setStudentFieldData
+   * FECHA DE CREACIÓN: 27/11/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+   *
+   * QUÉ HACE:
+   *   Actualiza la captura del alumno en evalState.capturaStore bajo la clave canónica vigente,
+   *   conservando todos los campos previos y persistiendo el borrador local.
+   *
+   * PARÁMETROS:
+   *   @param {string} studentId Identificador del alumno.
+   *   @param {string} subject Campo formativo.
+   *   @param {Object} data Campos a actualizar.
+   *   @param {number} [trimester] Trimestre.
+   * RESULTADO: @return {void}
+   * DEPENDENCIAS: syncSessionState, getCapturaItemKey, findScopedSubjectEntry, getStudentFieldData, saveCapturaStore.
+   * HISTORIAL DE MODIFICACIONES:
+   *   - 27/11/2026: Creación inicial.
+   *   - 05/12/2026 (Modificación funcional — Etapa 7B Recuperación de Borradores): Unificación
+   *     limpia en memoria si el registro previo residía bajo una variante equivalente de clave.
    */
   function setStudentFieldData(studentId, subject, data, trimester = evalState.trimester) {
     syncSessionState();
     const key = getCapturaItemKey(studentId, subject, trimester);
     evalState.capturaStore = evalState.capturaStore || {};
+    const existingMatch = findScopedSubjectEntry(evalState.capturaStore, studentId, subject, trimester);
     const existing = getStudentFieldData(studentId, subject, trimester);
     const dirtyFlag = (data && data.isDirty === false) ? false : true;
+    if (existingMatch.matchedVariant && existingMatch.key !== key) {
+      delete evalState.capturaStore[existingMatch.key];
+    }
     evalState.capturaStore[key] = Object.assign({}, existing, data, { isDirty: dirtyFlag });
     saveCapturaStore();
     if (dirtyFlag) markUnsavedCaptura();
@@ -6248,53 +6586,124 @@
       }
     },
 
+    /**
+     * TÍTULO: Diagnóstico previo y conteo real de borradores locales pendientes
+     * NOMBRE TÉCNICO: prepareDraftMigrationPreview
+     * FECHA DE CREACIÓN: 27/11/2026
+     * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+     *
+     * QUÉ HACE:
+     *   Inspecciona en modo estrictamente de solo lectura los borradores locales aislados del
+     *   docente autenticado (calificaciones, ajustes manuales, desempeño, mensajes y configuración)
+     *   y contabiliza únicamente registros válidos no vacíos.
+     *
+     * PARA QUÉ SIRVE:
+     *   Mostrar en la ventana de recuperación de borradores cifras exactas y reales (sin contar
+     *   propiedades internas de cada registro ni objetos vacíos).
+     *
+     * PARÁMETROS: Ninguno.
+     * RESULTADO: @return {{ hasDataToMigrate: boolean, academicCount: number, desempCount: number, msgCount: number, warnings: string[], canMigrate: boolean }}
+     * DEPENDENCIAS: getLocalStorageItem, isValidCapturaDraftRecord, isValidEvalGradeValue, canonicalizeSubjectStoreKey.
+     * HISTORIAL DE MODIFICACIONES:
+     *   - 27/11/2026: Creación inicial.
+     *   - 05/12/2026 (Modificación funcional — Etapa 7B Recuperación de Borradores): Corrección
+     *     del conteo de calificaciones (antes iteraba sobre las 10 propiedades internas de cada registro),
+     *     inclusión deduplicada de ajustes manuales y filtrado estricto de registros vacíos.
+     */
     prepareDraftMigrationPreview() {
-      const configRaw = getLocalStorageItem("config");
+      const configRaw = getLocalStorageItem("draft") || getLocalStorageItem("config");
       const capturaRaw = getLocalStorageItem("captura");
+      const adjustmentsRaw = getLocalStorageItem("adjustments");
       const desempRaw = getLocalStorageItem("desempeno");
       const msgRaw = getLocalStorageItem("mensajes");
 
-      let configParsed = null, capturaParsed = null, desempParsed = null, msgParsed = null;
+      let configParsed = null, capturaParsed = null, adjustmentsParsed = null, desempParsed = null, msgParsed = null;
       try { configParsed = configRaw ? JSON.parse(configRaw) : null; } catch (e) {}
       try { capturaParsed = capturaRaw ? JSON.parse(capturaRaw) : null; } catch (e) {}
+      try { adjustmentsParsed = adjustmentsRaw ? JSON.parse(adjustmentsRaw) : null; } catch (e) {}
       try { desempParsed = desempRaw ? JSON.parse(desempRaw) : null; } catch (e) {}
       try { msgParsed = msgRaw ? JSON.parse(msgRaw) : null; } catch (e) {}
 
+      const scope = getNormalizedAcademicScope();
+      const isKeyInActiveScope = (rawKey) => {
+        const m = String(rawKey || '').match(/^([^_]+)_([^_]+)_T(\d+)_([^_]+)_(.+)$/);
+        if (!m) return true;
+        return evalNormalizeCycle_(m[1]) === scope.cicloEscolar && evalNormalizeGroup_(m[2]) === scope.grupo;
+      };
+
       const warnings = [];
-      let academicCount = 0;
+      const validAcademicKeys = new Set();
       let desempCount = 0;
       let msgCount = 0;
 
-      if (capturaParsed) {
-        for (const t in capturaParsed) {
-          for (const sId in capturaParsed[t]) {
-            academicCount++;
+      if (capturaParsed && typeof capturaParsed === 'object' && !Array.isArray(capturaParsed)) {
+        for (const [rawKey, entry] of Object.entries(capturaParsed)) {
+          if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
+          const isFlatRecord = (
+            'manualExam' in entry ||
+            'manualGrade' in entry ||
+            'adjustedGrade' in entry ||
+            'authorizedGrade' in entry ||
+            'isAuthorized' in entry ||
+            'mode' in entry
+          );
+          if (isFlatRecord) {
+            if (isKeyInActiveScope(rawKey) && isValidCapturaDraftRecord(entry)) {
+              validAcademicKeys.add(canonicalizeSubjectStoreKey(rawKey));
+            }
+          } else {
+            // Compatibilidad defensiva de lectura con posibles estructuras anidadas [t][sId]
+            for (const [subKey, subEntry] of Object.entries(entry)) {
+              if (isValidCapturaDraftRecord(subEntry)) {
+                validAcademicKeys.add(`${rawKey}_${subKey}`);
+              }
+            }
           }
         }
       }
 
-      if (desempParsed) {
+      if (adjustmentsParsed && typeof adjustmentsParsed === 'object' && !Array.isArray(adjustmentsParsed)) {
+        for (const [rawKey, entry] of Object.entries(adjustmentsParsed)) {
+          if (entry && typeof entry === 'object' && isKeyInActiveScope(rawKey) && isValidEvalGradeValue(entry.adjustedGrade)) {
+            validAcademicKeys.add(canonicalizeSubjectStoreKey(rawKey));
+          }
+        }
+      }
+
+      const academicCount = validAcademicKeys.size;
+
+      if (desempParsed && typeof desempParsed === 'object') {
         for (const t in desempParsed) {
-          for (const sId in desempParsed[t]) {
-            const ratings = desempParsed[t][sId]?.ratings || {};
+          const trimObj = desempParsed[t];
+          if (!trimObj || typeof trimObj !== 'object') continue;
+          for (const sId in trimObj) {
+            const ratings = trimObj[sId]?.ratings || {};
             let hasUnknown = false;
+            let validRatingsCount = 0;
             for (const k in ratings) {
+              const lvl = String(ratings[k] || '').trim().toUpperCase();
               if (!INDICADORES_DESEMPENO.some(i => i.id === k)) {
                 hasUnknown = true;
+              } else if (lvl === 'E' || lvl === 'B' || lvl === 'R' || lvl === 'A') {
+                validRatingsCount++;
               }
             }
             if (hasUnknown) {
               warnings.push(`Alumno ${sId} en T${t}: contiene valoraciones previas que no corresponden exactamente al catálogo oficial.`);
             }
-            desempCount++;
+            if (validRatingsCount > 0) {
+              desempCount++;
+            }
           }
         }
       }
 
-      if (msgParsed) {
+      if (msgParsed && typeof msgParsed === 'object') {
         for (const t in msgParsed) {
-          for (const sId in msgParsed[t]) {
-            const m = msgParsed[t][sId]?.message || '';
+          const trimObj = msgParsed[t];
+          if (!trimObj || typeof trimObj !== 'object') continue;
+          for (const sId in trimObj) {
+            const m = String(trimObj[sId]?.message || trimObj[sId]?.mensaje || '');
             if (m.length > 245) {
               warnings.push(`Alumno ${sId} en T${t}: el mensaje supera 245 caracteres (${m.length} car). Requiere ajuste.`);
             }
