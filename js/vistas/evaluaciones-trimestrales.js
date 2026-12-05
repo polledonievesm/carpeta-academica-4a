@@ -146,6 +146,16 @@
  *       Panel de Seguimiento (solo uso docente), basado en promedio exacto de 4 campos autorizados, con
  *       distinción entre empate visual y empate real (sin desempate arbitrario) y estado Provisional/Definitivo.
  *     * Unificación de estados de guardado/sincronización sin contradicciones y correcciones visuales.
+ *   - 05/12/2026 (Modificación funcional puntual — Etapa 7B Ajuste de Botones de Autorización):
+ *     * Incorporación de estado unificado para botones de autorización individual, conjunta (4 campos)
+ *       y grupal ('getStudentAuthorizationLockState', 'getSubjectAuthorizationButtonState',
+ *       'getStudentJointAuthorizationState', 'updateStudentJointAuthorizeButtonUI',
+ *       'getGroupAuthorizationState', 'updateGrupalAuthorizeButtonUI').
+ *     * Corrección de 'eval-authorize-student' (asignación dinámica de data-id y respaldo a
+ *       'evalState.indStudentId'), bloqueo de reautorización innecesaria en verde cuando todos los
+ *       campos están autorizados, bloqueo de autorización conjunta con motivo explícito cuando
+ *       existen criterios obligatorios pendientes (manteniendo la autorización individual de campos
+ *       completos) y actualización inmediata sin recargar la página ante cualquier modificación.
  * ============================================================================
  */
 
@@ -2520,10 +2530,10 @@
                 manualRubrics: restoredManualRubrics,
                 adjustedGrade: (c.ajusteManual !== null && c.ajusteManual !== undefined && c.ajusteManual !== '') ? Number(c.ajusteManual) : null,
                 adjustmentReason: c.motivoAjuste || '',
-                exactAuthorizedGrade: (c.status === 'AUTORIZADA' || c.status === 'CERRADA') ? restoredExactAuth : null,
+                exactAuthorizedGrade: (c.status === 'AUTORIZADA' || c.status === 'CERRADA' || c.status === 'PUBLICADA') ? restoredExactAuth : null,
                 authorizedGrade: restoredAuthOfficial,
                 officialGrade: restoredAuthOfficial,
-                isAuthorized: (c.status === 'AUTORIZADA' || c.status === 'CERRADA'),
+                isAuthorized: (c.status === 'AUTORIZADA' || c.status === 'CERRADA' || c.status === 'PUBLICADA'),
                 authorizedAt: c.authorizedAt || null,
                 authorizedBy: c.authorizedPor || null,
                 desgloseAuto: desgloseAuto,
@@ -2561,11 +2571,16 @@
 
           for (const sId in califsByStudent) {
             const list = califsByStudent[sId];
-            const isClosed = list.length > 0 && list.every(c => c.status === 'CERRADA');
+            const isPublished = list.length > 0 && list.every(c => c.status === 'PUBLICADA');
+            const isClosed = list.length > 0 && list.every(c => c.status === 'CERRADA' || c.status === 'PUBLICADA');
             const isCorrection = list.some(c => c.status === 'EN_CORRECCION');
             const evalKey = `${ciclo}_${grupo}_T${t}_${sId}`;
 
-            if (isClosed) {
+            if (isPublished) {
+              evalState.closureStore[t][sId] = { status: 'PUBLICADA', publicada: true, version: evalState.syncVersions[scopeKey] || 0 };
+              if (!evalState.evaluations[evalKey]) evalState.evaluations[evalKey] = { modalidad: 'Mixta' };
+              evalState.evaluations[evalKey].estado = 'publicada';
+            } else if (isClosed) {
               evalState.closureStore[t][sId] = { status: 'CERRADA', version: evalState.syncVersions[scopeKey] || 0 };
               if (!evalState.evaluations[evalKey]) evalState.evaluations[evalKey] = { modalidad: 'Mixta' };
               evalState.evaluations[evalKey].estado = 'cerrada';
@@ -5413,6 +5428,8 @@
 
     saveManualAdjustmentsStore();
     renderCalculoPreliminar();
+    renderCapturaIndividual();
+    renderCapturaGrupal();
     renderTrackingPanel();
     if (typeof toast === 'function') {
       toast(`Ajuste manual de ${numGrade.toFixed(2)} guardado en borrador local para ${subject}.`);
@@ -5437,7 +5454,7 @@
       changed = true;
     }
     if (existingCapMatch.value && (existingCapMatch.value.adjustedGrade !== null && existingCapMatch.value.adjustedGrade !== undefined)) {
-      setStudentFieldData(studentId, subject, {
+      applyGradeEditWithReauthCheck(studentId, subject, {
         adjustedGrade: null,
         adjustmentReason: ''
       }, t);
@@ -5447,6 +5464,8 @@
     if (changed) {
       saveManualAdjustmentsStore();
       renderCalculoPreliminar();
+      renderCapturaIndividual();
+      renderCapturaGrupal();
       renderTrackingPanel();
       if (typeof toast === 'function') {
         toast(`Ajuste eliminado. Resultado automático restablecido.`);
@@ -6231,7 +6250,10 @@
     if (modeGroup) modeGroup.style.display = (subview === 'examenes' || subview === 'criterios' || subview === 'resumen') ? 'flex' : 'none';
     if (statusGroup) statusGroup.style.display = (subview !== 'desempeno' && subview !== 'mensajes') ? 'flex' : 'none';
     if (btnPaste) btnPaste.style.display = (subview === 'examenes' || subview === 'criterios' || subview === 'resumen') ? 'inline-flex' : 'none';
-    if (btnAuth) btnAuth.style.display = (subview === 'examenes' || subview === 'criterios' || subview === 'resumen') ? 'inline-flex' : 'none';
+    if (btnAuth) {
+      btnAuth.style.display = (subview === 'examenes' || subview === 'criterios' || subview === 'resumen') ? 'inline-flex' : 'none';
+      updateGrupalAuthorizeButtonUI(filteredStudents, t);
+    }
     if (btnMsgBank) btnMsgBank.style.display = (subview === 'mensajes') ? 'inline-flex' : 'none';
     if (btnMassDesemp) btnMassDesemp.style.display = (subview === 'desempeno') ? 'inline-flex' : 'none';
 
@@ -6643,7 +6665,13 @@
         }
         if (evalState.grupalSubview === 'criterios') {
           renderCapturaGrupal();
+        } else {
+          updateGrupalAuthorizeButtonUI(getStudentsList(), evalState.trimester);
         }
+        if (String(evalState.indStudentId || '') === String(studentId || '')) {
+          renderCapturaIndividual();
+        }
+        renderTrackingPanel();
       });
     });
   }
@@ -6789,6 +6817,7 @@
     }
 
     // 3. Grid de los 4 campos formativos en el Subtab Académico con desglose ponderado de 5 columnas
+    const lockState = getStudentAuthorizationLockState(student.id, t);
     const gridEl = document.getElementById('evalIndSubjectsGrid');
     if (gridEl) {
       const percentages = evalState.config?.porcentajes?.[t] || { tareas: 50, examen: 30, conducta: 10, participacion: 10 };
@@ -6796,10 +6825,10 @@
         const sub = evalData.subjects[field];
         const fieldData = sub.fieldData;
         const isAuth = sub.isAuthorized;
-        const isLocked = cStatus.isClosed;
+        const isLocked = lockState.isLocked;
         const needsReview = Boolean(sub.scaleReview?.requiresReview);
         const needsReauth = Boolean(fieldData.needsReauthorization && !isAuth);
-        const canAuth = Boolean(sub.canAuthorize && !isLocked);
+        const subjBtnState = getSubjectAuthorizationButtonState(sub, lockState);
 
         const calcDisplay = sub.isComplete ? EvaluacionEngine.formatGrade(sub.calculatedGrade) : 'Pendiente';
         const calcSubText = sub.isComplete
@@ -6822,7 +6851,7 @@
         let pillText = 'Pendiente';
         if (isLocked) {
           pillClass = 'status-completed';
-          pillText = '🔒 Cerrada';
+          pillText = lockState.isPublished ? '🔒 Publicada' : '🔒 Cerrada';
         } else if (isAuth && needsReview) {
           pillClass = 'status-review';
           pillText = '⚠️ Requiere revisión';
@@ -6839,12 +6868,6 @@
           pillClass = 'status-pending';
           pillText = `Pendiente (${sub.evaluatedWeightPct}% eval.)`;
         }
-
-        const authBtnTitle = isLocked
-          ? 'Evaluación cerrada institucionalmente'
-          : (!sub.canAuthorize
-            ? `Faltan criterios obligatorios por resolver: ${pendingNames || 'Configuración incompleta'}`
-            : (isAuth ? 'Calificación oficial autorizada' : `Autorizar exacta ${EvaluacionEngine.formatGrade(sub.candidateExactGrade)} → oficial ${sub.suggestedOfficialGrade}`));
 
         return `
           <div class="eval-ind-subject-card ${isLocked ? 'eval-locked-overlay' : ''}">
@@ -6932,13 +6955,14 @@
               <span class="muted" style="font-size: 11px;">
                 ${fieldData.mode === 'manual' ? 'Captura directa por rubro (0–10)' : (fieldData.mode === 'asistida' ? 'Registros originales + examen' : 'Registros originales + captura docente')}
               </span>
-              <button class="btn small ${isAuth && !needsReview ? '' : 'primary'}"
+              <button class="${escapeHtml(subjBtnState.cssClass)}"
                       data-action="eval-authorize-subject"
                       data-student-id="${escapeHtml(String(student.id))}"
                       data-field="${escapeHtml(field)}"
-                      ${!canAuth ? 'disabled style="opacity: 0.55;"' : ''}
-                      title="${escapeHtml(authBtnTitle)}">
-                ${isAuth ? (needsReview ? `Reautorizar (${sub.suggestedOfficialGrade ?? '—'})` : '✓ Autorizada') : (sub.suggestedOfficialGrade !== null ? `Autorizar (${sub.suggestedOfficialGrade})` : 'Autorizar campo')}
+                      data-auth-state="${escapeHtml(subjBtnState.state)}"
+                      ${subjBtnState.disabled ? 'disabled aria-disabled="true"' : ''}
+                      title="${escapeHtml(subjBtnState.title)}">
+                ${escapeHtml(subjBtnState.label)}
               </button>
             </div>
           </div>
@@ -6953,6 +6977,7 @@
           const nextMode = selEl.value;
           applyGradeEditWithReauthCheck(sId, f, { mode: nextMode });
           renderCapturaIndividual();
+          renderCapturaGrupal();
           renderTrackingPanel();
         });
       });
@@ -6986,12 +7011,13 @@
           }
 
           renderCapturaIndividual();
+          renderCapturaGrupal();
           renderTrackingPanel();
         });
       });
     }
 
-    // 4. Promedio general trimestral
+    // 4. Promedio general trimestral y estado real del botón de autorización conjunta
     const avgDisplay = document.getElementById('evalIndTrimesterAvgDisplay');
     const avgStatus = document.getElementById('evalIndTrimesterAvgStatus');
     if (avgDisplay) {
@@ -7004,6 +7030,7 @@
         ? '(Definitivo y autorizado)' 
         : (evalData.trimesterAverage.isComplete ? '(Pendiente de autorización)' : '(Requiere autorizar los 4 campos)');
     }
+    updateStudentJointAuthorizeButtonUI(student.id, t, evalData);
 
     // 5. Resumen consolidado del alumno en Subtab 4
     const summaryPanel = document.getElementById('evalIndSummaryPanel');
@@ -9821,15 +9848,471 @@
   }
 
   /**
+   * TÍTULO: Verificación de bloqueo institucional (cerrada o publicada) para autorización
+   * NOMBRE TÉCNICO: getStudentAuthorizationLockState
+   * FECHA DE CREACIÓN: 05/12/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+   *
+   * QUÉ HACE:
+   *   Determina si la evaluación trimestral de un alumno se encuentra bloqueada por cierre
+   *   definitivo o publicación en el Portal Familiar.
+   * PARA QUÉ SIRVE:
+   *   Respetar de forma uniforme los bloqueos de cierre/publicación en todos los botones y
+   *   operaciones de autorización (individual, conjunta y grupal).
+   * POR QUÉ SE CREÓ:
+   *   Evitar que botones de autorización ignoren estados CERRADA o PUBLICADA.
+   * PARÁMETROS: @param {string} studentId @param {number} [trimester]
+   * RESULTADO: @return {{ isLocked: boolean, isClosed: boolean, isPublished: boolean, label: string }}
+   * DEPENDENCIAS: getStudentClosureStatus, getNormalizedAcademicScope, evalState.
+   * HISTORIAL:
+   *   - 05/12/2026 (Modificación funcional — Etapa 7B): Creación inicial.
+   */
+  function getStudentAuthorizationLockState(studentId, trimester = evalState.trimester) {
+    const t = trimester;
+    const sId = String(studentId);
+    const cStatus = getStudentClosureStatus(sId, t) || { isClosed: false, status: 'abierta', data: null };
+    const scope = getNormalizedAcademicScope();
+    const evalKey = `${scope.cicloEscolar}_${scope.grupo}_T${t}_${sId}`;
+    const cData = evalState.closureStore?.[t]?.[sId] || null;
+    const ev = evalState.evaluations?.[evalKey] || null;
+    const periodPublished = Boolean(evalState.config?.periodos?.[t]?.publicado === true);
+
+    const isPublished = Boolean(
+      cData?.status === 'PUBLICADA' ||
+      cData?.publicada === true ||
+      ev?.estado === 'publicada' ||
+      periodPublished
+    );
+    const isClosed = Boolean(cStatus.isClosed || isPublished);
+    return {
+      isLocked: isClosed,
+      isClosed: Boolean(cStatus.isClosed),
+      isPublished,
+      label: isPublished ? 'Evaluación publicada' : 'Evaluación cerrada'
+    };
+  }
+
+  /**
+   * TÍTULO: Cálculo del estado visual y funcional del botón de autorización individual
+   * NOMBRE TÉCNICO: getSubjectAuthorizationButtonState
+   * FECHA DE CREACIÓN: 05/12/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+   *
+   * QUÉ HACE:
+   *   Determina texto, estilo CSS, habilitación y mensaje descriptivo del botón de autorización
+   *   para un campo formativo específico.
+   * PARA QUÉ SIRVE:
+   *   Mantener consistencia entre bloqueo por cierre/publicación, campo ya autorizado (verde y
+   *   deshabilitado), criterios pendientes y campo completo listo para autorizar o reautorizar.
+   * POR QUÉ SE CREÓ:
+   *   Unificar criterios visuales y funcionales de autorización en Captura Individual.
+   * PARÁMETROS: @param {Object} sub @param {Object} lockState
+   * RESULTADO: @return {{ state: string, label: string, title: string, disabled: boolean, cssClass: string }}
+   * DEPENDENCIAS: EvaluacionEngine.
+   * HISTORIAL:
+   *   - 05/12/2026 (Modificación funcional — Etapa 7B): Creación inicial.
+   */
+  function getSubjectAuthorizationButtonState(sub, lockState) {
+    const locked = Boolean(lockState?.isLocked);
+    const isPublished = Boolean(lockState?.isPublished);
+    if (locked) {
+      return {
+        state: 'locked',
+        label: isPublished ? '🔒 Publicada' : '🔒 Cerrada',
+        title: isPublished ? 'Evaluación publicada institucionalmente (bloqueada)' : 'Evaluación cerrada institucionalmente (bloqueada)',
+        disabled: true,
+        cssClass: 'btn small eval-btn-auth-locked'
+      };
+    }
+
+    const isAuth = Boolean(sub?.isAuthorized);
+    const needsReview = Boolean(sub?.scaleReview?.requiresReview);
+    const needsReauth = Boolean(sub?.fieldData?.needsReauthorization && !isAuth);
+    const hasWeightError = Boolean(sub?.status === 'ERROR_PONDERACION' || sub?.calcDetails?.tasks?.hasInvalidWeight);
+    const pendingNames = (sub?.pendingCriteria || []).map(p => `${p.nombre} (${p.weightPct}%)`).join(', ');
+
+    if (isAuth && !needsReview) {
+      return {
+        state: 'authorized',
+        label: '✓ Autorizada',
+        title: `Calificación oficial autorizada (${sub.displayGrade}). No requiere nueva autorización salvo modificación.`,
+        disabled: true,
+        cssClass: 'btn small eval-btn-auth-done'
+      };
+    }
+
+    if (hasWeightError) {
+      return {
+        state: 'blocked_weight',
+        label: 'Error de ponderación',
+        title: 'No se puede autorizar: corrige las ponderaciones personalizadas inválidas.',
+        disabled: true,
+        cssClass: 'btn small eval-btn-auth-blocked'
+      };
+    }
+
+    if (!sub?.canAuthorize || !sub?.isComplete) {
+      return {
+        state: 'blocked_pending',
+        label: 'Faltan criterios',
+        title: `No se puede autorizar: faltan criterios obligatorios por resolver (${pendingNames || 'evaluación incompleta'}).`,
+        disabled: true,
+        cssClass: 'btn small eval-btn-auth-blocked'
+      };
+    }
+
+    if (isAuth && needsReview) {
+      return {
+        state: 'needs_review',
+        label: `Reautorizar (${sub.suggestedOfficialGrade ?? '—'})`,
+        title: `Calificación previa fuera de escala oficial 5–10. Autorizar exacta ${EvaluacionEngine.formatGrade(sub.candidateExactGrade)} → oficial ${sub.suggestedOfficialGrade}.`,
+        disabled: false,
+        cssClass: 'btn small primary'
+      };
+    }
+
+    return {
+      state: needsReauth ? 'reauth_required' : 'ready',
+      label: needsReauth
+        ? `Reautorizar (${sub.suggestedOfficialGrade ?? '—'})`
+        : (sub.suggestedOfficialGrade !== null ? `Autorizar (${sub.suggestedOfficialGrade})` : 'Autorizar campo'),
+      title: `Autorizar exacta ${EvaluacionEngine.formatGrade(sub.candidateExactGrade)} → oficial ${sub.suggestedOfficialGrade}.`,
+      disabled: false,
+      cssClass: 'btn small primary'
+    };
+  }
+
+  /**
+   * TÍTULO: Cálculo del estado del botón de autorización conjunta (4 campos del alumno)
+   * NOMBRE TÉCNICO: getStudentJointAuthorizationState
+   * FECHA DE CREACIÓN: 05/12/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+   *
+   * QUÉ HACE:
+   *   Evalúa el estado consolidado de los 4 campos formativos del alumno para determinar si el
+   *   botón conjunto debe mostrarse bloqueado por cierre/publicación, en verde como
+   *   «✓ Todos los campos autorizados», bloqueado por criterios obligatorios pendientes con motivo
+   *   explícito, o activo como «Autorizar campos pendientes (faltan N)».
+   * PARA QUÉ SIRVE:
+   *   Sincronizar visual y funcionalmente la autorización conjunta del alumno sin permitir
+   *   reautorizaciones innecesarias ni autorizaciones conjuntas con criterios incompletos.
+   * POR QUÉ SE CREÓ:
+   *   Corregir el botón «Autorizar los 4 campos del alumno» que permanecía activo y sin efecto.
+   * PARÁMETROS: @param {string} studentId @param {number} [trimester] @param {Object} [evalDataOpt]
+   * RESULTADO: @return {Object} Estado estructurado del botón conjunto y listas de campos.
+   * DEPENDENCIAS: getStudentAuthorizationLockState, calculateStudentFullEvaluation, EVAL_FIELDS.
+   * HISTORIAL:
+   *   - 05/12/2026 (Modificación funcional — Etapa 7B): Creación inicial.
+   */
+  function getStudentJointAuthorizationState(studentId, trimester = evalState.trimester, evalDataOpt = null) {
+    const t = trimester;
+    const lockState = getStudentAuthorizationLockState(studentId, t);
+    const evalData = evalDataOpt || calculateStudentFullEvaluation(studentId, t);
+
+    const authorizedFields = [];
+    const pendingAuthFields = [];
+    const incompleteFields = [];
+
+    EVAL_FIELDS.forEach(field => {
+      const sub = evalData.subjects[field];
+      const hasWeightError = Boolean(!sub || sub.status === 'ERROR_PONDERACION' || sub.calcDetails?.tasks?.hasInvalidWeight);
+      const isAuthValid = Boolean(sub && sub.isAuthorized && !sub.scaleReview?.requiresReview);
+
+      if (isAuthValid) {
+        authorizedFields.push(field);
+      } else if (hasWeightError || !sub.canAuthorize || !sub.isComplete) {
+        const pendNames = (sub?.pendingCriteria || []).map(p => `${p.nombre} (${p.weightPct}%)`).join(', ');
+        incompleteFields.push({
+          field,
+          reason: hasWeightError ? 'ponderación inválida' : (pendNames || 'criterios obligatorios pendientes')
+        });
+      } else {
+        pendingAuthFields.push(field);
+      }
+    });
+
+    if (lockState.isLocked) {
+      return {
+        state: 'locked',
+        label: lockState.isPublished ? '🔒 Evaluación publicada' : '🔒 Evaluación cerrada',
+        title: `${lockState.label} institucionalmente. No se pueden modificar ni autorizar calificaciones.`,
+        disabled: true,
+        cssClass: 'btn eval-btn-auth-locked',
+        reason: '',
+        authorizedFields,
+        pendingAuthFields,
+        incompleteFields
+      };
+    }
+
+    if (authorizedFields.length === EVAL_FIELDS.length) {
+      return {
+        state: 'all_authorized',
+        label: '✓ Todos los campos autorizados',
+        title: 'Los 4 campos formativos del alumno ya están autorizados.',
+        disabled: true,
+        cssClass: 'btn eval-btn-auth-done',
+        reason: '',
+        authorizedFields,
+        pendingAuthFields,
+        incompleteFields
+      };
+    }
+
+    if (incompleteFields.length > 0) {
+      const detailText = incompleteFields.map(item => `${item.field} (${item.reason})`).join('; ');
+      const completePendingNote = pendingAuthFields.length > 0
+        ? (pendingAuthFields.length === 1
+          ? ' Puedes autorizar individualmente el campo completo pendiente.'
+          : ` Puedes autorizar individualmente los ${pendingAuthFields.length} campos completos pendientes.`)
+        : '';
+      const reason = `No se puede realizar la autorización conjunta: faltan criterios obligatorios en ${detailText}.${completePendingNote}`;
+      return {
+        state: 'blocked_pending',
+        label: `Autorización conjunta bloqueada (${incompleteFields.length} ${incompleteFields.length === 1 ? 'campo incompleto' : 'campos incompletos'})`,
+        title: reason,
+        disabled: true,
+        cssClass: 'btn eval-btn-auth-blocked',
+        reason,
+        authorizedFields,
+        pendingAuthFields,
+        incompleteFields
+      };
+    }
+
+    const pendingCount = pendingAuthFields.length;
+    return {
+      state: 'pending_auth',
+      label: pendingCount === 1
+        ? 'Autorizar campos pendientes (falta 1)'
+        : `Autorizar campos pendientes (faltan ${pendingCount})`,
+      title: `Autorizar ${pendingCount} de 4 campo(s) formativo(s) completo(s) pendiente(s) de autorización.`,
+      disabled: false,
+      cssClass: 'btn primary',
+      reason: '',
+      authorizedFields,
+      pendingAuthFields,
+      incompleteFields
+    };
+  }
+
+  /**
+   * TÍTULO: Actualización inmediata del botón de autorización conjunta en Captura Individual
+   * NOMBRE TÉCNICO: updateStudentJointAuthorizeButtonUI
+   * FECHA DE CREACIÓN: 05/12/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+   *
+   * QUÉ HACE:
+   *   Actualiza atributos data-id, etiqueta, clases visuales, estado disabled y nota de motivo
+   *   del botón [data-action="eval-authorize-student"] sin modificar index.html ni recargar.
+   * PARA QUÉ SIRVE:
+   *   Reflejar instantáneamente cualquier autorización individual, conjunta, edición o cierre.
+   * POR QUÉ SE CREÓ:
+   *   El botón estático de index.html carecía de enlace data-id y actualización dinámica de estado.
+   * PARÁMETROS: @param {string} studentId @param {number} [trimester] @param {Object} [evalDataOpt]
+   * RESULTADO: @return {Object|null} Estado aplicado al botón.
+   * DEPENDENCIAS: getStudentJointAuthorizationState.
+   * HISTORIAL:
+   *   - 05/12/2026 (Modificación funcional — Etapa 7B): Creación inicial.
+   */
+  function updateStudentJointAuthorizeButtonUI(studentId, trimester = evalState.trimester, evalDataOpt = null) {
+    const btn = document.querySelector('#evalTabCapturaIndividual [data-action="eval-authorize-student"]');
+    if (!btn || !studentId) return null;
+
+    const jointState = getStudentJointAuthorizationState(studentId, trimester, evalDataOpt);
+    btn.dataset.id = String(studentId);
+    btn.dataset.studentId = String(studentId);
+    btn.dataset.authState = jointState.state;
+    btn.className = jointState.cssClass;
+    btn.textContent = jointState.label;
+    btn.title = jointState.title;
+    btn.disabled = Boolean(jointState.disabled);
+    if (jointState.disabled) btn.setAttribute('aria-disabled', 'true');
+    else btn.removeAttribute('aria-disabled');
+
+    const bottomActions = btn.closest('.eval-ind-bottom-actions');
+    if (bottomActions) {
+      let reasonEl = document.getElementById('evalIndJointAuthReason');
+      if (jointState.reason) {
+        if (!reasonEl) {
+          reasonEl = document.createElement('div');
+          reasonEl.id = 'evalIndJointAuthReason';
+          reasonEl.className = 'eval-joint-auth-reason';
+          bottomActions.appendChild(reasonEl);
+        }
+        reasonEl.textContent = `⏳ ${jointState.reason}`;
+        reasonEl.style.display = 'block';
+      } else if (reasonEl) {
+        reasonEl.textContent = '';
+        reasonEl.style.display = 'none';
+      }
+    }
+
+    return jointState;
+  }
+
+  /**
+   * TÍTULO: Cálculo del estado del botón de autorización grupal
+   * NOMBRE TÉCNICO: getGroupAuthorizationState
+   * FECHA DE CREACIÓN: 05/12/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+   *
+   * QUÉ HACE:
+   *   Evalúa los alumnos visibles/del grupo para determinar el estado coherente del botón
+   *   #evalBtnGrupalAuth respetando bloqueos, campos ya autorizados y criterios pendientes.
+   * PARA QUÉ SIRVE:
+   *   Garantizar consistencia entre la autorización grupal, la conjunta y la individual.
+   * POR QUÉ SE CREÓ:
+   *   El botón grupal mantenía una etiqueta fija sin indicar si todos los campos ya estaban autorizados.
+   * PARÁMETROS: @param {Array} studentsList @param {number} [trimester]
+   * RESULTADO: @return {Object} Estado estructurado del botón grupal.
+   * DEPENDENCIAS: getStudentAuthorizationLockState, calculateStudentFullEvaluation, EVAL_FIELDS.
+   * HISTORIAL:
+   *   - 05/12/2026 (Modificación funcional — Etapa 7B): Creación inicial.
+   */
+  function getGroupAuthorizationState(studentsList, trimester = evalState.trimester) {
+    const t = trimester;
+    const list = Array.isArray(studentsList) ? studentsList : getStudentsList();
+    if (!list.length) {
+      return {
+        state: 'empty',
+        label: 'Sin alumnos visibles',
+        title: 'No hay alumnos en la vista actual para autorizar.',
+        disabled: true,
+        cssClass: 'btn small eval-btn-auth-locked',
+        readyPendingCount: 0,
+        incompleteCount: 0,
+        authorizedCount: 0,
+        lockedStudentsCount: 0
+      };
+    }
+
+    let lockedStudentsCount = 0;
+    let publishedStudentsCount = 0;
+    let authorizedCount = 0;
+    let readyPendingCount = 0;
+    let incompleteCount = 0;
+
+    list.forEach(s => {
+      const lockState = getStudentAuthorizationLockState(s.id, t);
+      if (lockState.isLocked) {
+        lockedStudentsCount++;
+        if (lockState.isPublished) publishedStudentsCount++;
+        return;
+      }
+      const evalData = calculateStudentFullEvaluation(s.id, t);
+      EVAL_FIELDS.forEach(f => {
+        const sub = evalData.subjects[f];
+        const hasWeightError = Boolean(!sub || sub.status === 'ERROR_PONDERACION' || sub.calcDetails?.tasks?.hasInvalidWeight);
+        if (sub && sub.isAuthorized && !sub.scaleReview?.requiresReview) {
+          authorizedCount++;
+        } else if (hasWeightError || !sub?.canAuthorize || !sub?.isComplete) {
+          incompleteCount++;
+        } else {
+          readyPendingCount++;
+        }
+      });
+    });
+
+    if (lockedStudentsCount === list.length) {
+      const allPub = publishedStudentsCount === list.length;
+      return {
+        state: 'locked',
+        label: allPub ? '🔒 Evaluaciones publicadas' : '🔒 Evaluaciones cerradas',
+        title: allPub ? 'Todas las evaluaciones visibles están publicadas y bloqueadas.' : 'Todas las evaluaciones visibles están cerradas y bloqueadas.',
+        disabled: true,
+        cssClass: 'btn small eval-btn-auth-locked',
+        readyPendingCount,
+        incompleteCount,
+        authorizedCount,
+        lockedStudentsCount
+      };
+    }
+
+    if (readyPendingCount === 0 && incompleteCount === 0 && authorizedCount > 0) {
+      return {
+        state: 'all_authorized',
+        label: '✓ Todos los campos autorizados',
+        title: 'Todos los campos formativos editables ya se encuentran autorizados.',
+        disabled: true,
+        cssClass: 'btn small eval-btn-auth-done',
+        readyPendingCount,
+        incompleteCount,
+        authorizedCount,
+        lockedStudentsCount
+      };
+    }
+
+    if (readyPendingCount > 0) {
+      const skipNote = incompleteCount > 0
+        ? ` (${incompleteCount} campo(s) con criterios obligatorios pendientes no se autorizarán hasta completarse).`
+        : '';
+      return {
+        state: 'pending_auth',
+        label: readyPendingCount === 1
+          ? 'Autorizar campos pendientes (falta 1)'
+          : `Autorizar campos pendientes (faltan ${readyPendingCount})`,
+        title: `Autorizar ${readyPendingCount} campo(s) completo(s) pendiente(s) en el grupo.${skipNote}`,
+        disabled: false,
+        cssClass: 'btn small primary',
+        readyPendingCount,
+        incompleteCount,
+        authorizedCount,
+        lockedStudentsCount
+      };
+    }
+
+    return {
+      state: 'blocked_pending',
+      label: `Faltan criterios obligatorios (${incompleteCount})`,
+      title: `No hay campos completos pendientes por autorizar: ${incompleteCount} campo(s) tienen criterios obligatorios sin resolver.`,
+      disabled: true,
+      cssClass: 'btn small eval-btn-auth-blocked',
+      readyPendingCount,
+      incompleteCount,
+      authorizedCount,
+      lockedStudentsCount
+    };
+  }
+
+  /**
+   * TÍTULO: Actualización visual inmediata del botón de autorización grupal
+   * NOMBRE TÉCNICO: updateGrupalAuthorizeButtonUI
+   * FECHA DE CREACIÓN: 05/12/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+   *
+   * QUÉ HACE:
+   *   Aplica al botón #evalBtnGrupalAuth el estado calculado por getGroupAuthorizationState.
+   * PARÁMETROS: @param {Array} studentsList @param {number} [trimester]
+   * RESULTADO: @return {Object|null} Estado aplicado.
+   * DEPENDENCIAS: getGroupAuthorizationState.
+   * HISTORIAL:
+   *   - 05/12/2026 (Modificación funcional — Etapa 7B): Creación inicial.
+   */
+  function updateGrupalAuthorizeButtonUI(studentsList, trimester = evalState.trimester) {
+    const btn = document.getElementById('evalBtnGrupalAuth');
+    if (!btn) return null;
+    const grpState = getGroupAuthorizationState(studentsList, trimester);
+    btn.dataset.authState = grpState.state;
+    btn.className = grpState.cssClass;
+    btn.textContent = grpState.label;
+    btn.title = grpState.title;
+    btn.disabled = Boolean(grpState.disabled);
+    if (grpState.disabled) btn.setAttribute('aria-disabled', 'true');
+    else btn.removeAttribute('aria-disabled');
+    return grpState;
+  }
+
+  /**
    * TÍTULO: Autorización docente de calificación por campo formativo con validación de pendientes
    * NOMBRE TÉCNICO: authorizeSubject
    * FECHA DE CREACIÓN: 27/11/2026
    * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
    *
    * QUÉ HACE:
-   *   Verifica que el alumno no esté cerrado, que no existan criterios obligatorios pendientes ni
-   *   errores de ponderación y que la calificación candidata respete el mínimo de 5 en 4.° de
-   *   primaria antes de autorizar la calificación definitiva del campo formativo.
+   *   Verifica que el alumno no esté cerrado ni publicado, evita reautorizaciones innecesarias,
+   *   valida que no existan criterios obligatorios pendientes ni errores de ponderación y aplica
+   *   la conversión oficial 5–10 conservando la calificación exacta.
    *
    * PARÁMETROS: @param {string} studentId @param {string} subject @param {number} [trimester]
    * RESULTADO: @return {void}
@@ -9837,11 +10320,13 @@
    *   - 27/11/2026: Creación inicial.
    *   - 05/12/2026 (Modificación funcional — Etapa 7B): Bloqueo estricto cuando existan criterios
    *     obligatorios pendientes ('!sub.canAuthorize') o calificación candidata inferior a 5.
+   *   - 05/12/2026 (Modificación funcional — Etapa 7B Botones de Autorización): Verificación de
+   *     estado publicado/cerrado y prevención de reautorización innecesaria si ya está autorizada.
    */
   function authorizeSubject(studentId, subject, trimester = evalState.trimester) {
-    const cStatus = getStudentClosureStatus(studentId, trimester);
-    if (cStatus && cStatus.isClosed) {
-      if (typeof toast === 'function') toast('No se puede modificar: la evaluación de este alumno está cerrada institucionalmente.');
+    const lockState = getStudentAuthorizationLockState(studentId, trimester);
+    if (lockState.isLocked) {
+      if (typeof toast === 'function') toast(`No se puede modificar: ${lockState.label.toLowerCase()} institucionalmente.`);
       return;
     }
 
@@ -9849,6 +10334,12 @@
     const sub = evalData.subjects[subject];
     if (!sub) {
       if (typeof toast === 'function') toast('No se puede autorizar una materia sin calificación calculada.');
+      return;
+    }
+
+    if (sub.isAuthorized && !sub.scaleReview?.requiresReview) {
+      renderCapturaIndividual();
+      renderCapturaGrupal();
       return;
     }
 
@@ -9893,38 +10384,55 @@
   }
 
   /**
-   * Autoriza los 4 campos formativos completos de un alumno (conservando exacta y oficial entera 5–10)
+   * TÍTULO: Autorización conjunta de los 4 campos formativos del alumno
+   * NOMBRE TÉCNICO: authorizeStudent
+   * FECHA DE CREACIÓN: 27/11/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+   *
+   * QUÉ HACE:
+   *   Autoriza los campos completos pendientes del alumno cuando los 4 campos están completos,
+   *   impidiendo la autorización conjunta definitiva si existen criterios obligatorios pendientes
+   *   y evitando reautorizaciones innecesarias cuando los 4 campos ya están autorizados.
+   * PARÁMETROS: @param {string} studentId @param {number} [trimester]
+   * RESULTADO: @return {void}
+   * DEPENDENCIAS: getStudentJointAuthorizationState, calculateStudentFullEvaluation, setStudentFieldData.
+   * HISTORIAL:
+   *   - 27/11/2026: Creación inicial.
+   *   - 05/12/2026 (Modificación funcional — Etapa 7B Botones de Autorización): Bloqueo explícito
+   *     de autorización conjunta ante criterios pendientes, sin impedir autorización individual, y
+   *     prevención de reautorización innecesaria si los 4 campos ya están autorizados.
    */
   function authorizeStudent(studentId, trimester = evalState.trimester) {
-    const cStatus = getStudentClosureStatus(studentId, trimester);
-    if (cStatus && cStatus.isClosed) {
-      if (typeof toast === 'function') toast('No se puede modificar: la evaluación de este alumno está cerrada institucionalmente.');
+    const evalData = calculateStudentFullEvaluation(studentId, trimester);
+    const jointState = getStudentJointAuthorizationState(studentId, trimester, evalData);
+
+    if (jointState.state === 'locked') {
+      if (typeof toast === 'function') toast(jointState.title);
       return;
     }
 
-    const evalData = calculateStudentFullEvaluation(studentId, trimester);
-    let authCount = 0;
-    let skippedPending = 0;
-    let hasWeightError = false;
+    if (jointState.state === 'all_authorized') {
+      updateStudentJointAuthorizeButtonUI(studentId, trimester, evalData);
+      return;
+    }
 
-    EVAL_FIELDS.forEach(f => {
+    if (jointState.state === 'blocked_pending') {
+      updateStudentJointAuthorizeButtonUI(studentId, trimester, evalData);
+      if (typeof toast === 'function') {
+        toast(jointState.reason, true);
+      }
+      return;
+    }
+
+    let authCount = 0;
+    jointState.pendingAuthFields.forEach(f => {
       const sub = evalData.subjects[f];
-      if (!sub || !sub.canAuthorize || !sub.isComplete) {
-        skippedPending++;
-        return;
-      }
-      if (sub.status === 'ERROR_PONDERACION' || sub.calcDetails?.tasks?.hasInvalidWeight) {
-        hasWeightError = true;
-        return;
-      }
+      if (!sub || !sub.canAuthorize || !sub.isComplete) return;
       const candidateExact = EvaluacionEngine.cleanExactNumber(
         sub.isAdjusted ? sub.manualAdjustment.adjustedGrade : sub.calculatedGrade
       );
       const officialInt = EvaluacionEngine.convertExactToOfficialGrade(candidateExact);
-      if (candidateExact === null || officialInt === null) {
-        skippedPending++;
-        return;
-      }
+      if (candidateExact === null || officialInt === null) return;
       setStudentFieldData(studentId, f, {
         isAuthorized: true,
         exactAuthorizedGrade: candidateExact,
@@ -9940,27 +10448,49 @@
     renderCapturaGrupal();
     renderCalculoPreliminar();
     renderTrackingPanel();
-    if (hasWeightError && typeof toast === 'function') {
-      toast('Atención: Algunas materias no pudieron autorizarse debido a ponderaciones personalizadas inválidas.');
-    } else if (typeof toast === 'function') {
-      let msg = `${authCount} de 4 campos formativos autorizados (exacta conservada y oficial entera 5–10).`;
-      if (skippedPending > 0) msg += ` (${skippedPending} omitido(s) por criterios obligatorios pendientes)`;
-      toast(msg);
+    if (typeof toast === 'function') {
+      toast(authCount === 4
+        ? '✓ Los 4 campos formativos del alumno quedaron autorizados (exacta conservada y oficial entera 5–10).'
+        : `✓ ${authCount} campo(s) pendiente(s) autorizado(s). Los 4 campos del alumno están ahora autorizados.`);
     }
   }
 
   /**
-   * Autoriza calificaciones completas del grupo únicamente para materias sin criterios pendientes
+   * TÍTULO: Autorización grupal de campos completos pendientes
+   * NOMBRE TÉCNICO: authorizeGroup
+   * FECHA DE CREACIÓN: 27/11/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+   *
+   * QUÉ HACE:
+   *   Autoriza a nivel grupal únicamente los campos completos pendientes de alumnos no cerrados
+   *   ni publicados, omitiendo campos ya autorizados válidos y campos con criterios pendientes.
+   * PARÁMETROS: @param {number} [trimester]
+   * RESULTADO: @return {void}
+   * DEPENDENCIAS: getStudentAuthorizationLockState, calculateStudentFullEvaluation, setStudentFieldData.
+   * HISTORIAL:
+   *   - 27/11/2026: Creación inicial.
+   *   - 05/12/2026 (Modificación funcional — Etapa 7B Botones de Autorización): Consistencia con
+   *     estados publicado/cerrado, prevención de escrituras vacías y actualización inmediata del botón.
    */
   function authorizeGroup(trimester = evalState.trimester) {
     const students = getStudentsList();
+    const grpState = getGroupAuthorizationState(students, trimester);
+
+    if (grpState.state === 'locked' || grpState.state === 'all_authorized' || grpState.state === 'blocked_pending' || grpState.state === 'empty') {
+      updateGrupalAuthorizeButtonUI(students, trimester);
+      if (typeof toast === 'function') {
+        toast(grpState.title, grpState.state === 'blocked_pending');
+      }
+      return;
+    }
+
     let totalAuth = 0;
     let skippedClosed = 0;
     let skippedIncomplete = 0;
 
     students.forEach(s => {
-      const cStatus = getStudentClosureStatus(s.id, trimester);
-      if (cStatus && cStatus.isClosed) {
+      const lockState = getStudentAuthorizationLockState(s.id, trimester);
+      if (lockState.isLocked) {
         skippedClosed++;
         return;
       }
@@ -9968,7 +10498,7 @@
       const evalData = calculateStudentFullEvaluation(s.id, trimester);
       EVAL_FIELDS.forEach(f => {
         const sub = evalData.subjects[f];
-        if (!sub || sub.isAuthorized) return;
+        if (!sub || (sub.isAuthorized && !sub.scaleReview?.requiresReview)) return;
         if (sub.status === 'ERROR_PONDERACION' || sub.calcDetails?.tasks?.hasInvalidWeight) {
           skippedIncomplete++;
           return;
@@ -10001,9 +10531,9 @@
     renderCapturaIndividual();
     renderCalculoPreliminar();
     renderTrackingPanel();
-    let msg = `${totalAuth} calificaciones de materias autorizadas a nivel grupal.`;
+    let msg = `${totalAuth} calificación(es) de campos formativos autorizada(s) a nivel grupal.`;
     if (skippedIncomplete > 0) msg += ` (${skippedIncomplete} omitida(s) por criterios obligatorios pendientes)`;
-    if (skippedClosed > 0) msg += ` (${skippedClosed} alumno(s) cerrados omitidos)`;
+    if (skippedClosed > 0) msg += ` (${skippedClosed} alumno(s) cerrados/publicados omitidos)`;
     if (typeof toast === 'function') {
       toast(msg);
     }
@@ -10171,7 +10701,7 @@
       if (sId && subj) authorizeSubject(sId, subj);
     },
     'eval-authorize-student': btn => {
-      const sId = btn?.dataset?.id;
+      const sId = btn?.dataset?.id || btn?.dataset?.studentId || evalState.indStudentId;
       if (sId) authorizeStudent(sId);
     },
     'eval-open-individual': btn => {
@@ -10203,6 +10733,7 @@
       delete nextRubrics[crit];
       applyGradeEditWithReauthCheck(sId, f, { manualRubrics: nextRubrics }, evalState.trimester);
       renderCapturaIndividual();
+      renderCapturaGrupal();
       renderTrackingPanel();
     },
 
@@ -10464,6 +10995,8 @@
   window.authorizeSubject = authorizeSubject;
   window.authorizeStudent = authorizeStudent;
   window.authorizeGroup = authorizeGroup;
+  window.getStudentJointAuthorizationState = getStudentJointAuthorizationState;
+  window.getGroupAuthorizationState = getGroupAuthorizationState;
   window.calculateStudentFullEvaluation = calculateStudentFullEvaluation;
   window.getStudentFieldData = getStudentFieldData;
   window.setStudentFieldData = setStudentFieldData;

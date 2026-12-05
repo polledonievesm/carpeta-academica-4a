@@ -36,6 +36,11 @@
  *       en computadora, tableta y celular (desplazamiento horizontal confinado a cada tabla).
  *     * Alineación natural de tarjetas (align-items: start) para evitar huecos blancos al expandir desgloses.
  *     * Banda compacta de 4 niveles de calificación y apartado Cuadro de Honor con medallas de oro, plata y bronce.
+ *   - 05/12/2026 (Modificación funcional puntual — Etapa 7B Botones de Autorización):
+ *     * Estilos diferenciados para botones de autorización individual, conjunta y grupal: estado verde
+ *       confirmado sin reautorización innecesaria (.eval-btn-auth-done), bloqueado por criterios pendientes
+ *       (.eval-btn-auth-blocked), bloqueado por cierre/publicación (.eval-btn-auth-locked) y aviso explicativo
+ *       en barra de acciones (.eval-joint-auth-reason).
  * ============================================================================
  */
 
@@ -3248,6 +3253,58 @@
   flex-wrap: wrap;
   font-size: 11px;
   color: var(--muted);
+}
+
+/* Estados visuales unificados de botones de autorización (Etapa 7B) */
+.btn.eval-btn-auth-done,
+.btn.eval-btn-auth-done:disabled {
+  background: #15803d;
+  border-color: #166534;
+  color: #ffffff;
+  opacity: 1;
+  cursor: default;
+  box-shadow: none;
+  font-weight: 700;
+}
+
+.btn.eval-btn-auth-done:hover {
+  background: #15803d;
+  border-color: #166534;
+  transform: none;
+}
+
+.btn.eval-btn-auth-blocked,
+.btn.eval-btn-auth-blocked:disabled {
+  background: #fffbeb;
+  border-color: #f59e0b;
+  color: #92400e;
+  opacity: 0.92;
+  cursor: not-allowed;
+  box-shadow: none;
+  font-weight: 700;
+}
+
+.btn.eval-btn-auth-locked,
+.btn.eval-btn-auth-locked:disabled {
+  background: #f1f5f9;
+  border-color: #cbd5e1;
+  color: #475569;
+  opacity: 0.9;
+  cursor: not-allowed;
+  box-shadow: none;
+  font-weight: 700;
+}
+
+.eval-joint-auth-reason {
+  flex: 1 0 100%;
+  margin-top: 8px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: #fffbeb;
+  border: 1px solid #fcd34d;
+  color: #92400e;
+  font-size: 12px;
+  line-height: 1.4;
 }
 
 @media (max-width: 1180px) {
