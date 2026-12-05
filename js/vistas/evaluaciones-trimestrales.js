@@ -11,7 +11,7 @@
  *   cierre individual/grupal, bloqueo bidireccional, reapertura justificada e historial.
  * 
  * FECHA DE CREACIÓN: 27/11/2026
- * FECHA DE ÚLTIMA MODIFICACIÓN: 04/12/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
  * 
  * ÍNDICE DE SECCIONES:
  *   1. Catálogos Institucionales y Constantes Canónicas.
@@ -192,6 +192,23 @@
  *       sin guardar y diferenciación veraz local vs Google Sheets.
  *     * Resumen general convertido en centro de revisión, autorización centralizada, accesos directos a
  *       pendientes, Cuadro de Honor, impresión y marcador visual «Entregar evaluaciones a tutores» (Etapa 7C).
+ *   - 05/12/2026 (Modificación funcional — Etapa 7B Reorganización Funcional y Optimización Multidispositivo):
+ *     * Retiro de la pestaña «Cálculo preliminar» del menú principal conservando íntegro el motor de cálculo
+ *       y ofreciendo consulta contextual del desglose ('openGradeBreakdownModal') desde Captura y Resumen general.
+ *     * Adaptación automática multidispositivo ('resolveAdaptiveCaptureMode' y 'handleResponsiveCaptureAdaptation'):
+ *       computadora/tableta amplia muestran exclusivamente «Captura grupal»; celular/tableta estrecha muestran
+ *       exclusivamente «Captura individual», preservando alumno, trimestre, campo, sección y borradores al rotar.
+ *     * Promoción de «Resumen general» como pestaña principal única con centro de revisión, autorización, cierre,
+ *       impresión y preparación de entrega exclusivamente grupal ('evaluateStudentReportReadiness' y botón único
+ *       «Enviar calificaciones a tutores» protegido en Etapa 7B sin botones de entrega individual).
+ *     * Transformación del «Panel de seguimiento» en informe estadístico grupal del trimestre (KPIs, rendimiento
+ *       académico con gráficos, tabla de posiciones y Cuadro de Honor, asistencia/puntualidad, tareas/actividades
+ *       y conducta/participación) sin repetir controles de captura, autorización ni entrega.
+ *     * Integración dinámica de Asistencia y Puntualidad desde Pase de lista en el motor de cálculo y captura
+ *       cuando sus ponderaciones superan 0%, respetando A/F/R/J, excluyendo días sin clases y jamás convirtiendo
+ *       registros faltantes en cero.
+ *     * Optimización de Captura individual (3 secciones: Calificaciones por campo, Desempeño integral y 3 Mensajes
+ *       familiares con banco y límite 245 c/u + guardado/descarte independiente y objetivos táctiles >= 44×44 px).
  * ============================================================================
  */
 
@@ -443,7 +460,15 @@
     historyStore: [],
     selectedClosureStudentId: null,
     groupCloseMode: 'solo_completas',
-    syncVersions: {}
+    syncVersions: {},
+
+    // Estado de reorganización multidispositivo, Resumen general independiente y asistencia trimestral (Etapa 7B)
+    resumenSearch: '',
+    resumenStatusFilter: 'all',
+    indFieldFilter: 'all',
+    lastAdaptiveCaptureMode: null,
+    attendanceMonthlyCache: {},
+    attendanceLoadState: { 1: 'idle', 2: 'idle', 3: 'idle' }
   };
 
   /**
@@ -1327,6 +1352,11 @@
     evalState.grupalMode = 'all';
     evalState.resumenDisplayMode = 'both';
     evalState.resumenHighPrecision = false;
+    evalState.resumenSearch = '';
+    evalState.resumenStatusFilter = 'all';
+    evalState.indFieldFilter = 'all';
+    evalState.attendanceMonthlyCache = {};
+    evalState.attendanceLoadState = { 1: 'idle', 2: 'idle', 3: 'idle' };
     evalState.indStudentId = null;
     evalState.indSubtab = 'academicas';
     evalState.capturaStore = {};
@@ -2068,9 +2098,10 @@
         renderTrimesterSelector();
         renderTrackingPanel();
         renderActivitiesTab();
-        renderCalculoPreliminar();
         if (evalState.activeTab === 'captura-grupal') renderCapturaGrupal();
         if (evalState.activeTab === 'captura-individual') renderCapturaIndividual();
+        if (evalState.activeTab === 'resumen-general') renderResumenGeneralTab();
+        ensureAttendanceForTrimester(t, force);
         return true;
       } catch (err) {
         if (getAuthenticatedUser() !== requestUser || getActiveSessionGeneration() !== requestGen) return false;
@@ -2092,6 +2123,128 @@
   }
 
   /**
+   * TÍTULO: Generación de claves de mes YYYY-MM cubiertas por un trimestre escolar
+   * NOMBRE TÉCNICO: getTrimesterMonthKeys
+   * FECHA DE CREACIÓN: 05/12/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+   * QUÉ HACE: Devuelve los meses (YYYY-MM) comprendidos entre las fechas de inicio y fin del trimestre.
+   * PARA QUÉ SIRVE: Consultar únicamente los meses reales del periodo en Pase de lista.
+   * POR QUÉ SE CREÓ: Evitar consultas fuera de rango al recuperar asistencia trimestral.
+   * PARÁMETROS: @param {number} trimester Número de trimestre (1, 2 o 3).
+   * RESULTADO: @return {string[]} Lista ordenada de claves YYYY-MM.
+   * DEPENDENCIAS: evalState, normalizeIsoDate.
+   * HISTORIAL: - 05/12/2026 (Modificación funcional — Etapa 7B): Creación inicial.
+   */
+  function getTrimesterMonthKeys(trimester = evalState.trimester) {
+    const p = evalState.config?.periodos?.[Number(trimester) || 1];
+    const startIso = normalizeIsoDate(p?.inicio);
+    const endIso = normalizeIsoDate(p?.fin);
+    if (!startIso || !endIso || startIso > endIso) return [];
+    const [sy, sm] = startIso.split('-').map(Number);
+    const [ey, em] = endIso.split('-').map(Number);
+    const months = [];
+    let y = sy;
+    let m = sm;
+    let guard = 0;
+    while ((y < ey || (y === ey && m <= em)) && guard < 18) {
+      months.push(`${y}-${String(m).padStart(2, '0')}`);
+      m += 1;
+      if (m > 12) { m = 1; y += 1; }
+      guard += 1;
+    }
+    return months;
+  }
+
+  /**
+   * TÍTULO: Carga autenticada en solo lectura de registros mensuales de asistencia para el trimestre
+   * NOMBRE TÉCNICO: ensureAttendanceForTrimester
+   * FECHA DE CREACIÓN: 05/12/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+   * QUÉ HACE:
+   *   Recupera y almacena en caché local de sesión los registros de Pase de lista ('getMonthAttendanceGrid')
+   *   de los meses del trimestre seleccionado, sin ejecutar escrituras y descartando respuestas si cambia sesión.
+   * PARA QUÉ SIRVE:
+   *   Alimentar en tiempo real las estadísticas de asistencia del Panel de seguimiento y los rubros dinámicos
+   *   de Asistencia y Puntualidad cuando tengan ponderación > 0%.
+   * POR QUÉ SE CREÓ:
+   *   Reutilizar el endpoint existente getMonthAttendanceGrid sin modificar Google Apps Script ni el esquema.
+   * PARÁMETROS:
+   *   @param {number} [trimester=evalState.trimester] Trimestre objetivo.
+   *   @param {boolean} [force=false] Forzar recarga desde servidor.
+   * RESULTADO: @return {Promise<boolean>} true si se consultó correctamente o ya existían registros.
+   * DEPENDENCIAS: getTrimesterMonthKeys, getAuthenticatedUser, getActiveSessionGeneration, window.server.
+   * HISTORIAL: - 05/12/2026 (Modificación funcional — Etapa 7B): Creación inicial.
+   */
+  const _attendanceTrimesterInFlight = {};
+  async function ensureAttendanceForTrimester(trimester = evalState.trimester, force = false) {
+    const t = Number(trimester) || 1;
+    const months = getTrimesterMonthKeys(t);
+    if (!months.length) return false;
+
+    const requestUser = getAuthenticatedUser();
+    const requestGen = getActiveSessionGeneration();
+    const hasSession = (typeof sessionToken === 'string' && sessionToken.length >= 8) ||
+      (typeof window.sessionToken === 'string' && window.sessionToken.length >= 8);
+    const canCallServer = Boolean(
+      requestUser &&
+      hasSession &&
+      typeof window.server === 'function' &&
+      ((typeof API_URL === 'string' && API_URL.length > 10) || (typeof window.API_URL === 'string' && window.API_URL.length > 10))
+    );
+
+    const gs = (typeof state !== 'undefined' && state) ? state : (window.state || {});
+    if (gs.attendanceMonthlyGrids && typeof gs.attendanceMonthlyGrids === 'object') {
+      Object.entries(gs.attendanceMonthlyGrids).forEach(([mk, grid]) => {
+        if (grid && typeof grid === 'object') evalState.attendanceMonthlyCache[mk] = grid;
+      });
+    }
+
+    const missingMonths = force
+      ? months
+      : months.filter(mk => !evalState.attendanceMonthlyCache[mk]);
+
+    if (!missingMonths.length || !canCallServer) {
+      evalState.attendanceLoadState[t] = 'loaded';
+      return true;
+    }
+
+    if (_attendanceTrimesterInFlight[t] && !force) {
+      return _attendanceTrimesterInFlight[t];
+    }
+
+    evalState.attendanceLoadState[t] = 'loading';
+    const promise = (async () => {
+      try {
+        for (const month of missingMonths) {
+          try {
+            const resp = await window.server('getMonthAttendanceGrid', { month });
+            if (getAuthenticatedUser() !== requestUser || getActiveSessionGeneration() !== requestGen) return false;
+            if (resp && resp.ok === true && Array.isArray(resp.days) && resp.records && typeof resp.records === 'object') {
+              evalState.attendanceMonthlyCache[month] = resp;
+            }
+          } catch (monthErr) {
+            console.warn(`[EvaluacionesTrimestrales] Aviso al consultar asistencia de ${month}:`, monthErr?.message || monthErr);
+          }
+        }
+        if (getAuthenticatedUser() !== requestUser || getActiveSessionGeneration() !== requestGen) return false;
+        evalState.attendanceLoadState[t] = 'loaded';
+        if (evalState.trimester === t) {
+          if (evalState.activeTab === 'seguimiento') renderTrackingPanel();
+          if (evalState.activeTab === 'captura-grupal') renderCapturaGrupal();
+          if (evalState.activeTab === 'captura-individual') renderCapturaIndividual();
+          if (evalState.activeTab === 'resumen-general') renderResumenGeneralTab();
+        }
+        return true;
+      } finally {
+        delete _attendanceTrimesterInFlight[t];
+      }
+    })();
+
+    _attendanceTrimesterInFlight[t] = promise;
+    return promise;
+  }
+
+  /**
    * Inicializa la vista principal de Evaluaciones Trimestrales
    */
   function initEvaluacionesTrimestrales() {
@@ -2105,6 +2258,7 @@
     }
 
     bindEventsOnce();
+    ensureReorganizedModuleNavigation();
 
     // Determinar automáticamente el trimestre vigente según calendario si el usuario no eligió otro manualmente
     const currentActual = determineCurrentTrimester(evalState.config);
@@ -2113,17 +2267,19 @@
     }
 
     refreshTruthfulSyncIndicators();
+    handleResponsiveCaptureAdaptation(true);
 
     renderTrimesterSelector();
     renderTrackingPanel();
     renderActivitiesTab();
     renderConfigTab();
-    renderCalculoPreliminar();
     if (evalState.activeTab === 'captura-grupal') renderCapturaGrupal();
     if (evalState.activeTab === 'captura-individual') renderCapturaIndividual();
+    if (evalState.activeTab === 'resumen-general') renderResumenGeneralTab();
 
-    // Recuperar fuentes reales autenticadas (padrón, actividades, evaluaciones) y estado del trimestre
+    // Recuperar fuentes reales autenticadas (padrón, actividades, evaluaciones, asistencia) y estado del trimestre
     ensureAcademicSourcesLoaded(false);
+    ensureAttendanceForTrimester(evalState.trimester, false);
     hydrateTrimesterBundleFromServer(evalState.trimester);
   }
 
@@ -2290,6 +2446,19 @@
     bindValInput('evalValPartAlta', 'valoresParticipacion', 'alta');
     bindValInput('evalValPartMedia', 'valoresParticipacion', 'media');
     bindValInput('evalValPartNula', 'valoresParticipacion', 'nula');
+
+    // Adaptación automática Captura grupal <-> Captura individual al cambiar ancho u orientación sin perder avances
+    let _resizeTimer = null;
+    const onViewportAdapt = () => {
+      clearTimeout(_resizeTimer);
+      _resizeTimer = setTimeout(() => {
+        if (document.getElementById('evaluaciones-trimestrales')?.classList.contains('active')) {
+          handleResponsiveCaptureAdaptation(false);
+        }
+      }, 120);
+    };
+    window.addEventListener('resize', onViewportAdapt);
+    window.addEventListener('orientationchange', onViewportAdapt);
 
     // Advertencia de navegación
     window.addEventListener('beforeunload', e => {
@@ -2863,8 +3032,8 @@
             renderActivitiesTab();
           } else if (evalState.activeTab === 'criterios') {
             renderConfigTab();
-          } else if (evalState.activeTab === 'calculo-preliminar') {
-            renderCalculoPreliminar();
+          } else if (evalState.activeTab === 'resumen-general') {
+            renderResumenGeneralTab();
           } else if (evalState.activeTab === 'captura-grupal') {
             renderCapturaGrupal();
           } else if (evalState.activeTab === 'captura-individual') {
@@ -2884,6 +3053,190 @@
   }
 
   /**
+   * TÍTULO: Resolución automática del modo de captura según el ancho útil de pantalla
+   * NOMBRE TÉCNICO: resolveAdaptiveCaptureMode
+   * FECHA DE CREACIÓN: 05/12/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+   * QUÉ HACE:
+   *   Determina si el espacio disponible en pantalla favorece Captura grupal (computadora y tableta
+   *   en orientación amplia >= 900 px) o Captura individual (celular y tableta vertical < 900 px).
+   * PARA QUÉ SIRVE:
+   *   Mostrar exclusivamente una interfaz de captura en el menú principal adaptada al dispositivo real.
+   * POR QUÉ SE CREÓ:
+   *   Eliminar la duplicidad simultánea de Captura grupal e individual y evitar depender de user-agent.
+   * PARÁMETROS: Ninguno.
+   * RESULTADO: @return {'captura-grupal'|'captura-individual'}
+   * DEPENDENCIAS: window.innerWidth.
+   * HISTORIAL: - 05/12/2026 (Modificación funcional — Etapa 7B Multidispositivo): Creación inicial.
+   */
+  const EVAL_GRUPAL_MIN_WIDTH = 900;
+  function resolveAdaptiveCaptureMode() {
+    const w = (typeof window !== 'undefined' && window.innerWidth) ? window.innerWidth : 1280;
+    return w >= EVAL_GRUPAL_MIN_WIDTH ? 'captura-grupal' : 'captura-individual';
+  }
+
+  /**
+   * TÍTULO: Reorganización del menú principal y creación del contenedor de Resumen general independiente
+   * NOMBRE TÉCNICO: ensureReorganizedModuleNavigation
+   * FECHA DE CREACIÓN: 05/12/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+   * QUÉ HACE:
+   *   Retira visualmente la pestaña «Cálculo preliminar» del menú principal sin eliminar el motor interno,
+   *   crea la pestaña principal única «Resumen general» antes de «Criterios y periodos» junto con su
+   *   contenedor #evalTabResumenGeneral, y retira la subpestaña «Resumen de evaluación» de Captura individual.
+   * PARA QUÉ SIRVE:
+   *   Consolidar la navegación en 5 apartados claros sin modificar index.html (archivo núcleo protegido).
+   * POR QUÉ SE CREÓ:
+   *   Cumplir las reglas de arquitectura blindada de GEMINI.md y la simplificación funcional de Etapa 7B.
+   * PARÁMETROS: Ninguno.
+   * RESULTADO: @return {void}
+   * DEPENDENCIAS: DOM de #evaluaciones-trimestrales.
+   * HISTORIAL: - 05/12/2026 (Modificación funcional — Etapa 7B Multidispositivo): Creación inicial.
+   */
+  function ensureReorganizedModuleNavigation() {
+    const view = document.getElementById('evaluaciones-trimestrales');
+    const moduleTabs = view?.querySelector('.eval-module-tabs');
+    if (!view || !moduleTabs) return;
+
+    // 1. Retirar visualmente «Cálculo preliminar» del menú principal (conservando motor interno)
+    const calcBtn = moduleTabs.querySelector('.eval-tab-btn[data-tab="calculo-preliminar"]');
+    if (calcBtn) {
+      calcBtn.style.display = 'none';
+      calcBtn.setAttribute('aria-hidden', 'true');
+      calcBtn.tabIndex = -1;
+    }
+
+    // 2. Incorporar «Resumen general» como pestaña principal única antes de «Criterios y periodos»
+    if (!moduleTabs.querySelector('.eval-tab-btn[data-tab="resumen-general"]')) {
+      const resumenBtn = document.createElement('button');
+      resumenBtn.type = 'button';
+      resumenBtn.className = 'eval-tab-btn';
+      resumenBtn.dataset.action = 'eval-switch-tab';
+      resumenBtn.dataset.tab = 'resumen-general';
+      resumenBtn.setAttribute('role', 'tab');
+      resumenBtn.setAttribute('aria-selected', 'false');
+      resumenBtn.innerHTML = `
+        <svg class="eval-tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9h10"/><path d="M7 13h6"/><path d="M7 17h4"/></svg>
+        Resumen general
+      `;
+      const criteriosBtn = moduleTabs.querySelector('.eval-tab-btn[data-tab="criterios"]');
+      if (criteriosBtn) {
+        moduleTabs.insertBefore(resumenBtn, criteriosBtn);
+      } else {
+        moduleTabs.appendChild(resumenBtn);
+      }
+    }
+
+    // 3. Crear el contenedor #evalTabResumenGeneral si aún no existe
+    if (!document.getElementById('evalTabResumenGeneral')) {
+      const tabResumen = document.createElement('div');
+      tabResumen.id = 'evalTabResumenGeneral';
+      tabResumen.className = 'eval-tab-content hidden-tab';
+      const indTab = document.getElementById('evalTabCapturaIndividual');
+      if (indTab && indTab.parentNode) {
+        indTab.insertAdjacentElement('afterend', tabResumen);
+      } else {
+        view.appendChild(tabResumen);
+      }
+    }
+
+    // 4. Ocultar subpestaña duplicada «Resumen de evaluación» dentro de Captura individual
+    const indResumenBtn = document.querySelector('#evalTabCapturaIndividual .eval-ind-subtab-btn[data-subtab="resumen"]');
+    if (indResumenBtn) {
+      indResumenBtn.style.display = 'none';
+      indResumenBtn.setAttribute('aria-hidden', 'true');
+    }
+    // Renombrar limpiamente las 3 subpestañas de Captura individual sin numeración redundante
+    const indSubtabLabels = {
+      academicas: '📊 Calificaciones por campo',
+      desempeno: '⭐ Desempeño integral',
+      mensaje: '💬 Mensajes familiares'
+    };
+    Object.entries(indSubtabLabels).forEach(([key, label]) => {
+      const b = document.querySelector(`#evalTabCapturaIndividual .eval-ind-subtab-btn[data-subtab="${key}"]`);
+      if (b) b.textContent = label;
+    });
+  }
+
+  /**
+   * TÍTULO: Adaptación automática de pestañas y estado al cambiar el ancho u orientación del dispositivo
+   * NOMBRE TÉCNICO: handleResponsiveCaptureAdaptation
+   * FECHA DE CREACIÓN: 05/12/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+   * QUÉ HACE:
+   *   Muestra exclusivamente «Captura grupal» (>= 900 px) o «Captura individual» (< 900 px) en la barra
+   *   de navegación principal. Si el docente se encuentra capturando al rotar o redimensionar la pantalla,
+   *   migra suavemente entre ambas interfaces conservando trimestre, alumno, campo, sección y borradores locales.
+   * PARA QUÉ SIRVE:
+   *   Garantizar continuidad de trabajo sin pérdida de capturas en computadora, tableta y celular.
+   * POR QUÉ SE CREÓ:
+   *   Cumplir la adaptación automática por ancho/orientación sin mostrar ambas capturas a la vez.
+   * PARÁMETROS: @param {boolean} [isInit=false] Indica si se ejecuta durante la inicialización.
+   * RESULTADO: @return {'captura-grupal'|'captura-individual'} Modo de captura activo para el ancho actual.
+   * DEPENDENCIAS: resolveAdaptiveCaptureMode, ensureReorganizedModuleNavigation, switchEvalTab, evalState.
+   * HISTORIAL: - 05/12/2026 (Modificación funcional — Etapa 7B Multidispositivo): Creación inicial.
+   */
+  function handleResponsiveCaptureAdaptation(isInit = false) {
+    ensureReorganizedModuleNavigation();
+    const desiredMode = resolveAdaptiveCaptureMode();
+    const prevMode = evalState.lastAdaptiveCaptureMode;
+    evalState.lastAdaptiveCaptureMode = desiredMode;
+
+    const moduleTabs = document.querySelector('#evaluaciones-trimestrales .eval-module-tabs');
+    if (moduleTabs) {
+      const btnGrupal = moduleTabs.querySelector('.eval-tab-btn[data-tab="captura-grupal"]');
+      const btnIndiv = moduleTabs.querySelector('.eval-tab-btn[data-tab="captura-individual"]');
+      if (btnGrupal) {
+        const showG = (desiredMode === 'captura-grupal');
+        btnGrupal.style.display = showG ? '' : 'none';
+        btnGrupal.setAttribute('aria-hidden', showG ? 'false' : 'true');
+      }
+      if (btnIndiv) {
+        const showI = (desiredMode === 'captura-individual');
+        btnIndiv.style.display = showI ? '' : 'none';
+        btnIndiv.setAttribute('aria-hidden', showI ? 'false' : 'true');
+      }
+    }
+
+    // Si estaba en captura-grupal y pasó a pantalla reducida -> migrar a captura-individual conservando contexto y borradores
+    if (evalState.activeTab === 'captura-grupal' && desiredMode === 'captura-individual') {
+      if (evalState.isExpandedMode) toggleEvalExpandedMode(false);
+      // Preservar borradores en curso
+      if (evalState.hasUnsavedCaptura) saveCapturaStore();
+      if (evalState.hasUnsavedDesempeno) saveDesempenoStore();
+      if (evalState.hasUnsavedMensajes) saveMensajesStore();
+
+      const mapSub = { criterios: 'academicas', desempeno: 'desempeno', mensajes: 'mensaje' };
+      evalState.indSubtab = mapSub[evalState.grupalSubview] || 'academicas';
+      if (evalState.grupalSubject) evalState.indFieldFilter = evalState.grupalSubject;
+      if (!evalState.indStudentId) {
+        const st = getStudentsList();
+        if (st && st.length) evalState.indStudentId = st[0].id;
+      }
+      switchEvalTab('captura-individual', { allowAdaptiveBypass: true });
+      return desiredMode;
+    }
+
+    // Si estaba en captura-individual y pasó a pantalla amplia -> migrar a captura-grupal conservando contexto y borradores
+    if (evalState.activeTab === 'captura-individual' && desiredMode === 'captura-grupal' && (!isInit || prevMode !== null)) {
+      if (evalState.hasUnsavedCaptura) saveCapturaStore();
+      if (evalState.hasUnsavedDesempeno) saveDesempenoStore();
+      if (evalState.hasUnsavedMensajes) saveMensajesStore();
+
+      const mapSub = { academicas: 'criterios', desempeno: 'desempeno', mensaje: 'mensajes' };
+      evalState.grupalSubview = mapSub[evalState.indSubtab] || 'criterios';
+      if (evalState.indFieldFilter && evalState.indFieldFilter !== 'all') {
+        evalState.grupalSubject = evalState.indFieldFilter;
+      }
+      if (evalState.indStudentId) evalState.pendingFocusStudentId = evalState.indStudentId;
+      switchEvalTab('captura-grupal', { allowAdaptiveBypass: true });
+      return desiredMode;
+    }
+
+    return desiredMode;
+  }
+
+  /**
    * Cambia de trimestre seleccionado en la barra superior
    * @param {number} trimesterNum 
    */
@@ -2897,8 +3250,8 @@
     renderTrimesterSelector();
     renderTrackingPanel();
     renderActivitiesTab();
-    if (evalState.activeTab === 'calculo-preliminar') {
-      renderCalculoPreliminar();
+    if (evalState.activeTab === 'resumen-general') {
+      renderResumenGeneralTab();
     } else if (evalState.activeTab === 'captura-grupal') {
       renderCapturaGrupal();
     } else if (evalState.activeTab === 'captura-individual') {
@@ -2908,6 +3261,7 @@
     }
 
     // Hidratar en segundo plano desde el servidor si hay sesión activa
+    ensureAttendanceForTrimester(num, false);
     hydrateTrimesterBundleFromServer(num);
 
     if (typeof toast === 'function') {
@@ -2916,12 +3270,35 @@
   }
 
   /**
-   * Cambia de pestaña (Tab) interna dentro del módulo
-   * @param {string} tabId 
+   * TÍTULO: Cambio controlado de pestaña principal del módulo Evaluaciones Trimestrales
+   * NOMBRE TÉCNICO: switchEvalTab
+   * FECHA DE CREACIÓN: 27/11/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+   * QUÉ HACE:
+   *   Activa la pestaña solicitada dentro de las 5 opciones vigentes (seguimiento, seleccion-actividades,
+   *   captura-grupal o captura-individual según dispositivo, resumen-general, criterios), redirigiendo
+   *   referencias heredadas de 'calculo-preliminar' a 'resumen-general' y conservando borradores locales.
+   * PARA QUÉ SIRVE:
+   *   Coordinar la navegación principal de forma segura y responsiva.
+   * POR QUÉ SE CREÓ:
+   *   Integrar Resumen general como pestaña principal y retirar Cálculo preliminar del menú principal.
+   * PARÁMETROS:
+   *   @param {string} tabId Identificador de pestaña destino.
+   *   @param {Object} [opts] Opciones internas ({ allowAdaptiveBypass }).
+   * RESULTADO: @return {void}
+   * DEPENDENCIAS: ensureReorganizedModuleNavigation, resolveAdaptiveCaptureMode, evalState.
+   * HISTORIAL:
+   *   - 27/11/2026: Creación inicial.
+   *   - 05/12/2026 (Modificación funcional — Etapa 7B Multidispositivo): Soporte de 'resumen-general',
+   *     retiro de 'calculo-preliminar' del menú y adaptación automática grupal/individual.
    */
-  function switchEvalTab(tabId) {
-    const validTabs = ['seguimiento', 'seleccion-actividades', 'calculo-preliminar', 'captura-grupal', 'captura-individual', 'criterios'];
-    const targetTab = validTabs.includes(tabId) ? tabId : 'seguimiento';
+  function switchEvalTab(tabId, opts = {}) {
+    ensureReorganizedModuleNavigation();
+    let requested = tabId;
+    if (requested === 'calculo-preliminar') requested = 'resumen-general';
+
+    const validTabs = ['seguimiento', 'seleccion-actividades', 'captura-grupal', 'captura-individual', 'resumen-general', 'criterios'];
+    let targetTab = validTabs.includes(requested) ? requested : 'seguimiento';
 
     if (evalState.hasUnsavedChanges && evalState.activeTab === 'criterios' && targetTab !== 'criterios') {
       saveConfigDraftSilently();
@@ -2931,6 +3308,12 @@
     }
     if (evalState.hasUnsavedCaptura && (evalState.activeTab === 'captura-grupal' || evalState.activeTab === 'captura-individual') && targetTab !== 'captura-grupal' && targetTab !== 'captura-individual') {
       saveCapturaStore();
+    }
+    if (evalState.hasUnsavedDesempeno && (evalState.activeTab === 'captura-grupal' || evalState.activeTab === 'captura-individual') && targetTab !== 'captura-grupal' && targetTab !== 'captura-individual') {
+      saveDesempenoStore();
+    }
+    if (evalState.hasUnsavedMensajes && (evalState.activeTab === 'captura-grupal' || evalState.activeTab === 'captura-individual') && targetTab !== 'captura-grupal' && targetTab !== 'captura-individual') {
+      saveMensajesStore();
     }
 
     if (evalState.isExpandedMode && targetTab !== 'captura-grupal') {
@@ -2952,6 +3335,7 @@
       'calculo-preliminar': document.getElementById('evalTabCalculoPreliminar'),
       'captura-grupal': document.getElementById('evalTabCapturaGrupal'),
       'captura-individual': document.getElementById('evalTabCapturaIndividual'),
+      'resumen-general': document.getElementById('evalTabResumenGeneral'),
       'criterios': document.getElementById('evalTabCriterios')
     };
 
@@ -2964,8 +3348,8 @@
 
     if (targetTab === 'seleccion-actividades') {
       renderActivitiesTab();
-    } else if (targetTab === 'calculo-preliminar') {
-      renderCalculoPreliminar();
+    } else if (targetTab === 'resumen-general') {
+      renderResumenGeneralTab();
     } else if (targetTab === 'captura-grupal') {
       renderCapturaGrupal();
     } else if (targetTab === 'captura-individual') {
@@ -3134,12 +3518,579 @@
     `;
   }
 
+  /**
+   * TÍTULO: Cálculo integral de estadísticas grupales del trimestre para el Panel de seguimiento
+   * NOMBRE TÉCNICO: computeTrimesterGroupStatistics
+   * FECHA DE CREACIÓN: 05/12/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+   * QUÉ HACE:
+   *   Agrega de forma exclusiva para el trimestre seleccionado: promedios académicos por campo formativo
+   *   y general (sin convertir faltantes en cero, distinguiendo provisional vs definitivo), tabla de posiciones
+   *   y Cuadro de Honor exacto, asistencia y puntualidad depurada (A/F/R/J excluyendo días sin clases),
+   *   tareas/actividades sin duplicar entregas y conducta/participación conforme a categorías configuradas.
+   * PARA QUÉ SIRVE:
+   *   Sustentar el Panel de seguimiento como un informe estadístico veraz y separado de Resumen general.
+   * POR QUÉ SE CREÓ:
+   *   Evitar duplicar controles de captura/autorización/entrega y centralizar métricas del trimestre.
+   * PARÁMETROS: @param {number} [trimester=evalState.trimester] Trimestre escolar.
+   * RESULTADO: @return {Object} Estructura estadística completa del trimestre.
+   * DEPENDENCIAS: getStudentsList, calculateStudentFullEvaluation, HonorRollEngine, EvaluacionEngine, getRawActivities.
+   * HISTORIAL: - 05/12/2026 (Modificación funcional — Etapa 7B Panel Estadístico): Creación inicial.
+   */
+  function computeTrimesterGroupStatistics(trimester = evalState.trimester) {
+    const t = Number(trimester) || 1;
+    const students = [...(getStudentsList() || [])].sort((a, b) => resolveOfficialListNumber(a) - resolveOfficialListNumber(b));
+    const totalStudents = students.length;
+    const activeIds = new Set(students.map(s => String(s.id)));
+
+    // 1. Rendimiento académico por campo formativo y general (jamás convertir faltantes en 0)
+    const fieldStats = {};
+    EVAL_FIELDS.forEach(f => {
+      fieldStats[f] = { sumExact: 0, sumOfficial: 0, count: 0, authorizedCount: 0, closedCount: 0, averageExact: null, averageOfficial: null, isDefinitive: false };
+    });
+
+    let groupSumExact = 0;
+    let groupValidStudents = 0;
+    let allStudentsAuthorizedAndClosed = totalStudents > 0;
+    const studentEvalCache = new Map();
+
+    students.forEach(s => {
+      const ev = calculateStudentFullEvaluation(s.id, t);
+      const cSt = getStudentClosureStatus(s.id, t);
+      studentEvalCache.set(String(s.id), { ev, cSt });
+      if (!cSt?.isClosed || !ev?.isAllAuthorized) allStudentsAuthorizedAndClosed = false;
+
+      let stuSum = 0;
+      let stuCount = 0;
+      EVAL_FIELDS.forEach(f => {
+        const sub = ev?.subjects?.[f];
+        if (!sub) return;
+        const valExact = (sub.isAuthorized && sub.exactAuthorizedGrade !== null && sub.exactAuthorizedGrade !== undefined)
+          ? Number(sub.exactAuthorizedGrade)
+          : (sub.isComplete ? Number(sub.isAdjusted ? sub.manualAdjustment?.adjustedGrade : sub.calculatedGrade) : null);
+        if (valExact !== null && !isNaN(valExact) && isFinite(valExact)) {
+          fieldStats[f].sumExact += valExact;
+          fieldStats[f].count++;
+          stuSum += valExact;
+          stuCount++;
+        }
+        if (sub.isAuthorized && sub.officialGrade !== null && !isNaN(Number(sub.officialGrade))) {
+          fieldStats[f].sumOfficial += Number(sub.officialGrade);
+          fieldStats[f].authorizedCount++;
+        }
+        if (cSt?.isClosed) fieldStats[f].closedCount++;
+      });
+
+      if (stuCount === EVAL_FIELDS.length) {
+        groupSumExact += (stuSum / EVAL_FIELDS.length);
+        groupValidStudents++;
+      }
+    });
+
+    EVAL_FIELDS.forEach(f => {
+      const fs = fieldStats[f];
+      fs.averageExact = fs.count > 0 ? (fs.sumExact / fs.count) : null;
+      fs.averageOfficial = fs.authorizedCount > 0 ? (fs.sumOfficial / fs.authorizedCount) : null;
+      fs.isDefinitive = Boolean(totalStudents > 0 && fs.authorizedCount === totalStudents && fs.closedCount === totalStudents);
+    });
+
+    const groupAverageExact = groupValidStudents > 0 ? (groupSumExact / groupValidStudents) : null;
+    const isAcademicDefinitive = Boolean(allStudentsAuthorizedAndClosed && groupValidStudents === totalStudents && totalStudents > 0);
+
+    // 2. Cuadro de Honor y tabla de posiciones completa (usa HonorRollEngine exacto, jamás solo redondeo oficial)
+    const honorRoll = HonorRollEngine.calculate(t);
+    const rankedRows = [];
+    let currentRank = 1;
+    let i = 0;
+    const elig = honorRoll.eligible || [];
+    while (i < elig.length) {
+      let j = i + 1;
+      while (j < elig.length && Math.abs(elig[j].exactAverage - elig[i].exactAverage) <= HonorRollEngine.TIE_TOLERANCE) {
+        j++;
+      }
+      const groupSize = j - i;
+      const isRealTie = groupSize > 1;
+      for (let k = i; k < j; k++) {
+        rankedRows.push({
+          rank: currentRank,
+          isRealTie,
+          medal: currentRank === 1 ? '🥇' : (currentRank === 2 ? '🥈' : (currentRank === 3 ? '🥉' : '')),
+          tierClass: currentRank === 1 ? 'gold' : (currentRank === 2 ? 'silver' : (currentRank === 3 ? 'bronze' : '')),
+          student: elig[k]
+        });
+      }
+      currentRank += groupSize;
+      i = j;
+    }
+
+    // 3. Asistencia y puntualidad del trimestre (Pase de lista)
+    const attendance = EvaluacionEngine.calculateGroupAttendanceStats(t);
+
+    // 4. Tareas y actividades académicas del trimestre (sin duplicar entregas por alumno+actividad)
+    const raw = getRawActivities();
+    const periodItems = (raw.classes || []).filter(a => isActivityInPeriod(a, t));
+    const taskItems = periodItems.filter(a => a.tipoActividad !== 'ACTIVIDAD');
+    const classActivityItems = periodItems.filter(a => a.tipoActividad === 'ACTIVIDAD');
+    const taskIdSet = new Set(taskItems.map(a => String(a.id)));
+    const allPeriodActIdSet = new Set(periodItems.map(a => String(a.id)));
+
+    const latestTaskEvalByPair = new Map();
+    const rawEvals = raw.evaluations || [];
+    rawEvals.forEach(ev => {
+      if (!ev) return;
+      const actId = String(ev.claseId || ev.activityId || ev.actividadId || '');
+      const sId = String(ev.alumnoId || ev.studentId || '');
+      if (!actId || !sId) return;
+      if (activeIds.size > 0 && !activeIds.has(sId)) return;
+      if (taskIdSet.has(actId)) {
+        latestTaskEvalByPair.set(`${sId}|${actId}`, ev);
+      }
+    });
+
+    const taskDeliveryCounts = {
+      entregadas: 0,
+      incompletas: 0,
+      tarde: 0,
+      noEntregadas: 0,
+      pendientes: 0,
+      totalEvaluadas: 0
+    };
+
+    const evalsExpectedTotal = taskItems.length * totalStudents;
+    latestTaskEvalByPair.forEach(ev => {
+      const trabajo = String(ev.trabajo || ev.estadoEntrega || '').trim().toLowerCase();
+      if (!trabajo || trabajo.includes('pendiente') || trabajo.includes('sin revisar')) {
+        taskDeliveryCounts.pendientes++;
+      } else if (trabajo.includes('incomplet')) {
+        taskDeliveryCounts.incompletas++;
+        taskDeliveryCounts.totalEvaluadas++;
+      } else if (trabajo.includes('tarde') || trabajo.includes('fuera') || trabajo.includes('retraso')) {
+        taskDeliveryCounts.tarde++;
+        taskDeliveryCounts.totalEvaluadas++;
+      } else if (trabajo.includes('no entreg') || trabajo === 'no' || trabajo === '0' || trabajo.includes('falta')) {
+        taskDeliveryCounts.noEntregadas++;
+        taskDeliveryCounts.totalEvaluadas++;
+      } else if (trabajo.includes('entreg') || trabajo.includes('complet') || trabajo.includes('sí') || trabajo === 'si') {
+        taskDeliveryCounts.entregadas++;
+        taskDeliveryCounts.totalEvaluadas++;
+      } else {
+        taskDeliveryCounts.pendientes++;
+      }
+    });
+    // Cualquier par alumno×tarea sin registro explícito cuenta como pendiente de revisión (nunca como no entregada)
+    const unrecordedTaskPairs = Math.max(0, evalsExpectedTotal - latestTaskEvalByPair.size);
+    taskDeliveryCounts.pendientes += unrecordedTaskPairs;
+
+    const taskCompliancePct = taskDeliveryCounts.totalEvaluadas > 0
+      ? ((taskDeliveryCounts.entregadas + taskDeliveryCounts.tarde + (taskDeliveryCounts.incompletas * 0.5)) / taskDeliveryCounts.totalEvaluadas) * 100
+      : null;
+
+    // 5. Conducta y participación del trimestre (sin inventar porcentajes si no hay registros)
+    const pInfo = evalState.config?.periodos?.[t];
+    const pStart = normalizeIsoDate(pInfo?.inicio);
+    const pEnd = normalizeIsoDate(pInfo?.fin);
+    const periodEvals = rawEvals.filter(ev => {
+      if (!ev) return false;
+      const sId = String(ev.alumnoId || ev.studentId || '');
+      if (activeIds.size > 0 && sId && !activeIds.has(sId)) return false;
+      const cId = String(ev.claseId || ev.activityId || ev.actividadId || '');
+      if (cId && allPeriodActIdSet.has(cId)) return true;
+      if (ev.fecha && pStart && pEnd) {
+        const fIso = normalizeIsoDate(ev.fecha);
+        if (fIso) return fIso >= pStart && fIso <= pEnd;
+      }
+      return false;
+    });
+
+    const conductCounts = { excelente: 0, adecuada: 0, requiereApoyo: 0, total: 0 };
+    const partCounts = { alta: 0, media: 0, nula: 0, total: 0 };
+    const cfgConduct = evalState.config?.valoresConducta || { excelente: 100, adecuada: 80, requiereApoyo: 60 };
+    const cfgPart = evalState.config?.valoresParticipacion || { alta: 100, media: 75, nula: 0 };
+    let conductWeightedSum = 0;
+    let partWeightedSum = 0;
+
+    periodEvals.forEach(ev => {
+      if (ev.ausente === true || String(ev.trabajo || '').toLowerCase() === 'falta') return;
+      if (ev.conducta) {
+        const c = String(ev.conducta).trim().toLowerCase();
+        if (c.includes('excelente') || c.includes('buen')) { conductCounts.excelente++; conductCounts.total++; conductWeightedSum += Number(cfgConduct.excelente ?? 100); }
+        else if (c.includes('adecuad') || c.includes('regular')) { conductCounts.adecuada++; conductCounts.total++; conductWeightedSum += Number(cfgConduct.adecuada ?? 80); }
+        else if (c.includes('apoyo') || c.includes('atenci')) { conductCounts.requiereApoyo++; conductCounts.total++; conductWeightedSum += Number(cfgConduct.requiereApoyo ?? 60); }
+      }
+      if (ev.participacion) {
+        const p = String(ev.participacion).trim().toLowerCase();
+        if (p.includes('alta') || p.includes('activ') || p.includes('excelente')) { partCounts.alta++; partCounts.total++; partWeightedSum += Number(cfgPart.alta ?? 100); }
+        else if (p.includes('media') || p.includes('moderad') || p.includes('regular')) { partCounts.media++; partCounts.total++; partWeightedSum += Number(cfgPart.media ?? 75); }
+        else if (p.includes('nula') || p.includes('baja') || p.includes('sin')) { partCounts.nula++; partCounts.total++; partWeightedSum += Number(cfgPart.nula ?? 0); }
+      }
+    });
+
+    return {
+      trimester: t,
+      totalStudents,
+      groupAverageExact,
+      groupValidStudents,
+      isAcademicDefinitive,
+      fieldStats,
+      honorRoll,
+      rankedRows,
+      attendance,
+      tasks: {
+        registeredTasks: taskItems.length,
+        registeredActivities: classActivityItems.length,
+        ...taskDeliveryCounts,
+        compliancePct: taskCompliancePct
+      },
+      conduct: {
+        ...conductCounts,
+        avgPct: conductCounts.total > 0 ? (conductWeightedSum / conductCounts.total) : null
+      },
+      participation: {
+        ...partCounts,
+        avgPct: partCounts.total > 0 ? (partWeightedSum / partCounts.total) : null
+      }
+    };
+  }
+
+  /**
+   * TÍTULO: Renderizado del informe estadístico grupal en Panel de seguimiento
+   * NOMBRE TÉCNICO: renderSeguimientoStatisticalReport
+   * FECHA DE CREACIÓN: 05/12/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+   * QUÉ HACE:
+   *   Renderiza el informe estadístico grupal del trimestre seleccionado dentro de #evalTabSeguimiento:
+   *   5.1 Indicadores generales, 5.2 Rendimiento académico (barras institucionales), 5.3 Tabla de
+   *   posiciones y Cuadro de Honor, 5.4 Asistencia y puntualidad, 5.5 Tareas y actividades y
+   *   5.6 Conducta y participación, sin repetir controles de captura, autorización o entrega.
+   * PARA QUÉ SIRVE:
+   *   Ofrecer al docente un panorama cuantitativo inmediato del trimestre adaptado a computadora,
+   *   tableta y celular.
+   * POR QUÉ SE CREÓ:
+   *   Separar completamente el análisis estadístico grupal del centro operativo Resumen general.
+   * PARÁMETROS: @param {number} [trimester=evalState.trimester] Trimestre escolar.
+   * RESULTADO: @return {void}
+   * DEPENDENCIAS: computeTrimesterGroupStatistics, EvaluacionEngine, escapeHtml.
+   * HISTORIAL: - 05/12/2026 (Modificación funcional — Etapa 7B Panel Estadístico): Creación inicial.
+   */
+  function renderSeguimientoStatisticalReport(trimester = evalState.trimester) {
+    const tabSeguimiento = document.getElementById('evalTabSeguimiento');
+    if (!tabSeguimiento) return;
+
+    let root = document.getElementById('evalSeguimientoReportRoot');
+    if (!root) {
+      root = document.createElement('div');
+      root.id = 'evalSeguimientoReportRoot';
+      root.className = 'eval-seg-report-root';
+      tabSeguimiento.prepend(root);
+    }
+
+    const stats = computeTrimesterGroupStatistics(trimester);
+    const t = stats.trimester;
+    const pInfo = evalState.config?.periodos?.[t] || {};
+    const fmtNum = (n, dec = 2) => (n !== null && n !== undefined && !isNaN(n)) ? EvaluacionEngine.formatGradeTrim(n, dec) : '—';
+    const fmtPct = (n) => (n !== null && n !== undefined && !isNaN(n)) ? `${EvaluacionEngine.formatGradeTrim(n, 1)}%` : 'Sin registros';
+
+    const loadingStudents = stats.totalStudents === 0 && evalState.sourcesState?.students === 'loading';
+    const totalStudentsText = loadingStudents ? '…' : String(stats.totalStudents);
+    const groupAvgText = stats.groupAverageExact !== null ? fmtNum(stats.groupAverageExact, 2) : '—';
+    const groupAvgStatusPill = stats.groupAverageExact !== null
+      ? `<span class="eval-seg-badge ${stats.isAcademicDefinitive ? 'is-definitive' : 'is-provisional'}">${stats.isAcademicDefinitive ? 'Definitivo' : 'Provisional'}</span>`
+      : '<span class="eval-seg-badge is-neutral">Sin calif.</span>';
+
+    // 5.2 Barras horizontales de rendimiento académico
+    const fieldBarRows = [
+      {
+        label: 'Promedio general del grupo',
+        val: stats.groupAverageExact,
+        sub: stats.groupValidStudents > 0 ? `${stats.groupValidStudents}/${stats.totalStudents} alumnos con 4 campos` : 'Sin promedios completos',
+        isGroup: true,
+        isDef: stats.isAcademicDefinitive
+      },
+      ...EVAL_FIELDS.map(f => {
+        const fs = stats.fieldStats[f];
+        return {
+          label: f,
+          val: fs.averageExact,
+          sub: fs.count > 0 ? `${fs.count}/${stats.totalStudents} con calificación` : 'Sin calificaciones capturadas',
+          isGroup: false,
+          isDef: fs.isDefinitive
+        };
+      })
+    ].map(row => {
+      const pctW = row.val !== null ? Math.max(0, Math.min(100, (row.val / 10) * 100)) : 0;
+      return `
+        <div class="eval-seg-bar-row ${row.isGroup ? 'is-group-row' : ''}">
+          <div class="eval-seg-bar-head">
+            <span class="eval-seg-bar-title">${escapeHtml(row.label)}</span>
+            <span class="eval-seg-bar-val">
+              <b>${row.val !== null ? fmtNum(row.val, 2) : '—'}</b>
+              <span class="eval-seg-bar-sub">${escapeHtml(row.sub)}</span>
+            </span>
+          </div>
+          <div class="eval-seg-bar-track">
+            <div class="eval-seg-bar-fill ${row.isGroup ? 'is-navy' : 'is-teal'}" style="width: ${pctW.toFixed(1)}%;"></div>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    // 5.3 Cuadro de Honor y tabla de posiciones completa
+    const hr = stats.honorRoll;
+    const useHighPrec = Boolean(evalState.honorRollHighPrecision || hr.hasVisualTieResolvedByPrecision);
+    const fmtHr = (st) => useHighPrec ? st.exactDisplay4 : EvaluacionEngine.formatGradeTrim(st.exactAverage, 3);
+    const top3CardsHtml = [1, 2, 3].map(targetRank => {
+      const place = hr.places.find(p => p.rank === targetRank);
+      const medal = targetRank === 1 ? '🥇' : (targetRank === 2 ? '🥈' : '🥉');
+      const label = targetRank === 1 ? '1.er lugar' : (targetRank === 2 ? '2.° lugar' : '3.er lugar');
+      const tier = targetRank === 1 ? 'gold' : (targetRank === 2 ? 'silver' : 'bronze');
+      if (!place) {
+        const absorbed = hr.places.some(p => p.rank < targetRank && (p.rank + p.students.length - 1) >= targetRank);
+        return `
+          <div class="eval-honor-slot ${tier} is-empty">
+            <div class="eval-honor-slot-head"><span class="eval-honor-medal">${medal}</span><b>${label}</b></div>
+            <p class="muted" style="margin: 4px 0 0; font-size: 11.5px;">${absorbed ? 'Posición cubierta por empate superior.' : 'Requiere alumnos con 4 campos autorizados.'}</p>
+          </div>
+        `;
+      }
+      return `
+        <div class="eval-honor-slot ${tier} ${place.isRealTie ? 'is-tie' : ''}">
+          <div class="eval-honor-slot-head">
+            <span class="eval-honor-medal">${medal}</span><b>${label}</b>
+            ${place.isRealTie ? '<span class="eval-honor-tie-badge">⚠️ Empate real</span>' : ''}
+          </div>
+          <div class="eval-honor-students-list">
+            ${place.students.map(st => {
+              const numTxt = st.listNumber < 10 ? `0${st.listNumber}` : String(st.listNumber);
+              return `
+                <div class="eval-honor-student-item">
+                  <div class="eval-honor-student-name"><span class="eval-honor-list-num">#${numTxt}</span><b>${escapeHtml(st.name)}</b></div>
+                  <div class="eval-honor-metrics">
+                    <span>Exacto: <b>${fmtHr(st)}</b></span>
+                    <span>Oficial: <b>${EvaluacionEngine.formatGradeTrim(st.officialAverage, 2)}</b></span>
+                  </div>
+                  ${st.visualTieResolved ? '<div class="eval-honor-precision-note">Diferenciado por precisión interna</div>' : ''}
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    const rankingRowsHtml = stats.rankedRows.length > 0
+      ? stats.rankedRows.map(r => {
+          const st = r.student;
+          const numTxt = st.listNumber < 10 ? `0${st.listNumber}` : String(st.listNumber);
+          return `
+            <tr class="${r.tierClass ? 'eval-tr-honor-' + r.tierClass : ''}">
+              <td style="text-align: center; font-weight: 800;">${r.medal ? `${r.medal} ` : ''}${r.rank}°${r.isRealTie ? ' <span class="eval-seg-tie-chip">Empate</span>' : ''}</td>
+              <td style="text-align: center; font-weight: 700;">${numTxt}</td>
+              <td style="font-weight: 700; color: var(--navy);">${escapeHtml(st.name)}</td>
+              <td style="text-align: center;">
+                <b>${fmtHr(st)}</b>
+                <span class="muted" style="font-size: 11px;"> (Ofic. ${EvaluacionEngine.formatGradeTrim(st.officialAverage, 2)})</span>
+              </td>
+              <td style="text-align: center;">
+                <span class="eval-seg-badge ${st.isClosed ? 'is-definitive' : 'is-provisional'}">${st.isClosed ? 'Cerrado' : 'Provisional'}</span>
+              </td>
+            </tr>
+          `;
+        }).join('')
+      : `<tr><td colspan="5" class="muted" style="text-align: center; padding: 14px;">Sin posiciones asignadas aún. Las evaluaciones incompletas o sin autorizar no reciben posición definitiva.</td></tr>`;
+
+    // 5.4 Asistencia y puntualidad
+    const att = stats.attendance;
+    const attPctNum = att.hasData ? att.attendancePct : null;
+
+    // 5.5 Tareas y actividades
+    const tsk = stats.tasks;
+
+    // 5.6 Conducta y participación
+    const cond = stats.conduct;
+    const part = stats.participation;
+
+    root.innerHTML = `
+      <div class="eval-seg-header-strip">
+        <div>
+          <h2 class="eval-seg-title">Informe estadístico grupal · ${escapeHtml(pInfo.nombre || ('Trimestre ' + t))}</h2>
+          <p class="muted eval-seg-sub">${escapeHtml(pInfo.inicio || '—')} a ${escapeHtml(pInfo.fin || '—')} · Resultados exclusivos del trimestre seleccionado. Las calificaciones faltantes no se cuentan como cero.</p>
+        </div>
+        ${groupAvgStatusPill}
+      </div>
+
+      <!-- 5.1 Indicadores generales compactos -->
+      <div class="eval-seg-kpi-grid" id="evalSegKpiGrid">
+        <div class="eval-seg-kpi-card">
+          <span class="eval-seg-kpi-label">Total de alumnos</span>
+          <b class="eval-seg-kpi-val" id="evalSegKpiTotal">${totalStudentsText}</b>
+          <span class="eval-seg-kpi-sub">Padrón autorizado</span>
+        </div>
+        <div class="eval-seg-kpi-card">
+          <span class="eval-seg-kpi-label">Promedio general</span>
+          <b class="eval-seg-kpi-val text-teal" id="evalSegKpiAvg">${groupAvgText}</b>
+          <span class="eval-seg-kpi-sub">${stats.groupValidStudents}/${stats.totalStudents} completos · ${stats.isAcademicDefinitive ? 'Definitivo' : 'Provisional'}</span>
+        </div>
+        <div class="eval-seg-kpi-card">
+          <span class="eval-seg-kpi-label">Asistencia grupal</span>
+          <b class="eval-seg-kpi-val" id="evalSegKpiAttPct">${fmtPct(attPctNum)}</b>
+          <span class="eval-seg-kpi-sub">${att.effectiveDaysCount} día(s) efectivos</span>
+        </div>
+        <div class="eval-seg-kpi-card">
+          <span class="eval-seg-kpi-label">Inasistencias</span>
+          <b class="eval-seg-kpi-val" id="evalSegKpiAbsent">${att.hasData ? att.totalAbsent : '—'}</b>
+          <span class="eval-seg-kpi-sub">${att.hasData ? `${att.totalF} faltas · ${att.totalJ} justif.` : 'Sin registros'}</span>
+        </div>
+        <div class="eval-seg-kpi-card">
+          <span class="eval-seg-kpi-label">Retardos</span>
+          <b class="eval-seg-kpi-val" id="evalSegKpiTardies">${att.hasData ? att.totalR : '—'}</b>
+          <span class="eval-seg-kpi-sub">${att.hasData && att.punctualityPct !== null ? `Puntualidad: ${fmtPct(att.punctualityPct)}` : 'Sin registros'}</span>
+        </div>
+        <div class="eval-seg-kpi-card">
+          <span class="eval-seg-kpi-label">Tareas registradas</span>
+          <b class="eval-seg-kpi-val" id="evalSegKpiTasks">${tsk.registeredTasks}</b>
+          <span class="eval-seg-kpi-sub">${tsk.compliancePct !== null ? `Cumplimiento: ${fmtPct(tsk.compliancePct)}` : 'Sin entregas evaluadas'}</span>
+        </div>
+        <div class="eval-seg-kpi-card">
+          <span class="eval-seg-kpi-label">Actividades en clase</span>
+          <b class="eval-seg-kpi-val" id="evalSegKpiActs">${tsk.registeredActivities}</b>
+          <span class="eval-seg-kpi-sub">En este trimestre</span>
+        </div>
+      </div>
+
+      <!-- 5.2 Rendimiento académico + 5.4 Asistencia y puntualidad -->
+      <div class="eval-seg-two-col">
+        <article class="panel eval-seg-card">
+          <div class="eval-seg-card-head">
+            <h3>📊 Rendimiento académico</h3>
+            <span class="eval-seg-badge ${stats.isAcademicDefinitive ? 'is-definitive' : 'is-provisional'}">
+              ${stats.isAcademicDefinitive ? 'Definitivo' : 'Provisional'}
+            </span>
+          </div>
+          <div class="eval-seg-bars-list">${fieldBarRows}</div>
+        </article>
+
+        <article class="panel eval-seg-card">
+          <div class="eval-seg-card-head">
+            <h3>🗓️ Asistencia y puntualidad</h3>
+            <span class="eval-seg-badge is-neutral">${att.effectiveDaysCount} día(s) efectivos</span>
+          </div>
+          ${att.hasData ? `
+            <div class="eval-seg-mini-metrics">
+              <div class="eval-seg-mini-box"><span>Días efectivos</span><b>${att.effectiveDaysCount}</b></div>
+              <div class="eval-seg-mini-box"><span>Asistencias (A+R)</span><b style="color:#15803d;">${att.totalAttended}</b></div>
+              <div class="eval-seg-mini-box"><span>Inasistencias (F+J)</span><b style="color:#b91c1c;">${att.totalAbsent}</b></div>
+              <div class="eval-seg-mini-box"><span>Retardos (R)</span><b style="color:#b45309;">${att.totalR}</b></div>
+              <div class="eval-seg-mini-box"><span>Justificadas (J)</span><b style="color:#1d4ed8;">${att.totalJ}</b></div>
+              <div class="eval-seg-mini-box"><span>% Asistencia</span><b class="text-teal">${fmtPct(attPctNum)}</b></div>
+            </div>
+            <div class="eval-seg-bar-track" style="margin-top: 10px;">
+              <div class="eval-seg-bar-fill is-teal" style="width: ${(attPctNum || 0).toFixed(1)}%;"></div>
+            </div>
+            <p class="muted eval-seg-footnote">
+              Excluye fines de semana, días inhábiles/sin clases${att.noClassExcludedCount > 0 ? ` (${att.noClassExcludedCount} excluidos)` : ''} y fechas fuera del trimestre. Los días sin registro nunca cuentan como falta.
+            </p>
+          ` : `
+            <div class="eval-seg-empty-box">
+              Sin registros de Pase de lista para este trimestre. Los días inhábiles o sin registro no se contabilizan como faltas.
+            </div>
+          `}
+        </article>
+      </div>
+
+      <!-- 5.3 Tabla de posiciones y Cuadro de Honor -->
+      <article class="panel eval-seg-card" id="evalSegHonorPanel">
+        <div class="eval-seg-card-head">
+          <div>
+            <h3>🏆 Tabla de posiciones y Cuadro de Honor</h3>
+            <span class="muted" style="font-size: 11.5px;">${escapeHtml(hr.statusReason)}</span>
+          </div>
+          <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+            <span class="eval-seg-badge ${hr.status === 'definitivo' ? 'is-definitive' : 'is-provisional'}">${hr.statusLabel}</span>
+            <button type="button" class="btn small" data-action="eval-toggle-honor-precision" title="Alternar decimales exactos en el Cuadro de Honor">
+              ${evalState.honorRollHighPrecision ? 'Ver 3 dec.' : 'Ver 4 dec.'}
+            </button>
+          </div>
+        </div>
+        <div class="eval-honor-grid" style="margin-bottom: 12px;">${top3CardsHtml}</div>
+        <div class="eval-seg-ranking-wrap">
+          <table class="eval-tracking-table eval-seg-ranking-table">
+            <thead>
+              <tr>
+                <th style="width: 96px; text-align: center;">Posición</th>
+                <th style="width: 60px; text-align: center;">No.</th>
+                <th>Nombre del alumno</th>
+                <th style="text-align: center;">Promedio general</th>
+                <th style="width: 110px; text-align: center;">Estado</th>
+              </tr>
+            </thead>
+            <tbody>${rankingRowsHtml}</tbody>
+          </table>
+        </div>
+      </article>
+
+      <!-- 5.5 Tareas y actividades + 5.6 Conducta y participación -->
+      <div class="eval-seg-two-col">
+        <article class="panel eval-seg-card">
+          <div class="eval-seg-card-head">
+            <h3>📝 Tareas y actividades académicas</h3>
+            <span class="eval-seg-badge is-neutral">${tsk.compliancePct !== null ? `Cumplimiento ${fmtPct(tsk.compliancePct)}` : 'Sin entregas evaluadas'}</span>
+          </div>
+          <div class="eval-seg-mini-metrics">
+            <div class="eval-seg-mini-box"><span>Tareas creadas</span><b>${tsk.registeredTasks}</b></div>
+            <div class="eval-seg-mini-box"><span>Act. en clase</span><b>${tsk.registeredActivities}</b></div>
+            <div class="eval-seg-mini-box"><span>Entregadas</span><b style="color:#15803d;">${tsk.entregadas}</b></div>
+            <div class="eval-seg-mini-box"><span>Incompletas</span><b style="color:#b45309;">${tsk.incompletas}</b></div>
+            <div class="eval-seg-mini-box"><span>Fuera de tiempo</span><b style="color:#c2410c;">${tsk.tarde}</b></div>
+            <div class="eval-seg-mini-box"><span>No entregadas</span><b style="color:#b91c1c;">${tsk.noEntregadas}</b></div>
+            <div class="eval-seg-mini-box"><span>Pend. revisión</span><b style="color:#475569;">${tsk.pendientes}</b></div>
+            <div class="eval-seg-mini-box"><span>% Cumplimiento</span><b class="text-teal">${fmtPct(tsk.compliancePct)}</b></div>
+          </div>
+          <p class="muted eval-seg-footnote">
+            Distingue las tareas creadas (${tsk.registeredTasks}) de las entregas registradas por alumno (${tsk.totalEvaluadas} evaluadas, sin duplicar).
+          </p>
+        </article>
+
+        <article class="panel eval-seg-card">
+          <div class="eval-seg-card-head">
+            <h3>🤝 Conducta y participación</h3>
+            <span class="eval-seg-badge is-neutral">Registros del trimestre</span>
+          </div>
+          <div class="eval-seg-cp-grid">
+            <div class="eval-seg-cp-block">
+              <div class="eval-seg-cp-head">
+                <strong>Conducta</strong>
+                <span>${cond.total > 0 ? `${fmtPct(cond.avgPct)} (${cond.total} reg.)` : 'Sin registros suficientes'}</span>
+              </div>
+              ${cond.total > 0 ? `
+                <div class="eval-seg-cp-pills">
+                  <span class="eval-seg-cp-pill is-good">Excelente: <b>${cond.excelente}</b> (${Math.round((cond.excelente / cond.total) * 100)}%)</span>
+                  <span class="eval-seg-cp-pill is-mid">Adecuada: <b>${cond.adecuada}</b> (${Math.round((cond.adecuada / cond.total) * 100)}%)</span>
+                  <span class="eval-seg-cp-pill is-warn">Requiere apoyo: <b>${cond.requiereApoyo}</b> (${Math.round((cond.requiereApoyo / cond.total) * 100)}%)</span>
+                </div>
+              ` : '<p class="muted" style="margin:6px 0 0; font-size:12px;">Sin registros suficientes de conducta en este trimestre.</p>'}
+            </div>
+            <div class="eval-seg-cp-block">
+              <div class="eval-seg-cp-head">
+                <strong>Participación</strong>
+                <span>${part.total > 0 ? `${fmtPct(part.avgPct)} (${part.total} reg.)` : 'Sin registros suficientes'}</span>
+              </div>
+              ${part.total > 0 ? `
+                <div class="eval-seg-cp-pills">
+                  <span class="eval-seg-cp-pill is-good">Alta: <b>${part.alta}</b> (${Math.round((part.alta / part.total) * 100)}%)</span>
+                  <span class="eval-seg-cp-pill is-mid">Media: <b>${part.media}</b> (${Math.round((part.media / part.total) * 100)}%)</span>
+                  <span class="eval-seg-cp-pill is-warn">Nula: <b>${part.nula}</b> (${Math.round((part.nula / part.total) * 100)}%)</span>
+                </div>
+              ` : '<p class="muted" style="margin:6px 0 0; font-size:12px;">Sin registros suficientes de participación en este trimestre.</p>'}
+            </div>
+          </div>
+        </article>
+      </div>
+    `;
+  }
+
   function renderTrackingPanel() {
     ensureClosureModalsInDom();
-    ensureTrackingToolbarInDom();
-    updateTrackingStats();
-    renderHonorRollSection();
-    renderTrackingTable();
+    renderSeguimientoStatisticalReport(evalState.trimester);
   }
 
   /**
@@ -4497,6 +5448,10 @@
       renderTrimesterSelector();
       renderTrackingPanel();
       renderSecondaryRecords();
+      ensureAttendanceForTrimester(evalState.trimester, false);
+      if (evalState.activeTab === 'captura-grupal') renderCapturaGrupal();
+      if (evalState.activeTab === 'captura-individual') renderCapturaIndividual();
+      if (evalState.activeTab === 'resumen-general') renderResumenGeneralTab();
 
       if (typeof toast === 'function') {
         const reauthMsg = invalidatedAuthCount > 0
@@ -5076,6 +6031,287 @@
         status: num === 0 ? 'CERO_REGISTRADO' : 'VALIDO',
         score: num * 10,
         normalized10: num
+      };
+    },
+
+    /**
+     * TÍTULO: Construcción del conjunto depurado de registros de Pase de lista del trimestre
+     * NOMBRE TÉCNICO: getTrimesterAttendanceDataset
+     * FECHA DE CREACIÓN: 05/12/2026
+     * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+     * QUÉ HACE:
+     *   Reúne los registros de asistencia (A, F, R, J) pertenecientes exclusivamente al rango [inicio, fin]
+     *   del trimestre solicitado desde la caché mensual (getMonthAttendanceGrid) o state.attendance,
+     *   excluyendo fines de semana, días inhábiles/sin clases y registros fuera de ciclo, sin duplicar fechas.
+     * PARA QUÉ SIRVE:
+     *   Alimentar con una sola fuente de verdad tanto el Panel de seguimiento como los rubros dinámicos
+     *   de Asistencia y Puntualidad del motor de cálculo.
+     * POR QUÉ SE CREÓ:
+     *   Garantizar consistencia estricta con las reglas oficiales A/F/R/J de Pase de lista y evitar que
+     *   días sin clases o días sin registro se interpreten como faltas.
+     * PARÁMETROS: @param {number} [trimester=evalState.trimester] Trimestre escolar.
+     * RESULTADO: @return {{ effectiveDates: Set<string>, byStudent: Object, noClassDates: Set<string>, hasAnySource: boolean }}
+     * DEPENDENCIAS: evalState, normalizeIsoDate, getTrimesterMonthKeys.
+     * HISTORIAL: - 05/12/2026 (Modificación funcional — Etapa 7B): Creación inicial.
+     */
+    getTrimesterAttendanceDataset(trimester = evalState.trimester) {
+      const t = Number(trimester) || 1;
+      const pInfo = evalState.config?.periodos?.[t];
+      const pStart = normalizeIsoDate(pInfo?.inicio);
+      const pEnd = normalizeIsoDate(pInfo?.fin);
+      const gs = (typeof state !== 'undefined' && state) ? state : (window.state || {});
+
+      const noClassDates = new Set();
+      const validDayMeta = new Map(); // isoDate -> { isWeekend, noClass, isOutsideCycle }
+      const byStudent = {}; // studentId -> { [isoDate]: 'A'|'F'|'R'|'J' }
+      const effectiveDates = new Set();
+      let hasAnySource = false;
+
+      const isDateInRange = (iso) => {
+        if (!iso) return false;
+        if (pStart && iso < pStart) return false;
+        if (pEnd && iso > pEnd) return false;
+        return true;
+      };
+
+      const isWeekendIso = (iso) => {
+        const parts = String(iso || '').split('-').map(Number);
+        if (parts.length !== 3 || parts.some(isNaN)) return false;
+        const d = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2]));
+        const dow = d.getUTCDay();
+        return dow === 0 || dow === 6;
+      };
+
+      const ingestDayList = (daysArr) => {
+        if (!Array.isArray(daysArr)) return;
+        hasAnySource = true;
+        daysArr.forEach(d => {
+          const iso = normalizeIsoDate(d?.date || d?.fecha);
+          if (!iso || !isDateInRange(iso)) return;
+          const isNo = Boolean(d?.noClass || d?.isNoClass || d?.sinClases || d?.inhabil);
+          const isWk = Boolean(d?.isWeekend);
+          const isOut = Boolean(d?.isOutsideCycle);
+          validDayMeta.set(iso, { isWeekend: isWk, noClass: isNo, isOutsideCycle: isOut });
+          if (isNo || isWk || isOut) noClassDates.add(iso);
+        });
+      };
+
+      const ingestRecord = (studentId, rawDate, rawStatus) => {
+        const iso = normalizeIsoDate(rawDate);
+        if (!iso || !isDateInRange(iso)) return;
+        const st = String(rawStatus || '').trim().toUpperCase();
+        if (!['A', 'F', 'R', 'J'].includes(st)) return;
+        const meta = validDayMeta.get(iso);
+        if (meta) {
+          if (meta.noClass || meta.isWeekend || meta.isOutsideCycle) return;
+        } else if (noClassDates.has(iso) || isWeekendIso(iso)) {
+          return;
+        }
+        const sId = String(studentId);
+        if (!byStudent[sId]) byStudent[sId] = {};
+        byStudent[sId][iso] = st;
+        effectiveDates.add(iso);
+      };
+
+      // 1. Fuentes mensuales en caché (getMonthAttendanceGrid) y state.attendanceMonthlyGrids
+      const months = getTrimesterMonthKeys(t);
+      const grids = [];
+      months.forEach(mk => {
+        if (evalState.attendanceMonthlyCache?.[mk]) grids.push(evalState.attendanceMonthlyCache[mk]);
+        else if (gs.attendanceMonthlyGrids?.[mk]) grids.push(gs.attendanceMonthlyGrids[mk]);
+      });
+
+      // También respetar días inhábiles explícitos si vienen en state.attendance
+      const rawNoClass = gs.attendance?.noClassDates || gs.attendance?.diasSinClases || gs.noClassDates;
+      if (Array.isArray(rawNoClass)) {
+        rawNoClass.forEach(d => {
+          const iso = normalizeIsoDate(typeof d === 'string' ? d : (d?.date || d?.fecha));
+          if (iso) noClassDates.add(iso);
+        });
+      }
+
+      grids.forEach(grid => {
+        ingestDayList(grid.days);
+      });
+      grids.forEach(grid => {
+        if (grid.records && typeof grid.records === 'object' && !Array.isArray(grid.records)) {
+          hasAnySource = true;
+          Object.entries(grid.records).forEach(([sId, dateMap]) => {
+            if (!dateMap || typeof dateMap !== 'object') return;
+            Object.entries(dateMap).forEach(([iso, rec]) => {
+              const status = (rec && typeof rec === 'object') ? rec.status : rec;
+              ingestRecord(sId, iso, status);
+            });
+          });
+        }
+      });
+
+      // 2. Fuentes directas en state.attendance / state.attendanceRecords (compatibilidad y pruebas sintéticas)
+      const directDays = gs.attendance?.days;
+      if (Array.isArray(directDays)) ingestDayList(directDays);
+
+      const directRecords = gs.attendanceRecords || gs.attendance?.records;
+      if (Array.isArray(directRecords)) {
+        hasAnySource = true;
+        directRecords.forEach(r => {
+          if (!r) return;
+          if (r.noClass || r.isNoClass || r.sinClases) {
+            const iso = normalizeIsoDate(r.date || r.fecha);
+            if (iso) noClassDates.add(iso);
+            return;
+          }
+          ingestRecord(r.studentId || r.alumnoId, r.date || r.fecha, r.status || r.estado);
+        });
+      } else if (directRecords && typeof directRecords === 'object') {
+        hasAnySource = true;
+        Object.entries(directRecords).forEach(([sId, dateMap]) => {
+          if (!dateMap || typeof dateMap !== 'object') return;
+          Object.entries(dateMap).forEach(([iso, rec]) => {
+            const status = (rec && typeof rec === 'object') ? rec.status : rec;
+            ingestRecord(sId, iso, status);
+          });
+        });
+      }
+
+      // Depurar cualquier registro cuya fecha resultara marcada posteriormente como día sin clases
+      if (noClassDates.size > 0) {
+        Object.keys(byStudent).forEach(sId => {
+          Object.keys(byStudent[sId]).forEach(iso => {
+            if (noClassDates.has(iso)) delete byStudent[sId][iso];
+          });
+        });
+        noClassDates.forEach(iso => effectiveDates.delete(iso));
+      }
+
+      return { effectiveDates, byStudent, noClassDates, hasAnySource };
+    },
+
+    /**
+     * TÍTULO: Estadísticas individuales de asistencia y puntualidad del trimestre
+     * NOMBRE TÉCNICO: calculateStudentAttendanceStats
+     * FECHA DE CREACIÓN: 05/12/2026
+     * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+     * QUÉ HACE: Contabiliza A, R, F, J del alumno en días efectivos del trimestre (sin inventar faltas).
+     * RESULTADO: @return {{ A:number, F:number, R:number, J:number, attended:number, absent:number, totalDays:number, attendancePct:number|null, punctualityPct:number|null }}
+     * HISTORIAL: - 05/12/2026 (Modificación funcional — Etapa 7B): Creación inicial.
+     */
+    calculateStudentAttendanceStats(studentId, trimester = evalState.trimester, prebuiltDataset = null) {
+      const ds = prebuiltDataset || this.getTrimesterAttendanceDataset(trimester);
+      const map = ds.byStudent[String(studentId)] || {};
+      const counts = { A: 0, F: 0, R: 0, J: 0 };
+      Object.values(map).forEach(st => {
+        if (Object.prototype.hasOwnProperty.call(counts, st)) counts[st]++;
+      });
+      const attended = counts.A + counts.R;
+      const absent = counts.F + counts.J;
+      const totalDays = attended + absent;
+      return {
+        ...counts,
+        attended,
+        absent,
+        totalDays,
+        attendancePct: totalDays > 0 ? (attended / totalDays) * 100 : null,
+        punctualityPct: attended > 0 ? (counts.A / attended) * 100 : null
+      };
+    },
+
+    /**
+     * TÍTULO: Estadísticas grupales de asistencia y puntualidad del trimestre
+     * NOMBRE TÉCNICO: calculateGroupAttendanceStats
+     * FECHA DE CREACIÓN: 05/12/2026
+     * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+     * QUÉ HACE: Agrega asistencias (A+R), inasistencias (F+J), retardos (R), justificadas (J) y días
+     *   efectivos de clases del grupo autorizado en el trimestre seleccionado.
+     * RESULTADO: @return {Object}
+     * HISTORIAL: - 05/12/2026 (Modificación funcional — Etapa 7B): Creación inicial.
+     */
+    calculateGroupAttendanceStats(trimester = evalState.trimester) {
+      const ds = this.getTrimesterAttendanceDataset(trimester);
+      const students = getStudentsList() || [];
+      let totalA = 0;
+      let totalF = 0;
+      let totalR = 0;
+      let totalJ = 0;
+      const activeIds = new Set(students.map(s => String(s.id)));
+
+      const idsToCount = activeIds.size > 0 ? Array.from(activeIds) : Object.keys(ds.byStudent);
+      idsToCount.forEach(sId => {
+        const st = this.calculateStudentAttendanceStats(sId, trimester, ds);
+        totalA += st.A;
+        totalF += st.F;
+        totalR += st.R;
+        totalJ += st.J;
+      });
+
+      const totalAttended = totalA + totalR;
+      const totalAbsent = totalF + totalJ;
+      const totalRecords = totalAttended + totalAbsent;
+      return {
+        effectiveDaysCount: ds.effectiveDates.size,
+        noClassExcludedCount: ds.noClassDates.size,
+        totalA,
+        totalF,
+        totalR,
+        totalJ,
+        totalAttended,
+        totalAbsent,
+        totalRecords,
+        attendancePct: totalRecords > 0 ? (totalAttended / totalRecords) * 100 : null,
+        punctualityPct: totalAttended > 0 ? (totalA / totalAttended) * 100 : null,
+        hasData: totalRecords > 0
+      };
+    },
+
+    /**
+     * TÍTULO: Cálculo del criterio ponderable de Asistencia basado en Pase de lista
+     * NOMBRE TÉCNICO: calculateAttendanceCriterion
+     * FECHA DE CREACIÓN: 05/12/2026
+     * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+     * QUÉ HACE:
+     *   Aplica la regla vigente de Carpeta Académica (AttendanceLegacy.gs.txt: asistencias = A + R,
+     *   total = A + R + F + J) para calcular el porcentaje de asistencia y su equivalente en escala 0-10.
+     *   Cuando no existen registros en el trimestre devuelve SIN_INFORMACION sin convertir en cero.
+     * RESULTADO: @return {{ status: string, score: number|null, normalized10: number|null, stats: Object }}
+     * HISTORIAL: - 05/12/2026 (Modificación funcional — Etapa 7B): Creación inicial.
+     */
+    calculateAttendanceCriterion(studentId, trimester = evalState.trimester, prebuiltDataset = null) {
+      const stats = this.calculateStudentAttendanceStats(studentId, trimester, prebuiltDataset);
+      if (stats.totalDays === 0) {
+        return { status: 'SIN_INFORMACION', score: null, normalized10: null, stats };
+      }
+      const score = stats.attendancePct;
+      const normalized10 = score / 10;
+      return {
+        status: normalized10 === 0 ? 'CERO_REGISTRADO' : 'VALIDO',
+        score,
+        normalized10,
+        stats
+      };
+    },
+
+    /**
+     * TÍTULO: Cálculo del criterio ponderable de Puntualidad basado en Pase de lista
+     * NOMBRE TÉCNICO: calculatePunctualityCriterion
+     * FECHA DE CREACIÓN: 05/12/2026
+     * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+     * QUÉ HACE:
+     *   Calcula la proporción de asistencias puntuales (A) sobre días asistidos (A + R) en el periodo,
+     *   normalizada a escala 0-10. Si el alumno no tiene días asistidos registrados devuelve SIN_INFORMACION.
+     * RESULTADO: @return {{ status: string, score: number|null, normalized10: number|null, stats: Object }}
+     * HISTORIAL: - 05/12/2026 (Modificación funcional — Etapa 7B): Creación inicial.
+     */
+    calculatePunctualityCriterion(studentId, trimester = evalState.trimester, prebuiltDataset = null) {
+      const stats = this.calculateStudentAttendanceStats(studentId, trimester, prebuiltDataset);
+      if (stats.attended === 0) {
+        return { status: 'SIN_INFORMACION', score: null, normalized10: null, stats };
+      }
+      const score = stats.punctualityPct;
+      const normalized10 = score / 10;
+      return {
+        status: normalized10 === 0 ? 'CERO_REGISTRADO' : 'VALIDO',
+        score,
+        normalized10,
+        stats
       };
     },
 
@@ -6241,6 +7477,10 @@
       });
     }
 
+    const attendanceDataset = EvaluacionEngine.getTrimesterAttendanceDataset(t);
+    const attendanceRes = EvaluacionEngine.calculateAttendanceCriterion(studentId, t, attendanceDataset);
+    const punctualityRes = EvaluacionEngine.calculatePunctualityCriterion(studentId, t, attendanceDataset);
+
     const subjects = {};
     let allAuthorized = true;
 
@@ -6279,8 +7519,8 @@
         examen: examRes,
         conducta: conductRes,
         participacion: partRes,
-        asistencia: { status: 'PENDIENTE', score: null, normalized10: null },
-        puntualidad: { status: 'PENDIENTE', score: null, normalized10: null }
+        asistencia: attendanceRes,
+        puntualidad: punctualityRes
       };
 
       const manualAdjustment = (fieldData.adjustedGrade !== null && fieldData.adjustedGrade !== undefined) ? {
@@ -6360,17 +7600,15 @@
     const tabEl = document.getElementById('evalTabCapturaGrupal');
     if (!tabEl) return;
 
-    // 1. Reorganizar fila superior: 4 secciones limpias (sin «Vista A..D») + botones compactos T1 | T2 | T3 en la misma fila
+    // 1. Reorganizar fila superior: 3 secciones limpias de trabajo (Resumen general ahora es pestaña principal) + T1 | T2 | T3
     const topToolbar = tabEl.querySelector('.eval-grupal-toolbar-top');
     const selector = tabEl.querySelector('.eval-subview-selector');
-    if (selector && !selector.dataset.v7bRedesign) {
+    if (selector && !selector.dataset.v7bThreeSections) {
       selector.dataset.v7bRedesign = '1';
+      selector.dataset.v7bThreeSections = '1';
       selector.innerHTML = `
         <button class="btn small active" data-action="eval-set-grupal-subview" data-subview="criterios" title="Captura rápida por campo formativo (todos los rubros activos o rubro específico como Examen escrito)">
           📊 Calificaciones por campo
-        </button>
-        <button class="btn small" data-action="eval-set-grupal-subview" data-subview="resumen" title="Centro de revisión, autorización, Cuadro de Honor e impresión">
-          📋 Resumen general
         </button>
         <button class="btn small" data-action="eval-set-grupal-subview" data-subview="desempeno" title="Matriz de captura grupal de los 23 indicadores de desempeño integral">
           ⭐ Desempeño integral
@@ -6873,10 +8111,12 @@
     const t = evalState.trimester;
     ensureGrupalToolbarStructure(t);
 
-    // Compatibilidad hacia atrás: redirigir cualquier referencia legacy 'examenes' a Vista A con Examen escrito
+    // Compatibilidad hacia atrás: redirigir 'examenes' a Calificaciones con Examen escrito y 'resumen' a 'criterios'
     if (evalState.grupalSubview === 'examenes') {
       evalState.grupalSubview = 'criterios';
       evalState.grupalQuickRubric = 'examen-4-campos';
+    } else if (evalState.grupalSubview === 'resumen') {
+      evalState.grupalSubview = 'criterios';
     }
     const subview = evalState.grupalSubview || 'criterios';
 
@@ -7565,7 +8805,14 @@
           </td>
           ${criteriaCells}
           <td style="text-align: center; font-weight: 800; color: var(--navy);" data-role="row-exact-cell">
-            <div class="${!sub.isComplete ? 'is-pending-text' : ''}">${exactVal}</div>
+            <button type="button"
+                    class="eval-exact-breakdown-trigger ${!sub.isComplete ? 'is-pending-text' : ''}"
+                    data-action="eval-open-grade-breakdown"
+                    data-student-id="${escapeHtml(String(s.id))}"
+                    data-subject="${escapeHtml(subject)}"
+                    title="Consultar desglose ponderado de ${escapeHtml(subject)} para ${name}">
+              ${exactVal}
+            </button>
             ${exactSub}
           </td>
           <td style="text-align: center; font-weight: 800; color: ${sub.scaleReview?.requiresReview ? '#b45309' : (sub.isAuthorized ? '#15803d' : 'var(--teal)')};" data-role="row-official-cell">
@@ -7671,34 +8918,602 @@
   }
 
   /**
-   * TÍTULO: Renderizado de Resumen General — Centro de revisión, autorización, Cuadro de Honor e impresión
+   * TÍTULO: Verificación estricta de sincronización del trimestre con Google Sheets
+   * NOMBRE TÉCNICO: isTrimesterSyncedWithGoogleSheets
+   * FECHA DE CREACIÓN: 05/12/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+   * QUÉ HACE:
+   *   Comprueba que no existan cambios locales pendientes de sincronizar (configuración, actividades,
+   *   calificaciones, desempeño o mensajes del trimestre) y que exista confirmación real del servidor.
+   * PARA QUÉ SIRVE:
+   *   Impedir que un informe se marque como Completo o listo para entrega si solo existe en borrador local.
+   * POR QUÉ SE CREÓ:
+   *   Cumplir la separación estricta entre guardado local y sincronización efectiva (Secciones 7.4, 8 y 9).
+   * PARÁMETROS: @param {number} [trimester=evalState.trimester] Trimestre escolar.
+   * RESULTADO: @return {boolean}
+   * DEPENDENCIAS: evalState, getTrimesterKey, EvalSyncEngine.
+   * HISTORIAL: - 05/12/2026 (Modificación funcional — Etapa 7B): Creación inicial.
+   */
+  function isTrimesterSyncedWithGoogleSheets(trimester = evalState.trimester) {
+    const t = Number(trimester) || 1;
+    if (
+      evalState.hasUnsavedChanges ||
+      evalState.hasUnsavedActivityChanges ||
+      evalState.hasUnsavedCaptura ||
+      evalState.hasUnsavedDesempeno ||
+      evalState.hasUnsavedMensajes
+    ) {
+      return false;
+    }
+
+    const tTag = `_T${t}_`;
+    const hasDirtyCaptura = Object.entries(evalState.capturaStore || {}).some(([k, v]) => k.includes(tTag) && v && v.isDirty === true);
+    if (hasDirtyCaptura) return false;
+    const hasDirtyDesemp = Object.values(evalState.desempenoStore?.[t] || {}).some(v => v && v.isDirty === true);
+    if (hasDirtyDesemp) return false;
+    const hasDirtyMsg = Object.values(evalState.mensajesStore?.[t] || {}).some(v => v && v.isDirty === true);
+    if (hasDirtyMsg) return false;
+
+    const scopeKey = getTrimesterKey(t);
+    const confirmed = evalState.serverConfirmedBundleByScope?.[scopeKey] || null;
+    const syncedByEngine = typeof EvalSyncEngine !== 'undefined' && (EvalSyncEngine.status === 'guardado_servidor' || EvalSyncEngine.status === 'recuperado_servidor');
+    return Boolean(confirmed || syncedByEngine);
+  }
+
+  /**
+   * TÍTULO: Evaluación integral de preparación de informe por alumno (7 requisitos obligatorios)
+   * NOMBRE TÉCNICO: evaluateStudentReportReadiness
+   * FECHA DE CREACIÓN: 05/12/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+   * QUÉ HACE:
+   *   Valida las 7 condiciones obligatorias para determinar si el informe del alumno está «Completo»
+   *   o «Incompleto»: 4 campos completos, sin criterios obligatorios pendientes, 4 campos autorizados
+   *   en escala oficial, 23 indicadores de desempeño valorados y revisados, 3 mensajes familiares
+   *   completos (<= 245 c/u), evaluación cerrada y sincronización confirmada con Google Sheets.
+   * PARA QUÉ SIRVE:
+   *   Unificar el estado general en Resumen general y la elegibilidad de entrega exclusivamente grupal.
+   * POR QUÉ SE CREÓ:
+   *   Evitar que un alumno parezca listo solo por tener 4 calificaciones capturadas sin validar todo lo demás.
+   * PARÁMETROS:
+   *   @param {string} studentId Identificador oficial del alumno.
+   *   @param {number} [trimester=evalState.trimester] Trimestre escolar.
+   *   @param {boolean} [trimesterSyncedOverride] Bandera precalculada de sincronización del trimestre.
+   * RESULTADO: @return {Object} Estado detallado y lista explícita de motivos pendientes.
+   * DEPENDENCIAS: calculateStudentFullEvaluation, DesempenoEngine, getStudentClosureStatus,
+   *   getStudentAuthorizationLockState, getStudentJointAuthorizationState, isTrimesterSyncedWithGoogleSheets.
+   * HISTORIAL: - 05/12/2026 (Modificación funcional — Etapa 7B): Creación inicial.
+   */
+  function evaluateStudentReportReadiness(studentId, trimester = evalState.trimester, trimesterSyncedOverride = null) {
+    const t = Number(trimester) || 1;
+    const evalData = calculateStudentFullEvaluation(studentId, t);
+    const desemp = DesempenoEngine.getStudentEvaluation(studentId, t);
+    const msg = DesempenoEngine.getStudentMessage(studentId, t);
+    const cStatus = getStudentClosureStatus(studentId, t);
+    const lockState = getStudentAuthorizationLockState(studentId, t);
+    const jointState = getStudentJointAuthorizationState(studentId, t, evalData);
+    const isSynced = (typeof trimesterSyncedOverride === 'boolean') ? trimesterSyncedOverride : isTrimesterSyncedWithGoogleSheets(t);
+
+    const missingFields = [];
+    const pendingCriteriaFields = [];
+    const unauthorizedFields = [];
+    let anyReviewNeeded = false;
+    let exactSum = 0;
+    let officialSum = 0;
+    let all4AuthorizedValid = true;
+
+    EVAL_FIELDS.forEach(f => {
+      const sub = evalData.subjects[f];
+      const needsRev = Boolean(sub?.scaleReview?.requiresReview);
+      if (needsRev) anyReviewNeeded = true;
+      if (!sub || !sub.isComplete) {
+        missingFields.push(f);
+        if (sub && (sub.hasPending || sub.hasMissingInfo)) pendingCriteriaFields.push(f);
+      }
+      const hasAuthValid = Boolean(sub && sub.isAuthorized && !needsRev && sub.exactAuthorizedGrade !== null && sub.officialGrade !== null);
+      if (hasAuthValid) {
+        exactSum += Number(sub.exactAuthorizedGrade);
+        officialSum += Number(sub.officialGrade);
+      } else {
+        all4AuthorizedValid = false;
+        if (sub && sub.isComplete && !sub.isAuthorized) unauthorizedFields.push(f);
+      }
+    });
+
+    const missingReasons = [];
+    if (missingFields.length > 0) {
+      missingReasons.push(missingFields.length === 1 ? `Falta campo ${missingFields[0]}` : `Faltan ${missingFields.length} campos formativos`);
+    }
+    if (pendingCriteriaFields.length > 0) {
+      missingReasons.push('Criterios obligatorios pendientes');
+    }
+    if (anyReviewNeeded) {
+      missingReasons.push('Calificación requiere revisión de escala oficial');
+    } else if (unauthorizedFields.length > 0) {
+      missingReasons.push(`Falta autorizar ${unauthorizedFields.length} campo(s)`);
+    }
+    if (!desemp.isComplete) {
+      missingReasons.push(`Faltan ${23 - desemp.completedCount} indicadores de desempeño`);
+    } else if (desemp.isReviewed === false) {
+      missingReasons.push('Desempeño integral pendiente de revisión');
+    }
+    if (msg.anyOverLimit) {
+      missingReasons.push('Mensaje familiar excede 245 caracteres');
+    } else if (!msg.isAllThreeComplete) {
+      const faltanMsg = 3 - msg.filledCount;
+      missingReasons.push(faltanMsg === 1 ? 'Falta 1 mensaje familiar' : `Faltan ${faltanMsg} mensajes familiares`);
+    }
+    if (cStatus?.isCorrection) {
+      missingReasons.push('En corrección (pendiente de nuevo cierre)');
+    } else if (!cStatus?.isClosed) {
+      missingReasons.push('Pendiente de cierre trimestral');
+    }
+    if (!isSynced) {
+      missingReasons.push('Pendiente de sincronizar con Google Sheets');
+    }
+
+    const isComplete = missingReasons.length === 0;
+
+    return {
+      studentId: String(studentId),
+      isComplete,
+      statusLabel: isComplete ? 'Completo' : 'Incompleto',
+      missingReasons,
+      primaryReason: missingReasons[0] || '',
+      evalData,
+      desemp,
+      msg,
+      cStatus,
+      lockState,
+      jointState,
+      missingFields,
+      unauthorizedFields,
+      anyReviewNeeded,
+      all4AuthorizedValid,
+      exactAvgVal: all4AuthorizedValid ? (exactSum / 4) : null,
+      officialAvgVal: all4AuthorizedValid ? (officialSum / 4) : null,
+      isSynced
+    };
+  }
+
+  /**
+   * TÍTULO: Evaluación de preparación para entrega exclusivamente grupal a tutores
+   * NOMBRE TÉCNICO: evaluateGroupDeliveryReadiness
+   * FECHA DE CREACIÓN: 05/12/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+   * QUÉ HACE:
+   *   Evalúa al 100% del padrón autorizado (sin alteración por filtros visuales ni constantes fijas)
+   *   para calcular alumnos completos, incompletos, porcentaje de avance y estado del botón único
+   *   «Enviar calificaciones a tutores» (bloqueado gris vs preparado verde protegido en Etapa 7B).
+   * PARA QUÉ SIRVE:
+   *   Garantizar que nunca existan entregas parciales ni individuales y exigir integridad total del grupo.
+   * POR QUÉ SE CREÓ:
+   *   Implementar la regla obligatoria de entrega exclusivamente grupal de la Sección 8.
+   * PARÁMETROS: @param {number} [trimester=evalState.trimester] Trimestre escolar.
+   * RESULTADO: @return {Object}
+   * DEPENDENCIAS: getStudentsList, isTrimesterSyncedWithGoogleSheets, evaluateStudentReportReadiness.
+   * HISTORIAL: - 05/12/2026 (Modificación funcional — Etapa 7B): Creación inicial.
+   */
+  function evaluateGroupDeliveryReadiness(trimester = evalState.trimester) {
+    const t = Number(trimester) || 1;
+    const allStudents = getStudentsList() || [];
+    const totalStudents = allStudents.length;
+    const isSynced = isTrimesterSyncedWithGoogleSheets(t);
+    const byStudentId = {};
+
+    let completeCount = 0;
+    let incompleteCount = 0;
+    let missingGradesCount = 0;
+    let pendingAuthCount = 0;
+    let pendingDesempCount = 0;
+    let pendingMsgCount = 0;
+    let pendingCloseCount = 0;
+
+    allStudents.forEach(s => {
+      const r = evaluateStudentReportReadiness(s.id, t, isSynced);
+      byStudentId[String(s.id)] = r;
+      if (r.isComplete) {
+        completeCount++;
+      } else {
+        incompleteCount++;
+        if (r.missingFields.length > 0) missingGradesCount++;
+        if (r.unauthorizedFields.length > 0 || r.anyReviewNeeded) pendingAuthCount++;
+        if (!r.desemp.isComplete || r.desemp.isReviewed === false) pendingDesempCount++;
+        if (!r.msg.isAllThreeComplete) pendingMsgCount++;
+        if (!r.cStatus?.isClosed || r.cStatus?.isCorrection) pendingCloseCount++;
+      }
+    });
+
+    const progressPct = totalStudents > 0 ? Math.round((completeCount / totalStudents) * 100) : 0;
+    const isReadyForDelivery = Boolean(totalStudents > 0 && completeCount === totalStudents && isSynced);
+
+    let blockReason = '';
+    if (totalStudents === 0) {
+      blockReason = 'Sin padrón autorizado cargado.';
+    } else if (!isReadyForDelivery) {
+      const details = [];
+      if (missingGradesCount > 0) details.push(`${missingGradesCount} con calif. pendientes`);
+      if (pendingAuthCount > 0) details.push(`${pendingAuthCount} sin autorizar`);
+      if (pendingDesempCount > 0) details.push(`${pendingDesempCount} con desempeño pendiente`);
+      if (pendingMsgCount > 0) details.push(`${pendingMsgCount} con mensajes pendientes`);
+      if (pendingCloseCount > 0) details.push(`${pendingCloseCount} sin cierre`);
+      if (!isSynced) details.push('pendiente sincronizar con Google Sheets');
+      blockReason = incompleteCount > 0
+        ? `Faltan ${incompleteCount} de ${totalStudents} alumnos por completar (${details.join(', ')}).`
+        : 'Pendiente de sincronización confirmada con Google Sheets.';
+    }
+
+    return {
+      trimester: t,
+      totalStudents,
+      completeCount,
+      incompleteCount,
+      progressPct,
+      isSynced,
+      isReadyForDelivery,
+      blockReason,
+      byStudentId
+    };
+  }
+
+  /**
+   * TÍTULO: Ventana contextual de desglose ponderado de calificación (reutiliza el motor existente)
+   * NOMBRE TÉCNICO: openGradeBreakdownModal
+   * FECHA DE CREACIÓN: 05/12/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+   * QUÉ HACE:
+   *   Muestra en un modal accesible el desglose ponderado completo de un alumno (rubros activos,
+   *   ponderación %, calificación 0–10, % obtenido, aportación, origen/estado, exactas vs oficial,
+   *   ajustes docentes y estado de cierre/autorización) con selector de los 4 campos formativos.
+   * PARA QUÉ SIRVE:
+   *   Sustituir la antigua pestaña redundante «Cálculo preliminar» por una consulta contextual ágil
+   *   desde Captura grupal, Captura individual y Resumen general.
+   * POR QUÉ SE CREÓ:
+   *   Reutilizar renderWeightedBreakdownRowsHtml y preservar toda la transparencia del cálculo.
+   * PARÁMETROS:
+   *   @param {string} studentId Identificador del alumno.
+   *   @param {string} [subject='Lenguajes'] Campo formativo inicial.
+   *   @param {number} [trimester=evalState.trimester] Trimestre escolar.
+   * RESULTADO: @return {void}
+   * DEPENDENCIAS: calculateStudentFullEvaluation, renderWeightedBreakdownRowsHtml, evaluateStudentReportReadiness.
+   * HISTORIAL: - 05/12/2026 (Modificación funcional — Etapa 7B): Creación inicial.
+   */
+  function openGradeBreakdownModal(studentId, subject = 'Lenguajes', trimester = evalState.trimester) {
+    const t = Number(trimester) || 1;
+    const student = (getStudentsList() || []).find(s => String(s.id) === String(studentId));
+    if (!student) return;
+
+    let modal = document.getElementById('evalGradeBreakdownModal');
+    if (!modal) {
+      modal = document.createElement('div');
+      modal.id = 'evalGradeBreakdownModal';
+      modal.className = 'eval-modal-backdrop';
+      modal.style.display = 'none';
+      document.body.appendChild(modal);
+    }
+
+    const activeSubject = EVAL_FIELDS.includes(subject) ? subject : EVAL_FIELDS[0];
+    const readiness = evaluateStudentReportReadiness(student.id, t);
+    const evalData = readiness.evalData;
+    const sub = evalData.subjects[activeSubject];
+    const percentages = evalState.config?.porcentajes?.[t] || {};
+    const num = resolveOfficialListNumber(student);
+    const sName = resolveStudentDisplayName(student);
+    const lockState = readiness.lockState;
+    const subjBtnState = getSubjectAuthorizationButtonState(sub, lockState);
+
+    const fieldTabsHtml = EVAL_FIELDS.map(f => {
+      const fSub = evalData.subjects[f];
+      const fVal = fSub.isAuthorized ? fSub.displayGrade : (fSub.isComplete ? EvaluacionEngine.formatGradeTrim(fSub.calculatedGrade, 2) : 'Pend.');
+      return `
+        <button type="button"
+                class="btn small ${f === activeSubject ? 'primary' : ''}"
+                data-action="eval-open-grade-breakdown"
+                data-student-id="${escapeHtml(String(student.id))}"
+                data-subject="${escapeHtml(f)}">
+          ${escapeHtml(f.split(' ')[0])} (${escapeHtml(fVal)})
+        </button>
+      `;
+    }).join('');
+
+    const calcDisplay = sub.isComplete ? EvaluacionEngine.formatGradeTrim(sub.calculatedGrade, 3) : 'Pendiente';
+    const adjDisplay = sub.isAdjusted ? EvaluacionEngine.formatGradeTrim(sub.manualAdjustment?.adjustedGrade, 3) : '—';
+    const exactAuthDisplay = sub.isAuthorized ? EvaluacionEngine.formatGradeTrim(sub.exactAuthorizedGrade, 3) : 'Pendiente';
+    const officialDisplay = sub.isAuthorized ? sub.displayGrade : (sub.suggestedOfficialGrade !== null ? `Sug. ${sub.suggestedOfficialGrade}` : 'Pendiente');
+
+    modal.innerHTML = `
+      <div class="eval-modal-dialog" style="max-width: 760px;">
+        <div class="eval-modal-header">
+          <div>
+            <h3 style="margin: 0; font-size: 16px;">📊 Desglose ponderado · #${num < 10 ? '0' + num : num} ${escapeHtml(sName)}</h3>
+            <span class="muted" style="font-size: 12px;">Trimestre ${t} · Modalidad: <b>${escapeHtml((sub.mode || 'mixta').toUpperCase())}</b> · Estado del informe: <b>${escapeHtml(readiness.statusLabel)}</b></span>
+          </div>
+          <button type="button" class="eval-modal-close" id="evalBreakdownCloseBtn" aria-label="Cerrar">&times;</button>
+        </div>
+        <div class="eval-modal-body" style="overflow-y: auto; max-height: 70vh;">
+          <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:12px;">${fieldTabsHtml}</div>
+          <div class="eval-four-grades-strip" style="margin-bottom: 12px;">
+            <div class="eval-grade-tier"><span class="eval-tier-label">Calculada exacta</span><b class="eval-tier-value">${calcDisplay}</b></div>
+            <div class="eval-grade-tier ${sub.isAdjusted ? 'is-active' : ''}"><span class="eval-tier-label">Ajustada docente</span><b class="eval-tier-value">${adjDisplay}</b></div>
+            <div class="eval-grade-tier ${sub.isAuthorized ? 'is-exact-auth' : ''}"><span class="eval-tier-label">Definitiva exacta</span><b class="eval-tier-value">${exactAuthDisplay}</b></div>
+            <div class="eval-grade-tier ${sub.isAuthorized ? 'is-authorized' : ''}"><span class="eval-tier-label">Definitiva oficial</span><b class="eval-tier-value">${officialDisplay}</b></div>
+          </div>
+          <div class="eval-breakdown-scroll">
+            <table class="eval-weighted-table">
+              <thead>
+                <tr>
+                  <th>Rubro</th>
+                  <th class="eval-col-num">Ponderación</th>
+                  <th class="eval-col-num">Calif. obtenida</th>
+                  <th class="eval-col-num">% obtenido</th>
+                  <th class="eval-col-num">Aportación</th>
+                  <th>Origen / Estado</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${renderWeightedBreakdownRowsHtml(sub, percentages, { interactive: false, studentId: student.id, subject: activeSubject, isLocked: true, showZeroWeight: false })}
+              </tbody>
+            </table>
+          </div>
+          ${readiness.missingReasons.length > 0 ? `
+            <div class="eval-pending-criteria-banner" style="margin-top: 12px;">
+              <b>Pendientes del informe de este alumno:</b> ${escapeHtml(readiness.missingReasons.join(' · '))}.
+            </div>
+          ` : `
+            <div class="eval-validation-alert success" style="margin-top: 12px;">
+              ✓ Informe completo: 4 campos autorizados, 23 indicadores, 3 mensajes familiares, cierre confirmado y sincronizado.
+            </div>
+          `}
+        </div>
+        <div class="eval-modal-footer" style="gap: 8px; flex-wrap: wrap; justify-content: space-between;">
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            ${!lockState.isLocked ? `
+              <button type="button" class="${escapeHtml(subjBtnState.cssClass)}"
+                      data-action="eval-authorize-subject"
+                      data-student-id="${escapeHtml(String(student.id))}"
+                      data-field="${escapeHtml(activeSubject)}"
+                      ${subjBtnState.disabled ? 'disabled' : ''}>
+                ${escapeHtml(subjBtnState.label)}
+              </button>
+            ` : `
+              <button type="button" class="btn small" data-action="eval-view-student-history" data-student-id="${escapeHtml(String(student.id))}">📜 Historial</button>
+              <button type="button" class="btn small secondary" data-action="eval-open-reopen-modal" data-student-id="${escapeHtml(String(student.id))}">🔓 Reabrir</button>
+            `}
+          </div>
+          <button type="button" class="btn primary" id="evalBreakdownOkBtn">Cerrar</button>
+        </div>
+      </div>
+    `;
+
+    const closeModal = () => { modal.style.display = 'none'; };
+    modal.querySelector('#evalBreakdownCloseBtn')?.addEventListener('click', closeModal);
+    modal.querySelector('#evalBreakdownOkBtn')?.addEventListener('click', closeModal);
+    modal.style.display = 'flex';
+  }
+
+  /**
+   * TÍTULO: Aviso informativo protegido de entrega grupal a tutores (Etapa 7B)
+   * NOMBRE TÉCNICO: openGroupDeliveryStageNotice
+   * FECHA DE CREACIÓN: 05/12/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+   * QUÉ HACE:
+   *   Muestra confirmación informativa cuando el grupo cumple el 100% de condiciones en Etapa 7B,
+   *   manteniendo bloqueada la publicación real y protegiendo Portal Familiar hasta la Etapa 7C.
+   * RESULTADO: @return {void}
+   * HISTORIAL: - 05/12/2026 (Modificación funcional — Etapa 7B): Creación inicial.
+   */
+  function openGroupDeliveryStageNotice() {
+    const readiness = evaluateGroupDeliveryReadiness(evalState.trimester);
+    if (!readiness.isReadyForDelivery) {
+      if (typeof toast === 'function') toast(readiness.blockReason, true);
+      return;
+    }
+    openSectionConfirmModal({
+      title: `Entrega grupal preparada · Trimestre ${readiness.trimester} (Etapa 7C)`,
+      message: `Los ${readiness.completeCount} de ${readiness.totalStudents} alumnos del padrón autorizado están completos, autorizados, cerrados y sincronizados con Google Sheets. Durante la Etapa 7B la entrega real a cuentas de tutores permanece protegida y no se ha publicado ningún informe ni modificado el Portal Familiar. La publicación grupal simultánea se habilitará al autorizar la Etapa 7C.`,
+      primaryLabel: 'Entendido',
+      secondaryLabel: 'Cerrar',
+      onPrimary: () => {}
+    });
+  }
+
+  /**
+   * TÍTULO: Renderizado de la pestaña principal independiente Resumen general
+   * NOMBRE TÉCNICO: renderResumenGeneralTab
+   * FECHA DE CREACIÓN: 05/12/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+   * QUÉ HACE:
+   *   Construye la única interfaz de Resumen general del módulo: barra de filtros en línea (Vista,
+   *   Estado, Búsqueda), indicador de avance grupal calculado sobre todo el padrón autorizado,
+   *   botón único de entrega exclusivamente grupal («Enviar calificaciones a tutores»), acciones de
+   *   revisión (autorización grupal, cierre grupal, impresión, historial) y tabla de 10 columnas.
+   * PARA QUÉ SIRVE:
+   *   Centralizar revisión, autorización, cierre, impresión y preparación de entrega grupal.
+   * POR QUÉ SE CREÓ:
+   *   Retirar Resumen general de Captura grupal/individual y promoverlo como pestaña principal.
+   * PARÁMETROS: Ninguno.
+   * RESULTADO: @return {void}
+   * DEPENDENCIAS: getStudentsList, evaluateGroupDeliveryReadiness, renderMatrizResumen, ensureReorganizedModuleNavigation.
+   * HISTORIAL: - 05/12/2026 (Modificación funcional — Etapa 7B): Creación inicial.
+   */
+  function renderResumenGeneralTab() {
+    ensureReorganizedModuleNavigation();
+    const tabEl = document.getElementById('evalTabResumenGeneral');
+    if (!tabEl) return;
+
+    const t = evalState.trimester;
+    const allStudents = [...(getStudentsList() || [])].sort((a, b) => resolveOfficialListNumber(a) - resolveOfficialListNumber(b));
+    const deliveryReadiness = evaluateGroupDeliveryReadiness(t);
+
+    if (!document.getElementById('evalResumenGeneralShell')) {
+      tabEl.innerHTML = `
+        <div class="eval-grupal-container" id="evalResumenGeneralShell">
+          <article class="panel eval-grupal-toolbar-panel eval-resumen-toolbar-panel">
+            <div class="eval-resumen-delivery-banner" id="evalResumenDeliveryBanner"></div>
+            <div class="eval-grupal-toolbar-bottom eval-resumen-filters-row">
+              <div class="eval-filter-group eval-inline-control">
+                <span class="eval-inline-prefix">Vista:</span>
+                <select id="evalResumenTabDisplaySelect" class="input compact-input" aria-label="Visualización de calificaciones">
+                  <option value="both">Ambas (Exactas y Oficiales)</option>
+                  <option value="exact">Solo exactas (hasta 3 dec.)</option>
+                  <option value="official">Solo oficiales (5–10)</option>
+                </select>
+              </div>
+              <div class="eval-filter-group eval-inline-control">
+                <span class="eval-inline-prefix">Estado:</span>
+                <select id="evalResumenTabStatusSelect" class="input compact-input" aria-label="Filtrar estado de alumno">
+                  <option value="all">Todos los estados</option>
+                  <option value="complete">Solo Completos</option>
+                  <option value="incomplete">Solo Incompletos</option>
+                  <option value="pending_auth">Pendientes de autorización</option>
+                  <option value="closed">Cerradas</option>
+                </select>
+              </div>
+              <div class="eval-filter-group eval-inline-control eval-inline-search">
+                <input id="evalResumenTabSearchInput" class="input compact-input" placeholder="🔍 Buscar alumno (nombre o No.)…">
+              </div>
+              <span class="badge" id="evalResumenCountBadge" style="margin-left: auto;">0 de 0 alumnos</span>
+            </div>
+          </article>
+          <article class="panel eval-grupal-table-panel">
+            <div class="eval-matrix-table-wrap" id="evalResumenGeneralTableWrap"></div>
+          </article>
+        </div>
+      `;
+
+      document.getElementById('evalResumenTabDisplaySelect')?.addEventListener('change', e => {
+        evalState.resumenDisplayMode = e.target.value || 'both';
+        renderResumenGeneralTab();
+      });
+      document.getElementById('evalResumenTabStatusSelect')?.addEventListener('change', e => {
+        evalState.resumenStatusFilter = e.target.value || 'all';
+        renderResumenGeneralTab();
+      });
+      document.getElementById('evalResumenTabSearchInput')?.addEventListener('input', e => {
+        evalState.resumenSearch = (e.target.value || '').trim().toLowerCase();
+        renderResumenGeneralTab();
+      });
+    }
+
+    const dispSel = document.getElementById('evalResumenTabDisplaySelect');
+    const stSel = document.getElementById('evalResumenTabStatusSelect');
+    const qInp = document.getElementById('evalResumenTabSearchInput');
+    if (dispSel) dispSel.value = evalState.resumenDisplayMode || 'both';
+    if (stSel) stSel.value = evalState.resumenStatusFilter || 'all';
+    if (qInp && qInp.value.trim().toLowerCase() !== (evalState.resumenSearch || '')) {
+      qInp.value = evalState.resumenSearch || '';
+    }
+
+    // Banner de avance grupal y botón único de entrega exclusivamente grupal (calculado siempre sobre TODO el padrón)
+    const bannerEl = document.getElementById('evalResumenDeliveryBanner');
+    if (bannerEl) {
+      const ready = deliveryReadiness.isReadyForDelivery;
+      const syncLabel = deliveryReadiness.isSynced ? '✓ Sincronizado con Google Sheets' : '● Pendiente de sincronizar con Google Sheets';
+      bannerEl.innerHTML = `
+        <div class="eval-delivery-progress-col">
+          <div class="eval-delivery-headline">
+            <strong id="evalGroupDeliveryHeadline">${deliveryReadiness.completeCount} de ${deliveryReadiness.totalStudents} alumnos completos — ${deliveryReadiness.progressPct}% de avance</strong>
+            <span class="eval-delivery-sync-chip ${deliveryReadiness.isSynced ? 'is-synced' : 'is-pending'}">${syncLabel}</span>
+          </div>
+          <div class="eval-progress-bar-bg" style="height: 8px; margin: 6px 0 4px;">
+            <div class="eval-progress-bar-fill ${ready ? 'is-ready-green' : ''}" style="width: ${deliveryReadiness.progressPct}%;"></div>
+          </div>
+          <div class="eval-delivery-meta">
+            <span>Total: <b>${deliveryReadiness.totalStudents}</b> · Completos: <b style="color:#15803d;">${deliveryReadiness.completeCount}</b> · Incompletos: <b style="color:#b45309;">${deliveryReadiness.incompleteCount}</b></span>
+            ${!ready ? `<span class="eval-delivery-block-note">${escapeHtml(deliveryReadiness.blockReason)}</span>` : '<span class="eval-delivery-ready-note">✓ Todos los informes del padrón autorizado están listos para entrega grupal simultánea.</span>'}
+          </div>
+        </div>
+        <div class="eval-delivery-cta-col">
+          <button type="button"
+                  id="evalBtnDeliverToTutors"
+                  class="btn ${ready ? 'eval-btn-deliver-ready' : 'eval-btn-deliver-blocked'}"
+                  data-delivery-state="${ready ? 'ready' : 'blocked'}"
+                  data-action="eval-group-delivery-notice"
+                  ${ready ? '' : 'disabled aria-disabled="true"'}
+                  title="${escapeHtml(ready ? 'Todos los informes del grupo están completos, autorizados, cerrados y sincronizados (publicación grupal activa en Etapa 7C)' : deliveryReadiness.blockReason)}">
+            ${ready ? '✓ Enviar calificaciones a tutores' : '🔒 Enviar calificaciones a tutores'}
+            <span class="eval-stage-pill ${ready ? 'is-ready' : ''}">${ready ? 'Listo · Etapa 7C' : 'Bloqueado'}</span>
+          </button>
+        </div>
+      `;
+    }
+
+    // Filtrar vista visual (nunca altera deliveryReadiness)
+    const q = evalState.resumenSearch || '';
+    const stFilter = evalState.resumenStatusFilter || 'all';
+    const filtered = allStudents.filter(s => {
+      const num = resolveOfficialListNumber(s);
+      const name = String(resolveStudentDisplayName(s)).toLowerCase();
+      if (q) {
+        const matchesName = name.includes(q);
+        const matchesNum = String(num) === q || `${num < 10 ? '0' + num : num}` === q;
+        if (!matchesName && !matchesNum) return false;
+      }
+      const r = deliveryReadiness.byStudentId[String(s.id)];
+      if (stFilter === 'complete' && !r?.isComplete) return false;
+      if (stFilter === 'incomplete' && r?.isComplete) return false;
+      if (stFilter === 'pending_auth' && !(r && r.unauthorizedFields.length > 0)) return false;
+      if (stFilter === 'closed' && !r?.cStatus?.isClosed) return false;
+      return true;
+    });
+
+    const countBadge = document.getElementById('evalResumenCountBadge');
+    if (countBadge) countBadge.textContent = `${filtered.length} de ${allStudents.length} alumnos`;
+
+    const tableWrap = document.getElementById('evalResumenGeneralTableWrap');
+    if (!tableWrap) return;
+
+    if (!allStudents.length) {
+      const msg = evalState.sourcesState?.students === 'loading'
+        ? '⏳ Cargando padrón oficial desde Google Sheets…'
+        : 'No hay alumnos activos disponibles en el padrón autorizado.';
+      tableWrap.innerHTML = `<p class="muted" style="padding: 24px; text-align: center;">${msg}</p>`;
+      return;
+    }
+
+    if (!filtered.length) {
+      tableWrap.innerHTML = `
+        <div class="eval-empty-filter-state">
+          <div class="eval-empty-filter-icon">🔎</div>
+          <div class="eval-empty-filter-title">0 alumnos coinciden con los filtros de Resumen general</div>
+          <p class="eval-empty-filter-desc">El filtro visual no altera la elegibilidad grupal del padrón (${deliveryReadiness.completeCount} de ${deliveryReadiness.totalStudents} completos).</p>
+          <button type="button" class="btn small primary" data-action="eval-clear-resumen-filters">Ver todos los alumnos</button>
+        </div>
+      `;
+      return;
+    }
+
+    renderMatrizResumen(tableWrap, filtered, t, deliveryReadiness);
+  }
+
+  /**
+   * TÍTULO: Renderizado de la tabla de 10 columnas de Resumen General
    * NOMBRE TÉCNICO: renderMatrizResumen
    * FECHA DE CREACIÓN: 27/11/2026
    * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
-   *
    * QUÉ HACE:
-   *   Presenta la tabla compacta de seguimiento integral por alumno (No., Nombre, 4 campos
-   *   formativos, Promedio general con medallas del Cuadro de Honor, Desempeño integral,
-   *   Mensajes familiares y Estado general), con accesos directos a elementos pendientes,
-   *   autorización centralizada (individual y grupal), botón compacto de impresión y espacio
-   *   visual reservado para «Entregar evaluaciones a tutores» (Etapa 7C).
-   * PARÁMETROS: @param {HTMLElement} container @param {Array} studentsList @param {number} trimester
+   *   Renderiza la tabla de 10 columnas en orden oficial de lista con calificaciones exactas/oficiales
+   *   sin ceros innecesarios, medallas del Cuadro de Honor, acceso contextual al desglose ponderado,
+   *   enlaces directos a criterios/indicadores/mensajes pendientes y estado simplificado Completo/Incompleto
+   *   con motivos específicos, acciones de revisión y cero botones de entrega individual.
+   * PARÁMETROS:
+   *   @param {HTMLElement} container
+   *   @param {Array} studentsList
+   *   @param {number} trimester
+   *   @param {Object} [precomputedDelivery]
    * RESULTADO: @return {void}
-   * DEPENDENCIAS: calculateStudentFullEvaluation, buildHonorRollLookupMap, getStudentAuthorizationLockState,
-   *   getGroupAuthorizationState, getStudentJointAuthorizationState, DesempenoEngine.
+   * DEPENDENCIAS: evaluateGroupDeliveryReadiness, buildHonorRollLookupMap, getGroupAuthorizationState.
    * HISTORIAL:
    *   - 27/11/2026: Creación inicial.
-   *   - 05/12/2026 (Modificación funcional — Etapa 7B): Simplificación compacta y medallas HonorRollEngine.
-   *   - 05/12/2026 (Modificación funcional — Etapa 7B Rediseño): Conversión en centro de revisión y
-   *     autorización con columnas de Desempeño y Mensajes, accesos directos a pendientes, formato
-   *     sin ceros sobrantes hasta 3 decimales y espacio visual Etapa 7C para entrega a tutores.
+   *   - 05/12/2026 (Modificación funcional — Etapa 7B): Promoción a pestaña principal con estado
+   *     Completo/Incompleto estricto, acceso al desglose contextual y entrega exclusivamente grupal.
    */
-  function renderMatrizResumen(container, studentsList, trimester) {
+  function renderMatrizResumen(container, studentsList, trimester, precomputedDelivery = null) {
     const t = trimester;
     const displayMode = evalState.resumenDisplayMode || 'both';
     const highPrec = Boolean(evalState.resumenHighPrecision);
     const { report: hrReport, byStudentId: honorMap } = buildHonorRollLookupMap(t);
-    const grpAuthState = getGroupAuthorizationState(studentsList, t);
+    const delivery = precomputedDelivery || evaluateGroupDeliveryReadiness(t);
+    const grpAuthState = getGroupAuthorizationState(getStudentsList() || studentsList, t);
 
     const statusBadgeClass = hrReport.status === 'definitivo' ? 'status-completed' : 'status-review';
     const showPrecBtn = Boolean(hrReport.hasVisualTieAt3 || hrReport.hasVisualTieResolvedByPrecision || highPrec);
@@ -7714,7 +9529,7 @@
           </span>
           ${hrReport.hasUnresolvedTop3Tie ? '<span class="eval-honor-tie-badge" style="margin-left: 4px;">⚠️ Empate real en Top 3</span>' : ''}
           ${showPrecBtn ? `
-            <button type="button" class="btn small" data-action="eval-toggle-resumen-precision" title="Consultar precisión interna completa (6 decimales) que determina los lugares">
+            <button type="button" class="btn small" data-action="eval-toggle-resumen-precision" title="Consultar precisión interna completa (6 decimales)">
               ${highPrec ? 'Ver 3 dec.' : 'Precisión 6 dec.'}
             </button>
           ` : ''}
@@ -7730,6 +9545,12 @@
             ${escapeHtml(grpAuthState.label)}
           </button>
           <button type="button"
+                  class="btn small secondary"
+                  data-action="eval-open-group-close-modal"
+                  title="Cerrar evaluaciones listas del grupo en este trimestre">
+            🔒 Cierre grupal
+          </button>
+          <button type="button"
                   id="evalBtnGrupalPrint"
                   class="btn small"
                   data-action="eval-open-print-modal"
@@ -7737,12 +9558,10 @@
             🖨️ Imprimir lista
           </button>
           <button type="button"
-                  id="evalBtnDeliverToTutors"
-                  class="btn small eval-btn-deliver-placeholder"
-                  disabled
-                  aria-disabled="true"
-                  title="Entrega individual y grupal a cuentas de tutores disponible en Etapa 7C (publicación aún no habilitada)">
-            📤 Entregar a tutores <span class="eval-stage-pill">Etapa 7C</span>
+                  class="btn small"
+                  data-action="eval-view-trimester-history"
+                  title="Consultar historial de versiones y cierres del trimestre">
+            📜 Historial
           </button>
         </div>
       </div>
@@ -7750,65 +9569,38 @@
 
     let html = `
       ${hrBannerHtml}
-      <table class="eval-tracking-table eval-matrix-table eval-resumen-compact-table" id="evalMatrixTable">
+      <table class="eval-tracking-table eval-matrix-table eval-resumen-compact-table" id="evalResumenMatrixTable">
         <thead>
           <tr>
             <th class="eval-sticky-col eval-sticky-no" style="width: 44px; text-align: center;">No.</th>
             <th class="eval-sticky-col eval-sticky-name" style="min-width: 156px;">Nombre del alumno</th>
-            <th style="text-align: center; min-width: 70px;">Lenguajes</th>
+            <th style="text-align: center; min-width: 72px;">Lenguajes</th>
             <th style="text-align: center; min-width: 78px;">Saberes y P. C.</th>
             <th style="text-align: center; min-width: 78px;">Ética, Nat. y Soc.</th>
             <th style="text-align: center; min-width: 78px;">De lo Hum. y Com.</th>
             <th style="text-align: center; min-width: 98px;">Promedio general<div class="eval-th-sub">${displayMode === 'official' ? 'Oficial' : (highPrec ? '6 dec. · Ofic.' : 'Exacto · Ofic.')}</div></th>
-            <th style="text-align: center; min-width: 96px;">Desempeño integral</th>
-            <th style="text-align: center; min-width: 94px;">Mensajes familiares</th>
-            <th style="text-align: center; min-width: 146px;">Estado general</th>
+            <th style="text-align: center; min-width: 102px;">Desempeño integral</th>
+            <th style="text-align: center; min-width: 98px;">Mensajes familiares</th>
+            <th style="text-align: center; min-width: 175px;">Estado general</th>
           </tr>
         </thead>
-        <tbody id="evalGrupalTableBody">
+        <tbody id="evalResumenTableBody">
     `;
-
-    const shortFieldNames = {
-      'Lenguajes': 'Lenguajes',
-      'Saberes y Pensamiento Científico': 'Saberes',
-      'Ética, Naturaleza y Sociedades': 'Ética',
-      'De lo Humano y lo Comunitario': 'De lo Humano'
-    };
 
     studentsList.forEach(s => {
       const num = resolveOfficialListNumber(s);
       const name = escapeHtml(resolveStudentDisplayName(s));
-      const evalData = calculateStudentFullEvaluation(s.id, t);
-      const lockState = getStudentAuthorizationLockState(s.id, t);
-      const jointState = getStudentJointAuthorizationState(s.id, t, evalData);
+      const r = delivery.byStudentId[String(s.id)] || evaluateStudentReportReadiness(s.id, t);
+      const evalData = r.evalData;
+      const lockState = r.lockState;
+      const jointState = r.jointState;
       const honor = honorMap[String(s.id)] || null;
-      const desemp = DesempenoEngine.getStudentEvaluation(s.id, t);
-      const msg = DesempenoEngine.getStudentMessage(s.id, t);
-
-      let exactSum = 0;
-      let officialSum = 0;
-      let all4AuthorizedValid = true;
-      let all4Complete = true;
-      let anyReviewNeeded = false;
-      const missingFields = [];
+      const desemp = r.desemp;
+      const msg = r.msg;
 
       const subCells = EVAL_FIELDS.map(f => {
         const sub = evalData.subjects[f];
         const needsRev = Boolean(sub.scaleReview?.requiresReview);
-        if (needsRev) anyReviewNeeded = true;
-        if (!sub.isComplete) {
-          all4Complete = false;
-          missingFields.push(f);
-        }
-
-        const hasAuthValid = Boolean(sub.isAuthorized && !needsRev && sub.exactAuthorizedGrade !== null && sub.officialGrade !== null);
-        if (hasAuthValid) {
-          exactSum += Number(sub.exactAuthorizedGrade);
-          officialSum += Number(sub.officialGrade);
-        } else {
-          all4AuthorizedValid = false;
-        }
-
         const exactNum = sub.isAuthorized && sub.exactAuthorizedGrade !== null
           ? sub.exactAuthorizedGrade
           : (sub.isComplete ? (sub.isAdjusted ? sub.manualAdjustment.adjustedGrade : sub.calculatedGrade) : null);
@@ -7841,29 +9633,34 @@
         }
 
         return `
-          <td style="text-align: center; font-weight: 800; color: ${color};" title="${escapeHtml(f)} · Exacta: ${exactTxt} · Oficial: ${officialTxt}">
-            ${cellInner}
+          <td style="text-align: center; font-weight: 800; color: ${color};">
+            <button type="button"
+                    class="eval-resumen-grade-btn"
+                    data-action="eval-open-grade-breakdown"
+                    data-student-id="${escapeHtml(String(s.id))}"
+                    data-subject="${escapeHtml(f)}"
+                    style="color: ${color};"
+                    title="${escapeHtml(f)} · Exacta: ${exactTxt} · Oficial: ${officialTxt} (clic para ver desglose ponderado)">
+              ${cellInner}
+            </button>
           </td>
         `;
       }).join('');
 
-      const exactAvgVal = all4AuthorizedValid ? (exactSum / 4) : null;
-      const officialAvgVal = all4AuthorizedValid ? (officialSum / 4) : null;
-
       let avgCellHtml = '<span class="muted" style="font-size: 11px;">Pendiente</span>';
-      if (exactAvgVal !== null) {
+      if (r.exactAvgVal !== null) {
         const displayExact = highPrec
-          ? EvaluacionEngine.formatGrade(exactAvgVal, 6)
-          : EvaluacionEngine.formatGradeTrim(exactAvgVal, 3);
-        const displayOfficial = EvaluacionEngine.formatGradeTrim(officialAvgVal, 2);
-        const fullExactTitle = `Precisión interna completa: ${EvaluacionEngine.formatGrade(exactAvgVal, 6)} · Oficial: ${EvaluacionEngine.formatGrade(officialAvgVal, 2)}`;
+          ? EvaluacionEngine.formatGrade(r.exactAvgVal, 6)
+          : EvaluacionEngine.formatGradeTrim(r.exactAvgVal, 3);
+        const displayOfficial = EvaluacionEngine.formatGradeTrim(r.officialAvgVal, 2);
+        const fullExactTitle = `Precisión interna completa: ${EvaluacionEngine.formatGrade(r.exactAvgVal, 6)} · Oficial: ${EvaluacionEngine.formatGrade(r.officialAvgVal, 2)}`;
         const medalHtml = honor
           ? `<span class="eval-resumen-medal eval-medal-${honor.tierClass}" title="${escapeHtml(honor.label)} (${hrReport.statusLabel})${honor.isRealTie ? ' · Empate real' : ''} · ${fullExactTitle}">${honor.medal}</span>`
           : '';
         const tieTag = honor?.isRealTie
           ? '<div class="eval-grupal-micro" style="color:#9a3412; font-weight:700;">Empate real</div>'
           : ((honor?.visualTieAt3 || honor?.visualTieResolved)
-            ? `<div class="eval-grupal-micro" style="color:#0d8389;">6 dec: ${EvaluacionEngine.formatGrade(exactAvgVal, 6)}</div>`
+            ? `<div class="eval-grupal-micro" style="color:#0d8389;">6 dec: ${EvaluacionEngine.formatGrade(r.exactAvgVal, 6)}</div>`
             : '');
 
         if (displayMode === 'exact') {
@@ -7873,58 +9670,63 @@
         } else {
           avgCellHtml = `<div class="eval-resumen-avg-wrap" title="${fullExactTitle}">${medalHtml}<b>${displayExact}</b></div><div class="eval-grupal-micro" style="color:var(--teal);">Ofic: ${displayOfficial}</div>${tieTag}`;
         }
-      } else if (all4Complete && !anyReviewNeeded) {
+      } else if (r.missingFields.length === 0 && !r.anyReviewNeeded) {
         avgCellHtml = '<span class="muted" style="font-size: 11px;" title="Requiere autorización de los 4 campos para emitir promedio definitivo">Provisional</span>';
       }
 
       // Columna Desempeño integral (clic directo si pendiente)
-      const desempCellHtml = desemp.isComplete
-        ? `<span class="eval-fulfill-pill is-done" title="23 de 23 indicadores completos">✓ Completo</span>`
-        : `<button type="button" class="eval-pending-link-pill" data-action="eval-jump-to-pending" data-target-subview="desempeno" data-student-id="${escapeHtml(String(s.id))}" title="Ir a completar indicadores de desempeño de ${name}">${desemp.completedCount}/23 ind.</button>`;
+      const desempCellHtml = (desemp.isComplete && desemp.isReviewed !== false)
+        ? `<span class="eval-fulfill-pill is-done" title="23 de 23 indicadores valorados y revisados">✓ Completo</span>`
+        : `<button type="button" class="eval-pending-link-pill" data-action="eval-jump-to-pending" data-target-subview="desempeno" data-student-id="${escapeHtml(String(s.id))}" title="Completar desempeño integral de ${name}">${desemp.isComplete ? 'Revisar 23/23' : `${desemp.completedCount}/23 ind.`}</button>`;
 
       // Columna Mensajes familiares (clic directo si pendiente)
       const msgCellHtml = msg.isAllThreeComplete
-        ? `<span class="eval-fulfill-pill is-done" title="3 de 3 mensajes redactados dentro del límite">✓ Completo</span>`
+        ? `<span class="eval-fulfill-pill is-done" title="3 de 3 mensajes redactados dentro del límite de 245 caracteres">✓ Completo</span>`
         : (msg.filledCount > 0 && !msg.anyOverLimit
           ? `<button type="button" class="eval-pending-link-pill is-partial" data-action="eval-jump-to-pending" data-target-subview="mensajes" data-student-id="${escapeHtml(String(s.id))}" title="Completar mensajes familiares de ${name}">${msg.filledCount}/3 mensajes</button>`
           : `<button type="button" class="eval-pending-link-pill" data-action="eval-jump-to-pending" data-target-subview="mensajes" data-student-id="${escapeHtml(String(s.id))}" title="Redactar mensajes familiares de ${name}">${msg.anyOverLimit ? '⚠️ Límite 245' : '0/3 mensajes'}</button>`);
 
-      // Columna Estado general + acción de autorización centralizada
-      let stateControlHtml = '';
+      // Columna Estado general simplificado (Completo / Incompleto) + acciones de revisión (NUNCA entrega individual)
+      const reasonsTooltip = r.missingReasons.length > 0
+        ? `Motivos pendientes: ${r.missingReasons.join(' · ')}`
+        : 'Informe íntegramente completo, autorizado, cerrado y sincronizado.';
+
+      let primaryBadgeHtml = r.isComplete
+        ? `<span class="eval-status-pill status-completed" data-report-state="complete" style="font-size: 11px;" title="${escapeHtml(reasonsTooltip)}">✓ Completo</span>`
+        : `<span class="eval-status-pill status-pending" data-report-state="incomplete" style="font-size: 11px;" title="${escapeHtml(reasonsTooltip)}">Incompleto</span>`;
+
+      let actionBtnHtml = '';
       if (lockState.isPublished) {
-        stateControlHtml = '<span class="eval-status-pill status-completed" style="font-size: 10.5px;">✓ Entregada</span>';
+        actionBtnHtml = '<span class="eval-grupal-micro" style="color:#15803d; font-weight:700;">🔒 Publicada</span>';
       } else if (lockState.isLocked) {
-        stateControlHtml = '<span class="eval-status-pill status-completed" style="font-size: 10.5px;">🔒 Cerrada</span>';
-      } else if (anyReviewNeeded) {
-        stateControlHtml = `<button type="button" class="btn small primary eval-resumen-auth-btn" data-action="eval-open-individual" data-student-id="${escapeHtml(String(s.id))}" title="Revisar calificación fuera de escala oficial">⚠️ Revisar</button>`;
-      } else if (missingFields.length > 0) {
-        const firstMissing = missingFields[0];
-        const missLbl = missingFields.length === 1 ? `Falta ${shortFieldNames[firstMissing] || firstMissing}` : `Faltan ${missingFields.length} campos`;
-        stateControlHtml = `<button type="button" class="eval-pending-link-pill" data-action="eval-jump-to-pending" data-target-subview="criterios" data-subject="${escapeHtml(firstMissing)}" data-student-id="${escapeHtml(String(s.id))}" title="Ir a completar ${escapeHtml(firstMissing)}">${escapeHtml(missLbl)}</button>`;
-      } else if (jointState.state === 'pending_auth') {
-        stateControlHtml = `<button type="button" class="btn small primary eval-resumen-auth-btn" data-action="eval-authorize-student" data-id="${escapeHtml(String(s.id))}" title="${escapeHtml(jointState.title)}">Autorizar (${jointState.pendingAuthFields.length})</button>`;
-      } else if (all4AuthorizedValid && desemp.isComplete && msg.isValid) {
-        stateControlHtml = '<span class="eval-status-pill status-completed" style="font-size: 10.5px;" title="4 campos autorizados, 23 indicadores y mensaje listos">✓ Lista p/ cierre</span>';
-      } else if (all4AuthorizedValid) {
-        stateControlHtml = '<span class="eval-status-pill status-completed" style="font-size: 10.5px;" title="Calificaciones autorizadas; faltan indicadores o mensajes">✓ Autorizada</span>';
-      } else {
-        stateControlHtml = '<span class="eval-status-pill status-pending" style="font-size: 10.5px;">Pendiente</span>';
+        actionBtnHtml = `<button type="button" class="eval-discrete-detail-btn" data-action="eval-open-reopen-modal" data-student-id="${escapeHtml(String(s.id))}" title="Evaluación cerrada · Reapertura justificada">🔒</button>`;
+      } else if (r.missingFields.length === 0 && !r.anyReviewNeeded && jointState.state === 'pending_auth') {
+        const hasReauth = r.unauthorizedFields.some(f => evalData.subjects[f]?.fieldData?.needsReauthorization);
+        actionBtnHtml = `<button type="button" class="btn small primary eval-resumen-auth-btn" data-action="eval-authorize-student" data-id="${escapeHtml(String(s.id))}" title="${escapeHtml(jointState.title)}">${hasReauth ? 'Reautorizar' : `Autorizar (${jointState.pendingAuthFields.length})`}</button>`;
       }
 
+      const reasonMicroHtml = !r.isComplete && r.primaryReason
+        ? `<div class="eval-resumen-reason-micro" title="${escapeHtml(reasonsTooltip)}">${escapeHtml(r.primaryReason)}</div>`
+        : '';
+
       html += `
-        <tr class="eval-tr-student ${honor ? 'eval-tr-honor-' + honor.tierClass : ''}" data-student-id="${escapeHtml(String(s.id))}">
+        <tr class="eval-tr-student ${honor ? 'eval-tr-honor-' + honor.tierClass : ''}" data-student-id="${escapeHtml(String(s.id))}" data-report-complete="${r.isComplete ? '1' : '0'}">
           <td class="eval-sticky-col eval-sticky-no" style="text-align: center; font-weight: 800; color: var(--navy);">${num < 10 ? '0' + num : num}</td>
           <td class="eval-sticky-col eval-sticky-name" style="font-weight: 700; color: var(--navy);">${name}</td>
           ${subCells}
           <td style="text-align: center; color: var(--navy); font-size: 13px;">${avgCellHtml}</td>
           <td style="text-align: center;">${desempCellHtml}</td>
           <td style="text-align: center;">${msgCellHtml}</td>
-          <td style="text-align: center; white-space: nowrap;">
-            <div class="eval-resumen-status-cell">
-              ${stateControlHtml}
-              <button type="button" class="eval-discrete-detail-btn" data-action="eval-open-individual" data-student-id="${escapeHtml(String(s.id))}" title="Abrir ficha individual completa de ${name}" aria-label="Ver ficha de ${name}">
-                🔎
-              </button>
+          <td style="text-align: center;">
+            <div class="eval-resumen-status-stack">
+              <div class="eval-resumen-status-cell">
+                ${primaryBadgeHtml}
+                ${actionBtnHtml}
+                <button type="button" class="eval-discrete-detail-btn" data-action="eval-open-grade-breakdown" data-student-id="${escapeHtml(String(s.id))}" data-subject="Lenguajes" title="Consultar desglose ponderado de ${name}" aria-label="Ver desglose de ${name}">
+                  🔎
+                </button>
+              </div>
+              ${reasonMicroHtml}
             </div>
           </td>
         </tr>
@@ -8308,12 +10110,42 @@
       `;
     }
 
-    // 3. Grid de los 4 campos formativos en el Subtab Académico con desglose ponderado de 5 columnas
+    // 3. Selector compacto de Campo formativo en Captura individual + Grid de campos con desglose ponderado
+    const subtabAcad = document.getElementById('evalIndSubtabAcademicas');
+    if (subtabAcad && !document.getElementById('evalIndFieldFilterBar')) {
+      const fBar = document.createElement('div');
+      fBar.id = 'evalIndFieldFilterBar';
+      fBar.className = 'eval-ind-field-filter-bar';
+      fBar.innerHTML = `
+        <div class="eval-inline-control" style="flex: 1 1 220px;">
+          <span class="eval-inline-prefix">Campo:</span>
+          <select id="evalIndFieldFilterSelect" class="input compact-input" aria-label="Filtrar campo formativo">
+            <option value="all">Todos los campos (4)</option>
+            ${EVAL_FIELDS.map(f => `<option value="${escapeHtml(f)}">${escapeHtml(f)}</option>`).join('')}
+          </select>
+        </div>
+        <div class="eval-ind-save-mini-row">
+          <button type="button" class="btn small" data-action="eval-discard-section-changes">Descartar</button>
+          <button type="button" class="btn small primary" data-action="eval-save-section-changes">Guardar cambios</button>
+        </div>
+      `;
+      subtabAcad.prepend(fBar);
+      fBar.querySelector('#evalIndFieldFilterSelect')?.addEventListener('change', e => {
+        evalState.indFieldFilter = e.target.value || 'all';
+        renderCapturaIndividual();
+      });
+    }
+    const indFieldSel = document.getElementById('evalIndFieldFilterSelect');
+    if (indFieldSel) indFieldSel.value = evalState.indFieldFilter || 'all';
+
     const lockState = getStudentAuthorizationLockState(student.id, t);
     const gridEl = document.getElementById('evalIndSubjectsGrid');
     if (gridEl) {
       const percentages = evalState.config?.porcentajes?.[t] || { tareas: 50, examen: 30, conducta: 10, participacion: 10 };
-      gridEl.innerHTML = EVAL_FIELDS.map(field => {
+      const fieldsToShow = (evalState.indFieldFilter && evalState.indFieldFilter !== 'all' && EVAL_FIELDS.includes(evalState.indFieldFilter))
+        ? [evalState.indFieldFilter]
+        : EVAL_FIELDS;
+      gridEl.innerHTML = fieldsToShow.map(field => {
         const sub = evalData.subjects[field];
         const fieldData = sub.fieldData;
         const isAuth = sub.isAuthorized;
@@ -10722,7 +12554,25 @@
   }
 
   /**
-   * Renderiza el apartado 3: Mensaje Personalizado Individual
+   * TÍTULO: Renderizado de los 3 Mensajes Familiares en Captura Individual (adaptado a celular y tableta)
+   * NOMBRE TÉCNICO: renderMensajeIndividual
+   * FECHA DE CREACIÓN: 27/11/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+   * QUÉ HACE:
+   *   Renderiza los tres espacios independientes de mensaje familiar (Mensaje 1, Mensaje 2, Mensaje 3),
+   *   cada uno con contador en vivo (máx. 245 caracteres), acceso directo al banco de recomendaciones
+   *   y botones independientes de guardado/descarte compartiendo el mismo almacén que Captura grupal.
+   * PARA QUÉ SIRVE:
+   *   Permitir redactar y revisar los 3 mensajes familiares cómodamente desde celular o tableta.
+   * POR QUÉ SE CREÓ:
+   *   Garantizar paridad completa entre Captura grupal e individual sobre el mismo almacenamiento.
+   * PARÁMETROS: @param {Object} student @param {number} trimester
+   * RESULTADO: @return {void}
+   * DEPENDENCIAS: DesempenoEngine, getStudentClosureStatus, escapeHtml.
+   * HISTORIAL:
+   *   - 27/11/2026: Creación inicial (1 mensaje).
+   *   - 05/12/2026 (Modificación funcional — Etapa 7B Multidispositivo): Actualización a 3 mensajes
+   *     independientes (1, 2 y 3) con límite de 245 caracteres y banco por espacio.
    */
   function renderMensajeIndividual(student, trimester) {
     if (!student) return;
@@ -10731,24 +12581,86 @@
     const cStatus = getStudentClosureStatus(student.id, t);
     const isLocked = Boolean(cStatus && cStatus.isClosed);
 
-    const textarea = document.getElementById('evalIndMessageTextarea');
-    const countEl = document.getElementById('evalIndMessageCharCount');
-    const alertEl = document.getElementById('evalIndMessageOverLimitAlert');
+    const wrap = document.querySelector('#evalIndSubtabMensaje .eval-message-input-wrap');
+    if (wrap) {
+      const slots = msgData.messages || [msgData.message || '', '', ''];
+      wrap.innerHTML = `
+        <div class="eval-ind-three-messages">
+          ${[0, 1, 2].map(slotIdx => {
+            const val = slots[slotIdx] || '';
+            const count = val.length;
+            const over = count > 245;
+            return `
+              <div class="eval-ind-msg-slot-card">
+                <div class="eval-ind-msg-slot-head">
+                  <label for="evalIndMsgSlot_${slotIdx}" style="font-weight: 800; color: var(--navy); font-size: 13px;">Mensaje ${slotIdx + 1}</label>
+                  <button type="button"
+                          class="btn small eval-btn-tactile"
+                          data-action="eval-msg-slot-bank-pick"
+                          data-student-id="${escapeHtml(String(student.id))}"
+                          data-slot="${slotIdx}"
+                          ${isLocked ? 'disabled' : ''}>
+                    📚 Banco
+                  </button>
+                </div>
+                <textarea id="evalIndMsgSlot_${slotIdx}"
+                          class="input eval-ind-msg-slot-textarea ${over ? 'is-over-limit' : ''}"
+                          rows="3"
+                          data-student-id="${escapeHtml(String(student.id))}"
+                          data-slot="${slotIdx}"
+                          ${isLocked ? 'disabled readonly' : ''}
+                          placeholder="Escribe el mensaje ${slotIdx + 1} o selecciona del banco (máx. 245 caracteres)...">${escapeHtml(val)}</textarea>
+                <div class="eval-ind-msg-slot-foot">
+                  <span class="eval-msg-slot-count ${over ? 'is-over' : ''}" data-ind-slot-count="${slotIdx}">${count} / 245 caracteres</span>
+                  ${over ? '<span style="color:#dc2626; font-size:11px; font-weight:700;">⚠️ Excede el límite de 245</span>' : ''}
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+        <div class="eval-message-meta-row" style="display: flex; align-items: center; justify-content: space-between; margin-top: 10px; flex-wrap: wrap; gap: 8px;">
+          <span class="eval-status-pill ${msgData.isAllThreeComplete ? 'status-completed' : 'status-pending'}" id="evalIndMsgProgressPill" style="font-size: 12px;">
+            ${msgData.isAllThreeComplete ? '✓ 3/3 mensajes completos' : `${msgData.filledCount}/3 mensajes capturados`}
+          </span>
+          <span id="evalIndMessageSaveStatus" class="muted" style="font-size: 12px;">
+            ${evalState.hasUnsavedMensajes ? '● Pendiente de sincronizar con Google Sheets' : '✓ Borrador guardado localmente'}
+          </span>
+        </div>
+      `;
+
+      wrap.querySelectorAll('.eval-ind-msg-slot-textarea').forEach(ta => {
+        ta.addEventListener('input', e => {
+          const sId = e.target.dataset.studentId;
+          const slotIdx = Number(e.target.dataset.slot || 0);
+          const val = e.target.value;
+          DesempenoEngine.setStudentMessageSlot(sId, slotIdx, val, t);
+          const cnt = val.length;
+          const over = cnt > 245;
+          e.target.classList.toggle('is-over-limit', over);
+          const cntEl = wrap.querySelector(`[data-ind-slot-count="${slotIdx}"]`);
+          if (cntEl) {
+            cntEl.textContent = `${cnt} / 245 caracteres`;
+            cntEl.classList.toggle('is-over', over);
+          }
+          const updated = DesempenoEngine.getStudentMessage(sId, t);
+          const pill = document.getElementById('evalIndMsgProgressPill');
+          if (pill) {
+            pill.className = `eval-status-pill ${updated.isAllThreeComplete ? 'status-completed' : 'status-pending'}`;
+            pill.textContent = updated.isAllThreeComplete ? '✓ 3/3 mensajes completos' : `${updated.filledCount}/3 mensajes capturados`;
+          }
+          const saveBtnNow = document.getElementById('evalBtnSaveMessage');
+          if (saveBtnNow) saveBtnNow.disabled = isLocked || updated.anyOverLimit;
+        });
+      });
+    }
+
     const saveBtn = document.getElementById('evalBtnSaveMessage');
     const clearBtn = document.querySelector('[data-action="eval-clear-student-message"]');
-    const bankBtn = document.querySelector('[data-action="eval-open-message-bank-modal"]');
-
-    if (textarea) {
-      textarea.value = msgData.message;
-      textarea.disabled = isLocked;
-      textarea.readOnly = isLocked;
+    const bankBtn = document.querySelector('#evalIndSubtabMensaje [data-action="eval-open-message-bank-modal"]');
+    if (saveBtn) {
+      saveBtn.textContent = 'Guardar cambios';
+      saveBtn.disabled = isLocked || msgData.anyOverLimit;
     }
-    if (countEl) {
-      countEl.textContent = `${msgData.charCount} / 245 caracteres`;
-      countEl.className = 'eval-char-count' + (msgData.isOverLimit ? ' error' : (msgData.charCount > 220 ? ' warning' : ''));
-    }
-    if (alertEl) alertEl.style.display = msgData.isOverLimit ? 'inline-block' : 'none';
-    if (saveBtn) saveBtn.disabled = isLocked || msgData.isOverLimit;
     if (clearBtn) clearBtn.disabled = isLocked;
     if (bankBtn) bankBtn.disabled = isLocked;
   }
@@ -12772,8 +14684,11 @@
 
     renderCapturaIndividual();
     renderCapturaGrupal();
-    renderCalculoPreliminar();
     renderTrackingPanel();
+    if (evalState.activeTab === 'resumen-general') renderResumenGeneralTab();
+    if (document.getElementById('evalGradeBreakdownModal')?.style.display === 'flex') {
+      openGradeBreakdownModal(studentId, subject, trimester);
+    }
     if (typeof toast === 'function') {
       toast(`${subject} autorizada: exacta ${EvaluacionEngine.formatGrade(candidateExact)} → oficial ${officialInt}.`);
     }
@@ -12842,8 +14757,8 @@
 
     renderCapturaIndividual();
     renderCapturaGrupal();
-    renderCalculoPreliminar();
     renderTrackingPanel();
+    if (evalState.activeTab === 'resumen-general') renderResumenGeneralTab();
     if (typeof toast === 'function') {
       toast(authCount === 4
         ? '✓ Los 4 campos formativos del alumno quedaron autorizados (exacta conservada y oficial entera 5–10).'
@@ -12925,8 +14840,8 @@
 
     renderCapturaGrupal();
     renderCapturaIndividual();
-    renderCalculoPreliminar();
     renderTrackingPanel();
+    if (evalState.activeTab === 'resumen-general') renderResumenGeneralTab();
     let msg = `${totalAuth} calificación(es) de campos formativos autorizada(s) a nivel grupal.`;
     if (skippedIncomplete > 0) msg += ` (${skippedIncomplete} omitida(s) por criterios obligatorios pendientes)`;
     if (skippedClosed > 0) msg += ` (${skippedClosed} alumno(s) cerrados/publicados omitidos)`;
@@ -13023,6 +14938,10 @@
     // Acciones de Captura Grupal e Individual (Etapa 5)
     'eval-set-grupal-subview': btn => {
       const sub = btn?.dataset?.subview;
+      if (sub === 'resumen') {
+        switchEvalTab('resumen-general');
+        return;
+      }
       if (sub && sub !== evalState.grupalSubview) {
         const curSub = evalState.grupalSubview || 'criterios';
         if (evalState.sectionDirty?.[curSub] && btn?.dataset?.forceSwitch !== '1') {
@@ -13049,12 +14968,38 @@
         renderCapturaGrupal();
       }
     },
-    'eval-save-section-changes': () => saveActiveGrupalSectionChanges(),
-    'eval-discard-section-changes': () => discardActiveGrupalSectionChanges(),
+    'eval-save-section-changes': () => {
+      if (evalState.activeTab === 'captura-individual') {
+        const subMap = { academicas: 'criterios', desempeno: 'desempeno', mensaje: 'mensajes' };
+        saveActiveGrupalSectionChanges(subMap[evalState.indSubtab] || 'criterios');
+        renderCapturaIndividual();
+        return;
+      }
+      saveActiveGrupalSectionChanges();
+    },
+    'eval-discard-section-changes': () => {
+      if (evalState.activeTab === 'captura-individual') {
+        const subMap = { academicas: 'criterios', desempeno: 'desempeno', mensaje: 'mensajes' };
+        discardActiveGrupalSectionChanges(subMap[evalState.indSubtab] || 'criterios');
+        return;
+      }
+      discardActiveGrupalSectionChanges();
+    },
     'eval-jump-to-pending': btn => {
       const targetSub = btn?.dataset?.targetSubview || 'criterios';
       const sId = btn?.dataset?.studentId || null;
       const subj = btn?.dataset?.subject || null;
+      const captureMode = resolveAdaptiveCaptureMode();
+
+      if (captureMode === 'captura-individual') {
+        if (sId) evalState.indStudentId = sId;
+        if (subj) evalState.indFieldFilter = subj;
+        const mapSub = { criterios: 'academicas', desempeno: 'desempeno', mensajes: 'mensaje' };
+        evalState.indSubtab = mapSub[targetSub] || 'academicas';
+        switchEvalTab('captura-individual');
+        return;
+      }
+
       if (subj) {
         evalState.grupalSubject = subj;
         const subjSel = document.getElementById('evalGrupalSubjectSelect');
@@ -13071,7 +15016,18 @@
       if (qInp) qInp.value = '';
       evalState.pendingFocusStudentId = sId;
       evalState.grupalSubview = targetSub;
-      renderCapturaGrupal();
+      switchEvalTab('captura-grupal');
+    },
+    'eval-open-grade-breakdown': btn => {
+      const sId = btn?.dataset?.studentId || btn?.dataset?.id || evalState.indStudentId;
+      const subj = btn?.dataset?.subject || btn?.dataset?.field || evalState.grupalSubject || 'Lenguajes';
+      if (sId) openGradeBreakdownModal(sId, subj, evalState.trimester);
+    },
+    'eval-group-delivery-notice': () => openGroupDeliveryStageNotice(),
+    'eval-clear-resumen-filters': () => {
+      evalState.resumenSearch = '';
+      evalState.resumenStatusFilter = 'all';
+      renderResumenGeneralTab();
     },
     'eval-grupal-desemp-toggle': btn => {
       const sId = btn?.dataset?.studentId;
@@ -13190,15 +15146,15 @@
     },
     'eval-toggle-honor-roll': () => {
       evalState.honorRollCollapsed = !evalState.honorRollCollapsed;
-      renderHonorRollSection();
+      renderTrackingPanel();
     },
     'eval-toggle-honor-precision': () => {
       evalState.honorRollHighPrecision = !evalState.honorRollHighPrecision;
-      renderHonorRollSection();
+      renderTrackingPanel();
     },
     'eval-toggle-resumen-precision': () => {
       evalState.resumenHighPrecision = !evalState.resumenHighPrecision;
-      renderCapturaGrupal();
+      renderResumenGeneralTab();
     },
     'eval-toggle-expanded-mode': () => {
       toggleEvalExpandedMode();
@@ -13308,7 +15264,10 @@
         evalState.pendingBankTarget = null;
         DesempenoEngine.setStudentMessageSlot(studentId, slotIdx, rec.text, evalState.trimester, rec.id);
         closeMessageBankModal();
-        renderCapturaGrupal();
+        if (evalState.activeTab === 'captura-grupal') renderCapturaGrupal();
+        if (evalState.activeTab === 'captura-individual') {
+          renderMensajeIndividual(getStudentsList().find(s => String(s.id) === String(studentId)), evalState.trimester);
+        }
         if (typeof toast === 'function') toast(`Recomendación insertada en Mensaje ${slotIdx + 1}.`);
         return;
       }
@@ -13339,8 +15298,10 @@
     },
     'eval-clear-student-message': () => {
       if (evalState.indStudentId) {
-        DesempenoEngine.setStudentMessage(evalState.indStudentId, '', evalState.trimester);
-        renderMensajeIndividual(getStudentsList().find(s => s.id === evalState.indStudentId), evalState.trimester);
+        DesempenoEngine.setStudentMessageSlot(evalState.indStudentId, 0, '', evalState.trimester);
+        DesempenoEngine.setStudentMessageSlot(evalState.indStudentId, 1, '', evalState.trimester);
+        DesempenoEngine.setStudentMessageSlot(evalState.indStudentId, 2, '', evalState.trimester);
+        renderMensajeIndividual(getStudentsList().find(s => String(s.id) === String(evalState.indStudentId)), evalState.trimester);
       }
     },
     'eval-ind-execute-jump': () => {
@@ -13530,6 +15491,14 @@
   window.confirmApplyGroupMode = confirmApplyGroupMode;
   window.saveActiveGrupalSectionChanges = saveActiveGrupalSectionChanges;
   window.discardActiveGrupalSectionChanges = discardActiveGrupalSectionChanges;
+  window.resolveAdaptiveCaptureMode = resolveAdaptiveCaptureMode;
+  window.handleResponsiveCaptureAdaptation = handleResponsiveCaptureAdaptation;
+  window.evaluateStudentReportReadiness = evaluateStudentReportReadiness;
+  window.evaluateGroupDeliveryReadiness = evaluateGroupDeliveryReadiness;
+  window.computeTrimesterGroupStatistics = computeTrimesterGroupStatistics;
+  window.renderResumenGeneralTab = renderResumenGeneralTab;
+  window.openGradeBreakdownModal = openGradeBreakdownModal;
+  window.ensureAttendanceForTrimester = ensureAttendanceForTrimester;
   window.calculateStudentFullEvaluation = calculateStudentFullEvaluation;
   window.getStudentFieldData = getStudentFieldData;
   window.setStudentFieldData = setStudentFieldData;
