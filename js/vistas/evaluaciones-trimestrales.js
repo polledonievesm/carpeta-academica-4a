@@ -178,6 +178,20 @@
  *       cerrados/publicados, conservando capturas manuales/ajustes/registros originales, advirtiendo y solicitando
  *       nueva autorización solo cuando el cambio altera cálculo o validez, y restableciendo el filtro a «Todas».
  *     * Mensaje explicativo en tabla cuando los filtros visuales arrojan 0 coincidencias ('eval-clear-grupal-filters').
+ *   - 05/12/2026 (Modificación funcional — Etapa 7B Rediseño, Simplificación y Optimización):
+ *     * Encabezado compacto sin eyebrow ni botón redundante; sustitución del panel grande de trimestres por
+ *       botones compactos T1 | T2 | T3 en la misma fila que las 4 secciones (Calificaciones por campo,
+ *       Resumen general, Desempeño integral y Mensajes familiares) sin prefijos «Vista A..D».
+ *     * Controles de filtro con etiquetas integradas internas en una sola fila; eliminación de la barra de
+ *       acciones redundante y reubicación de «Ampliar» junto al contador «35 de 35 alumnos | Ampliar».
+ *     * Eliminación de columna Autorización en Calificaciones por campo; formato numérico sin ceros sobrantes
+ *       hasta 3 decimales ('EvaluacionEngine.formatGradeTrim') preservando 6 decimales internos.
+ *     * Optimización de Desempeño integral (matriz estilo hoja de cálculo con 23 indicadores, navegación por
+ *       teclado y resaltado fila/columna) y Mensajes familiares (Mensaje 1, 2 y 3 con límite 245 c/u y banco).
+ *     * Guardado independiente («Guardar cambios» / «Descartar cambios») por sección con aviso ante cambios
+ *       sin guardar y diferenciación veraz local vs Google Sheets.
+ *     * Resumen general convertido en centro de revisión, autorización centralizada, accesos directos a
+ *       pendientes, Cuadro de Honor, impresión y marcador visual «Entregar evaluaciones a tutores» (Etapa 7C).
  * ============================================================================
  */
 
@@ -397,6 +411,8 @@
     resumenDisplayMode: 'both', // 'both' | 'exact' | 'official'
     resumenHighPrecision: false,
     isExpandedMode: false,
+    sectionDirty: { criterios: false, desempeno: false, mensajes: false },
+    pendingFocusStudentId: null,
     printConfig: {
       gradeType: 'both', // 'exact' | 'official' | 'both'
       showTop3: true,
@@ -1099,15 +1115,8 @@
 
   function markUnsavedCaptura() {
     evalState.hasUnsavedCaptura = true;
-    const notice = document.getElementById('evalCapturaUnsavedNotice');
-    const status = document.getElementById('evalCapturaPersistStatus');
-    if (notice) {
-      notice.style.display = 'inline-flex';
-      notice.textContent = '● Pendiente de sincronizar con Google Sheets';
-    }
-    if (status && !status.textContent.includes('Borrador guardado en este dispositivo')) {
-      status.textContent = '● Cambios sin guardar';
-    }
+    if (evalState.sectionDirty) evalState.sectionDirty.criterios = true;
+    updateGrupalSectionSaveBar();
   }
 
   // =========================================================================
@@ -1155,8 +1164,10 @@
 
   function markUnsavedDesempeno() {
     evalState.hasUnsavedDesempeno = true;
+    if (evalState.sectionDirty) evalState.sectionDirty.desempeno = true;
     const status = document.getElementById('evalIndDesempenoSaveStatus');
     if (status) status.textContent = '● Valoraciones modificadas sin guardar';
+    updateGrupalSectionSaveBar();
   }
 
   function loadMensajesStore() {
@@ -1200,8 +1211,10 @@
 
   function markUnsavedMensaje() {
     evalState.hasUnsavedMensajes = true;
+    if (evalState.sectionDirty) evalState.sectionDirty.mensajes = true;
     const status = document.getElementById('evalIndMessageSaveStatus');
     if (status) status.textContent = '● Mensaje modificado sin guardar';
+    updateGrupalSectionSaveBar();
   }
 
   function loadBancoMensajesStore() {
@@ -2964,6 +2977,63 @@
     }
   }
 
+  /**
+   * TÍTULO: Sincronización de botones compactos de trimestre T1 | T2 | T3
+   * NOMBRE TÉCNICO: syncCompactTrimesterButtons
+   * FECHA DE CREACIÓN: 05/12/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+   *
+   * QUÉ HACE:
+   *   Actualiza los botones compactos T1, T2 y T3 en todas las barras visibles (navegación
+   *   principal y fila unificada de Captura Grupal), indicando claramente el trimestre seleccionado
+   *   y el trimestre vigente por calendario mediante un indicador discreto y ayuda contextual.
+   * RESULTADO: @return {void}
+   * DEPENDENCIAS: evalState, determineCurrentTrimester, getCalendarPeriodStatus, getTrimesterClosureSummary.
+   * HISTORIAL:
+   *   - 05/12/2026 (Modificación funcional — Etapa 7B Rediseño): Creación inicial.
+   */
+  function syncCompactTrimesterButtons() {
+    const cfg = evalState.config;
+    if (!cfg || !cfg.periodos) return;
+    const currentActual = determineCurrentTrimester(cfg);
+    const workingTrimester = evalState.trimester || currentActual;
+
+    // Montar selector compacto T1|T2|T3 en la barra de pestañas del módulo para pestañas fuera de Captura Grupal
+    const moduleTabs = document.querySelector('#evaluaciones-trimestrales .eval-module-tabs');
+    if (moduleTabs && !document.getElementById('evalModuleCompactTrimesterGroup')) {
+      const grp = document.createElement('div');
+      grp.id = 'evalModuleCompactTrimesterGroup';
+      grp.className = 'eval-compact-trimester-group eval-module-trimester-group';
+      grp.setAttribute('role', 'tablist');
+      grp.setAttribute('aria-label', 'Selector rápido de trimestre');
+      grp.innerHTML = [1, 2, 3].map(t => `
+        <button type="button" class="eval-t-pill" data-action="eval-select-trimester" data-trimester="${t}" role="tab">
+          <span class="eval-t-label">T${t}</span>
+          <span class="eval-t-cal-dot" aria-hidden="true"></span>
+        </button>
+      `).join('');
+      moduleTabs.appendChild(grp);
+    }
+
+    // Actualizar todos los botones compactos T1|T2|T3 presentes en el DOM
+    document.querySelectorAll('.eval-t-pill[data-trimester]').forEach(btn => {
+      const t = Number(btn.dataset.trimester);
+      const p = cfg.periodos[t];
+      if (!p) return;
+      const calSt = getCalendarPeriodStatus(t, cfg);
+      const closureSum = getTrimesterClosureSummary(t);
+      const isSelected = (t === workingTrimester);
+      const isCalendarCurrent = (t === currentActual);
+      btn.classList.toggle('active', isSelected);
+      btn.classList.toggle('is-calendar-current', isCalendarCurrent);
+      btn.setAttribute('aria-selected', isSelected ? 'true' : 'false');
+      const calNote = isCalendarCurrent
+        ? 'Vigente por calendario'
+        : (calSt.code === 'ended' ? 'Concluido por calendario (editable mientras no esté cerrado)' : 'Próximo por calendario');
+      btn.title = `${p.nombre} (${p.inicio} a ${p.fin}) · ${calNote} · Cierre: ${closureSum.closureLabel}`;
+    });
+  }
+
   function renderTrimesterSelector() {
     const cfg = evalState.config;
     const currentActual = determineCurrentTrimester(cfg);
@@ -3024,6 +3094,8 @@
           : (calSt.code === 'ended' ? 'Concluido' : 'Próximo');
       }
     });
+
+    syncCompactTrimesterButtons();
   }
 
   /**
@@ -4559,6 +4631,28 @@
       const n = Number(value);
       if (isNaN(n) || !isFinite(n)) return null;
       return Number(n.toFixed(6));
+    },
+
+    /**
+     * TÍTULO: Formateo visual compacto hasta 3 decimales sin ceros innecesarios
+     * NOMBRE TÉCNICO: formatGradeTrim
+     * FECHA DE CREACIÓN: 05/12/2026
+     * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+     *
+     * QUÉ HACE:
+     *   Convierte una calificación exacta en texto visible con un máximo de 3 decimales
+     *   eliminando ceros decimales sobrantes (10.000->10, 9.500->9.5, 8.700->8.7, 9.874->9.874)
+     *   sin alterar jamás la precisión interna de hasta 6 decimales.
+     * PARÁMETROS: @param {*} value @param {number} [maxDecimals=3]
+     * RESULTADO: @return {string}
+     * HISTORIAL:
+     *   - 05/12/2026 (Modificación funcional — Etapa 7B Rediseño): Creación inicial.
+     */
+    formatGradeTrim(value, maxDecimals = 3) {
+      if (value === null || value === undefined || value === '' || isNaN(Number(value))) return '—';
+      const n = Number(value);
+      if (!isFinite(n)) return '—';
+      return n.toFixed(maxDecimals).replace(/\.?0+$/, '');
     },
 
     /**
@@ -6266,34 +6360,63 @@
     const tabEl = document.getElementById('evalTabCapturaGrupal');
     if (!tabEl) return;
 
-    // 1. Reorganizar pestañas de subvista en 4 vistas exactas (Vista A..D)
+    // 1. Reorganizar fila superior: 4 secciones limpias (sin «Vista A..D») + botones compactos T1 | T2 | T3 en la misma fila
+    const topToolbar = tabEl.querySelector('.eval-grupal-toolbar-top');
     const selector = tabEl.querySelector('.eval-subview-selector');
-    if (selector && !selector.dataset.v7b4Views) {
-      selector.dataset.v7b4Views = '1';
+    if (selector && !selector.dataset.v7bRedesign) {
+      selector.dataset.v7bRedesign = '1';
       selector.innerHTML = `
         <button class="btn small active" data-action="eval-set-grupal-subview" data-subview="criterios" title="Captura rápida por campo formativo (todos los rubros activos o rubro específico como Examen escrito)">
-          📊 Vista A. Calificaciones por campo
+          📊 Calificaciones por campo
         </button>
-        <button class="btn small" data-action="eval-set-grupal-subview" data-subview="resumen" title="Lista compacta de resultados trimestrales exactos, oficiales, medallas e impresión">
-          📋 Vista B. Resumen general
+        <button class="btn small" data-action="eval-set-grupal-subview" data-subview="resumen" title="Centro de revisión, autorización, Cuadro de Honor e impresión">
+          📋 Resumen general
         </button>
-        <button class="btn small" data-action="eval-set-grupal-subview" data-subview="desempeno" title="Evaluación grupal de los 23 indicadores de desempeño integral">
-          ⭐ Vista C. Desempeño integral
+        <button class="btn small" data-action="eval-set-grupal-subview" data-subview="desempeno" title="Matriz de captura grupal de los 23 indicadores de desempeño integral">
+          ⭐ Desempeño integral
         </button>
-        <button class="btn small" data-action="eval-set-grupal-subview" data-subview="mensajes" title="Captura y asignación grupal de mensajes personalizados">
-          💬 Vista D. Mensajes familiares
+        <button class="btn small" data-action="eval-set-grupal-subview" data-subview="mensajes" title="Captura grupal de mensajes familiares (Mensaje 1, 2 y 3)">
+          💬 Mensajes familiares
         </button>
       `;
     }
 
-    // 2. Ajustar el selector de modalidad grupal para actuar únicamente como filtro visual no destructivo
+    if (topToolbar && !document.getElementById('evalGrupalCompactTrimesterGroup')) {
+      const tGroup = document.createElement('div');
+      tGroup.id = 'evalGrupalCompactTrimesterGroup';
+      tGroup.className = 'eval-compact-trimester-group';
+      tGroup.setAttribute('role', 'tablist');
+      tGroup.setAttribute('aria-label', 'Trimestre de trabajo');
+      tGroup.innerHTML = [1, 2, 3].map(t => `
+        <button type="button" class="eval-t-pill" data-action="eval-select-trimester" data-trimester="${t}" role="tab">
+          <span class="eval-t-label">T${t}</span>
+          <span class="eval-t-cal-dot" aria-hidden="true"></span>
+        </button>
+      `).join('');
+      const actionRowTop = topToolbar.querySelector('.button-row');
+      if (actionRowTop) topToolbar.insertBefore(tGroup, actionRowTop);
+      else topToolbar.appendChild(tGroup);
+    }
+
+    // 2. Transformar controles en etiquetas internas compactas (eliminando etiquetas externas encima de selectores)
+    const applyInlinePrefix = (groupEl, prefixText) => {
+      if (!groupEl || groupEl.dataset.inlinePrefixApplied) return;
+      groupEl.dataset.inlinePrefixApplied = '1';
+      groupEl.classList.add('eval-inline-control');
+      const lbl = groupEl.querySelector('label');
+      if (lbl) lbl.classList.add('sr-only');
+      const span = document.createElement('span');
+      span.className = 'eval-inline-prefix';
+      span.textContent = prefixText;
+      const ctrl = groupEl.querySelector('select, input');
+      if (ctrl) groupEl.insertBefore(span, ctrl);
+    };
+
     const modeSel = document.getElementById('evalGrupalModeSelect');
     if (modeSel && !modeSel.dataset.v7bNonDestructive) {
       modeSel.dataset.v7bNonDestructive = '1';
-      const lbl = document.querySelector('label[for="evalGrupalModeSelect"]');
-      if (lbl) lbl.textContent = 'Filtrar modalidad:';
       modeSel.innerHTML = `
-        <option value="all">Todas las modalidades</option>
+        <option value="all">Todas</option>
         <option value="manual">Solo Manual</option>
         <option value="mixta">Solo Mixta</option>
         <option value="asistida">Solo Asistida</option>
@@ -6301,16 +6424,36 @@
       modeSel.value = evalState.grupalMode || 'all';
     }
 
-    // 3. Inyectar control independiente de Modalidad grupal + botón Aplicar, Captura rápida (Vista A) y Visualización (Vista B)
     const bottomToolbar = tabEl.querySelector('.eval-grupal-toolbar-bottom');
     const subjGroup = document.getElementById('evalGrupalSubjectFilterGroup');
+    applyInlinePrefix(subjGroup, 'Campo:');
+    applyInlinePrefix(document.getElementById('evalGrupalModeFilterGroup'), 'Filtrar:');
+    applyInlinePrefix(document.getElementById('evalGrupalStatusFilterGroup'), 'Estado:');
+    applyInlinePrefix(document.getElementById('evalGrupalDesempenoCategoryGroup'), 'Dimensión:');
+    applyInlinePrefix(document.getElementById('evalGrupalDesempenoIndicatorGroup'), 'Indicador:');
+    applyInlinePrefix(document.getElementById('evalGrupalDesempenoLevelGroup'), 'Nivel:');
+
+    const searchInp = document.getElementById('evalGrupalSearch');
+    if (searchInp) {
+      const searchGrp = searchInp.closest('.eval-filter-group');
+      if (searchGrp && !searchGrp.dataset.inlineSearchApplied) {
+        searchGrp.dataset.inlineSearchApplied = '1';
+        searchGrp.classList.add('eval-inline-control', 'eval-inline-search');
+        const lbl = searchGrp.querySelector('label');
+        if (lbl) lbl.classList.add('sr-only');
+        searchInp.placeholder = '🔍 Buscar alumno (nombre o No.)…';
+      }
+    }
+
+    // 3. Inyectar Captura rápida, Modalidad grupal + «Aplicar al grupo», y Visualización de Resumen con etiquetas internas
     if (bottomToolbar && !document.getElementById('evalGrupalQuickRubricGroup')) {
       const quickDiv = document.createElement('div');
-      quickDiv.className = 'eval-filter-group';
+      quickDiv.className = 'eval-filter-group eval-inline-control';
       quickDiv.id = 'evalGrupalQuickRubricGroup';
+      quickDiv.dataset.inlinePrefixApplied = '1';
       quickDiv.innerHTML = `
-        <label for="evalGrupalQuickRubricSelect">Captura rápida:</label>
-        <select id="evalGrupalQuickRubricSelect" class="input compact-input"></select>
+        <span class="eval-inline-prefix">Captura:</span>
+        <select id="evalGrupalQuickRubricSelect" class="input compact-input" aria-label="Captura rápida"></select>
       `;
       if (subjGroup && subjGroup.nextSibling) {
         bottomToolbar.insertBefore(quickDiv, subjGroup.nextSibling);
@@ -6328,15 +6471,17 @@
       targetModeDiv.className = 'eval-filter-group eval-group-mode-apply-group';
       targetModeDiv.id = 'evalGrupalTargetModeGroup';
       targetModeDiv.innerHTML = `
-        <label for="evalGrupalTargetModeSelect">Modalidad grupal:</label>
         <div class="eval-group-mode-apply-row">
-          <select id="evalGrupalTargetModeSelect" class="input compact-input" title="Selecciona la modalidad de trabajo a aplicar al grupo en este campo y trimestre">
-            <option value="manual">Manual (directa)</option>
-            <option value="mixta" selected>Mixta (asistida con ajustes docentes)</option>
-            <option value="asistida">Asistida (registros originales)</option>
-          </select>
+          <div class="eval-inline-control">
+            <span class="eval-inline-prefix">Modalidad grupal:</span>
+            <select id="evalGrupalTargetModeSelect" class="input compact-input" aria-label="Modalidad grupal" title="Selecciona la modalidad de trabajo a aplicar al grupo en este campo y trimestre">
+              <option value="manual">Manual (directa)</option>
+              <option value="mixta" selected>Mixta (ajustes)</option>
+              <option value="asistida">Asistida (originales)</option>
+            </select>
+          </div>
           <button type="button" class="btn small secondary" id="evalBtnApplyGroupMode" data-action="eval-open-apply-group-mode-modal" title="Establecer esta modalidad para todos los alumnos elegibles del campo y trimestre actuales">
-            Aplicar modalidad al grupo
+            Aplicar al grupo
           </button>
         </div>
       `;
@@ -6360,15 +6505,16 @@
 
     if (bottomToolbar && !document.getElementById('evalResumenDisplayModeGroup')) {
       const resDiv = document.createElement('div');
-      resDiv.className = 'eval-filter-group';
+      resDiv.className = 'eval-filter-group eval-inline-control';
       resDiv.id = 'evalResumenDisplayModeGroup';
+      resDiv.dataset.inlinePrefixApplied = '1';
       resDiv.style.display = 'none';
       resDiv.innerHTML = `
-        <label for="evalResumenDisplayModeSelect">Visualización:</label>
-        <select id="evalResumenDisplayModeSelect" class="input compact-input">
+        <span class="eval-inline-prefix">Vista:</span>
+        <select id="evalResumenDisplayModeSelect" class="input compact-input" aria-label="Visualización de calificaciones">
           <option value="both">Ambas (Exactas y Oficiales)</option>
-          <option value="exact">Calificaciones exactas (3 dec.)</option>
-          <option value="official">Calificaciones oficiales (5–10)</option>
+          <option value="exact">Solo exactas (hasta 3 dec.)</option>
+          <option value="official">Solo oficiales (5–10)</option>
         </select>
       `;
       bottomToolbar.prepend(resDiv);
@@ -6389,8 +6535,8 @@
       const activeCriteria = CRITERIOS_CATALOGO.filter(c => (pcts[c.id] || 0) > 0);
       const prevVal = evalState.grupalQuickRubric || 'all';
       const opts = [
-        `<option value="all">Todos los rubros activos (${activeCriteria.length})</option>`,
-        `<option value="examen-4-campos">Examen escrito (4 campos formativos)</option>`
+        `<option value="all">Todos los rubros (${activeCriteria.length})</option>`,
+        `<option value="examen-4-campos">Examen escrito (4 campos)</option>`
       ];
       activeCriteria.forEach(c => {
         opts.push(`<option value="${escapeHtml(c.id)}">Solo ${escapeHtml(c.nombre)} (${pcts[c.id]}%)</option>`);
@@ -6401,20 +6547,13 @@
       quickSel.value = evalState.grupalQuickRubric;
     }
 
-    // 4. Inyectar botón «Imprimir lista» (Vista B) y botón «Ampliar» (estilo Pase de Lista Mensual)
-    const actionRow = tabEl.querySelector('.eval-grupal-toolbar-top .button-row');
-    if (actionRow && !document.getElementById('evalBtnGrupalPrint')) {
-      const printBtn = document.createElement('button');
-      printBtn.type = 'button';
-      printBtn.className = 'btn small';
-      printBtn.id = 'evalBtnGrupalPrint';
-      printBtn.dataset.action = 'eval-open-print-modal';
-      printBtn.title = 'Configurar vista previa e imprimir lista de calificaciones del grupo';
-      printBtn.style.display = 'none';
-      printBtn.textContent = '🖨️ Imprimir lista';
-      actionRow.insertBefore(printBtn, actionRow.firstChild);
-    }
-    if (actionRow && !document.getElementById('evalBtnGrupalExpand')) {
+    // 4. Reubicar «Ampliar» junto al contador de alumnos en la barra de la tabla: «35 de 35 alumnos | Ampliar»
+    const metaBar = tabEl.querySelector('.eval-grupal-table-meta-bar');
+    const statsBadge = document.getElementById('evalGrupalStatsBadge');
+    if (metaBar && statsBadge && !document.getElementById('evalBtnGrupalExpand')) {
+      const rightCluster = document.createElement('div');
+      rightCluster.className = 'eval-meta-right-cluster';
+      statsBadge.style.marginLeft = '0';
       const expandBtn = document.createElement('button');
       expandBtn.type = 'button';
       expandBtn.className = 'btn small eval-btn-expand';
@@ -6422,8 +6561,263 @@
       expandBtn.dataset.action = 'eval-toggle-expanded-mode';
       expandBtn.title = 'Modo ampliado tipo hoja de cálculo';
       expandBtn.textContent = evalState.isExpandedMode ? '🗗 Restaurar' : '⛶ Ampliar';
-      actionRow.appendChild(expandBtn);
+      metaBar.insertBefore(rightCluster, statsBadge);
+      rightCluster.appendChild(statsBadge);
+      rightCluster.appendChild(expandBtn);
     }
+
+    // 5. Configurar barra inferior de guardado independiente («Guardar cambios» / «Descartar cambios»)
+    const saveBar = tabEl.querySelector('.eval-config-actions-bar');
+    if (saveBar && !saveBar.dataset.v7bSectionSave) {
+      saveBar.dataset.v7bSectionSave = '1';
+      const restoreBtn = saveBar.querySelector('[data-action="eval-restore-captura"]');
+      const saveBtn = saveBar.querySelector('[data-action="eval-save-captura-draft"]');
+      if (restoreBtn) {
+        restoreBtn.dataset.action = 'eval-discard-section-changes';
+        restoreBtn.textContent = 'Descartar cambios';
+      }
+      if (saveBtn) {
+        saveBtn.dataset.action = 'eval-save-section-changes';
+        saveBtn.textContent = 'Guardar cambios';
+      }
+    }
+
+    syncCompactTrimesterButtons();
+  }
+
+  /**
+   * TÍTULO: Actualización veraz de la barra inferior de guardado independiente por sección
+   * NOMBRE TÉCNICO: updateGrupalSectionSaveBar
+   * FECHA DE CREACIÓN: 05/12/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+   *
+   * QUÉ HACE:
+   *   Muestra u oculta la barra «Guardar cambios» / «Descartar cambios» según la sección activa
+   *   (Calificaciones por campo, Desempeño integral o Mensajes familiares) e informa con claridad
+   *   si existen cambios sin guardar, borrador guardado localmente o sincronización confirmada.
+   * RESULTADO: @return {void}
+   * DEPENDENCIAS: evalState.
+   * HISTORIAL:
+   *   - 05/12/2026 (Modificación funcional — Etapa 7B Rediseño): Creación inicial.
+   */
+  function updateGrupalSectionSaveBar() {
+    const tabEl = document.getElementById('evalTabCapturaGrupal');
+    const saveBar = tabEl?.querySelector('.eval-config-actions-bar');
+    if (!saveBar) return;
+
+    const subview = evalState.grupalSubview || 'criterios';
+    const isCaptureSection = (subview === 'criterios' || subview === 'desempeno' || subview === 'mensajes');
+    saveBar.style.display = isCaptureSection ? 'flex' : 'none';
+    if (!isCaptureSection) return;
+
+    const labels = {
+      criterios: 'Calificaciones por campo',
+      desempeno: 'Desempeño integral',
+      mensajes: 'Mensajes familiares'
+    };
+    const secDirty = Boolean(evalState.sectionDirty?.[subview]);
+    const hasLocalDraft = (subview === 'criterios')
+      ? Boolean(evalState.hasUnsavedCaptura)
+      : (subview === 'desempeno' ? Boolean(evalState.hasUnsavedDesempeno) : Boolean(evalState.hasUnsavedMensajes));
+
+    const notice = document.getElementById('evalCapturaUnsavedNotice');
+    const status = document.getElementById('evalCapturaPersistStatus');
+    const saveBtn = saveBar.querySelector('[data-action="eval-save-section-changes"]');
+    const discardBtn = saveBar.querySelector('[data-action="eval-discard-section-changes"]');
+
+    if (notice) {
+      if (secDirty) {
+        notice.style.display = 'inline-flex';
+        notice.textContent = `● Cambios sin guardar en ${labels[subview]}`;
+      } else if (hasLocalDraft) {
+        notice.style.display = 'inline-flex';
+        notice.textContent = '● Pendiente de sincronizar con Google Sheets';
+      } else {
+        notice.style.display = 'none';
+      }
+    }
+
+    if (status) {
+      if (secDirty) {
+        status.textContent = `Presiona «Guardar cambios» para conservar tu avance local en ${labels[subview]}.`;
+      } else if (hasLocalDraft) {
+        status.textContent = `✓ Avance guardado localmente en este dispositivo (${labels[subview]}).`;
+      } else {
+        status.textContent = `✓ Sin cambios pendientes en ${labels[subview]}.`;
+      }
+    }
+
+    if (saveBtn) {
+      saveBtn.textContent = 'Guardar cambios';
+      saveBtn.title = `Guardar avances parciales o completos de ${labels[subview]} localmente (sin cerrar ni publicar)`;
+    }
+    if (discardBtn) {
+      discardBtn.title = `Descartar modificaciones recientes de ${labels[subview]} y restaurar el último guardado`;
+    }
+  }
+
+  /**
+   * TÍTULO: Guardado parcial independiente por sección de captura (sin cerrar ni publicar)
+   * NOMBRE TÉCNICO: saveActiveGrupalSectionChanges
+   * FECHA DE CREACIÓN: 05/12/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+   *
+   * QUÉ HACE:
+   *   Guarda localmente el avance actual de la sección activa (Calificaciones por campo,
+   *   Desempeño integral o Mensajes familiares) reutilizando el motor de persistencia existente,
+   *   sin exigir completitud total, sin alterar las demás secciones y sin autorizar ni publicar.
+   * PARÁMETROS: @param {string} [sectionOverride]
+   * RESULTADO: @return {boolean}
+   * DEPENDENCIAS: saveCapturaStore, saveDesempenoStore, saveMensajesStore, updateGrupalSectionSaveBar.
+   * HISTORIAL:
+   *   - 05/12/2026 (Modificación funcional — Etapa 7B Rediseño): Creación inicial.
+   */
+  function saveActiveGrupalSectionChanges(sectionOverride = null) {
+    const sec = sectionOverride || evalState.grupalSubview || 'criterios';
+    let ok = false;
+    let label = 'Calificaciones por campo';
+
+    if (sec === 'criterios') {
+      ok = saveCapturaStore();
+      label = 'Calificaciones por campo';
+    } else if (sec === 'desempeno') {
+      ok = saveDesempenoStore();
+      label = 'Desempeño integral';
+    } else if (sec === 'mensajes') {
+      ok = saveMensajesStore();
+      label = 'Mensajes familiares';
+    }
+
+    if (ok && evalState.sectionDirty) {
+      evalState.sectionDirty[sec] = false;
+    }
+    updateGrupalSectionSaveBar();
+    refreshTruthfulSyncIndicators();
+    if (ok && typeof toast === 'function') {
+      toast(`✓ Avances de ${label} guardados localmente en este dispositivo (pendiente de sincronizar con Google Sheets).`);
+    }
+    return ok;
+  }
+
+  /**
+   * TÍTULO: Descarte confirmado de cambios pendientes por sección de captura
+   * NOMBRE TÉCNICO: discardActiveGrupalSectionChanges
+   * FECHA DE CREACIÓN: 05/12/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+   *
+   * QUÉ HACE:
+   *   Solicita confirmación cuando existen modificaciones sin guardar en la sección activa y
+   *   restaura únicamente esa sección desde el último borrador guardado localmente.
+   * PARÁMETROS: @param {string} [sectionOverride] @param {boolean} [skipConfirm]
+   * RESULTADO: @return {boolean}
+   * DEPENDENCIAS: loadCapturaStore, loadDesempenoStore, loadMensajesStore, renderCapturaGrupal.
+   * HISTORIAL:
+   *   - 05/12/2026 (Modificación funcional — Etapa 7B Rediseño): Creación inicial.
+   */
+  function discardActiveGrupalSectionChanges(sectionOverride = null, skipConfirm = false) {
+    const sec = sectionOverride || evalState.grupalSubview || 'criterios';
+    const labels = {
+      criterios: 'Calificaciones por campo',
+      desempeno: 'Desempeño integral',
+      mensajes: 'Mensajes familiares'
+    };
+    const isDirty = Boolean(evalState.sectionDirty?.[sec]);
+    if (!skipConfirm && isDirty) {
+      openSectionConfirmModal({
+        title: `Descartar cambios en ${labels[sec]}`,
+        message: `Tienes cambios sin guardar en ${labels[sec]}. ¿Deseas descartar las modificaciones recientes y restaurar el último avance guardado localmente?`,
+        primaryLabel: 'Descartar cambios',
+        secondaryLabel: 'Cancelar',
+        onPrimary: () => discardActiveGrupalSectionChanges(sec, true)
+      });
+      return false;
+    }
+
+    if (sec === 'criterios') {
+      evalState.capturaStore = loadCapturaStore();
+    } else if (sec === 'desempeno') {
+      evalState.desempenoStore = loadDesempenoStore();
+    } else if (sec === 'mensajes') {
+      evalState.mensajesStore = loadMensajesStore();
+    }
+
+    if (evalState.sectionDirty) evalState.sectionDirty[sec] = false;
+    updateGrupalSectionSaveBar();
+    renderCapturaGrupal();
+    renderCapturaIndividual();
+    renderTrackingPanel();
+    if (typeof toast === 'function') {
+      toast(`Cambios descartados en ${labels[sec]}. Se restauró el último avance guardado.`);
+    }
+    return true;
+  }
+
+  /**
+   * TÍTULO: Modal institucional de confirmación no bloqueante para cambios sin guardar o descarte
+   * NOMBRE TÉCNICO: openSectionConfirmModal
+   * FECHA DE CREACIÓN: 05/12/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+   *
+   * QUÉ HACE:
+   *   Muestra un diálogo interno no bloqueante (sin window.confirm nativo) para advertir antes de
+   *   abandonar una sección con cambios sin guardar o confirmar el descarte de modificaciones.
+   * PARÁMETROS: @param {Object} opts
+   * RESULTADO: @return {void}
+   * HISTORIAL:
+   *   - 05/12/2026 (Modificación funcional — Etapa 7B Rediseño): Creación inicial.
+   */
+  function openSectionConfirmModal({ title, message, primaryLabel, altLabel, secondaryLabel, onPrimary, onAlt }) {
+    let modal = document.getElementById('evalSectionConfirmModal');
+    if (!modal) {
+      modal = document.createElement('div');
+      modal.id = 'evalSectionConfirmModal';
+      modal.className = 'eval-modal-backdrop';
+      modal.style.display = 'none';
+      modal.innerHTML = `
+        <div class="eval-modal-dialog" style="max-width: 480px;">
+          <div class="eval-modal-header">
+            <h3 id="evalSecConfirmTitle">Confirmar acción</h3>
+            <button type="button" class="eval-modal-close" id="evalSecConfirmClose" aria-label="Cerrar">&times;</button>
+          </div>
+          <div class="eval-modal-body">
+            <p id="evalSecConfirmMsg" style="margin: 0; font-size: 13px; color: var(--navy); line-height: 1.5;"></p>
+          </div>
+          <div class="eval-modal-footer" style="gap: 8px; flex-wrap: wrap;">
+            <button type="button" class="btn" id="evalSecConfirmCancel">Cancelar</button>
+            <button type="button" class="btn secondary" id="evalSecConfirmAlt" style="display: none;"></button>
+            <button type="button" class="btn primary" id="evalSecConfirmPrimary">Confirmar</button>
+          </div>
+        </div>
+      `;
+      document.body.appendChild(modal);
+    }
+
+    const close = () => { modal.style.display = 'none'; };
+    const titleEl = document.getElementById('evalSecConfirmTitle');
+    const msgEl = document.getElementById('evalSecConfirmMsg');
+    const cancelBtn = document.getElementById('evalSecConfirmCancel');
+    const altBtn = document.getElementById('evalSecConfirmAlt');
+    const primBtn = document.getElementById('evalSecConfirmPrimary');
+    const closeBtn = document.getElementById('evalSecConfirmClose');
+
+    if (titleEl) titleEl.textContent = title || 'Confirmar acción';
+    if (msgEl) msgEl.textContent = message || '';
+    if (cancelBtn) { cancelBtn.textContent = secondaryLabel || 'Cancelar'; cancelBtn.onclick = close; }
+    if (closeBtn) closeBtn.onclick = close;
+    if (altBtn) {
+      if (altLabel && typeof onAlt === 'function') {
+        altBtn.style.display = 'inline-flex';
+        altBtn.textContent = altLabel;
+        altBtn.onclick = () => { close(); onAlt(); };
+      } else {
+        altBtn.style.display = 'none';
+      }
+    }
+    if (primBtn) {
+      primBtn.textContent = primaryLabel || 'Confirmar';
+      primBtn.onclick = () => { close(); if (typeof onPrimary === 'function') onPrimary(); };
+    }
+    modal.style.display = 'flex';
   }
 
   /**
@@ -6548,30 +6942,32 @@
     const statusGroup = document.getElementById('evalGrupalStatusFilterGroup');
     const btnPaste = document.getElementById('evalBtnGrupalPaste');
     const btnAuth = document.getElementById('evalBtnGrupalAuth');
-    const btnPrint = document.getElementById('evalBtnGrupalPrint');
     const btnExpand = document.getElementById('evalBtnGrupalExpand');
     const btnMsgBank = document.getElementById('evalBtnGrupalMsgBank');
     const btnMassDesemp = document.getElementById('evalBtnGrupalMassDesemp');
+    const topActionRow = document.querySelector('#evalTabCapturaGrupal .eval-grupal-toolbar-top .button-row');
 
     const isFourExamsQuick = (subview === 'criterios' && evalState.grupalQuickRubric === 'examen-4-campos');
-    if (subjGroup) subjGroup.style.display = (subview === 'criterios' && !isFourExamsQuick) ? 'flex' : 'none';
-    if (quickRubricGroup) quickRubricGroup.style.display = (subview === 'criterios') ? 'flex' : 'none';
-    if (targetModeGroup) targetModeGroup.style.display = (subview === 'criterios' && !isFourExamsQuick) ? 'flex' : 'none';
-    if (resDisplayGroup) resDisplayGroup.style.display = (subview === 'resumen') ? 'flex' : 'none';
-    if (desempCatGroup) desempCatGroup.style.display = (subview === 'desempeno') ? 'flex' : 'none';
-    if (desempIndGroup) desempIndGroup.style.display = (subview === 'desempeno') ? 'flex' : 'none';
-    if (desempLvlGroup) desempLvlGroup.style.display = (subview === 'desempeno') ? 'flex' : 'none';
-    if (modeGroup) modeGroup.style.display = (subview === 'criterios' && !isFourExamsQuick) ? 'flex' : 'none';
-    if (statusGroup) statusGroup.style.display = (subview === 'criterios' || subview === 'resumen') ? 'flex' : 'none';
-    if (btnPaste) btnPaste.style.display = (subview === 'criterios') ? 'inline-flex' : 'none';
-    if (btnAuth) {
-      btnAuth.style.display = (subview === 'criterios' || subview === 'resumen') ? 'inline-flex' : 'none';
-      updateGrupalAuthorizeButtonUI(filteredStudents, t);
-    }
-    if (btnPrint) btnPrint.style.display = (subview === 'resumen') ? 'inline-flex' : 'none';
-    if (btnExpand) btnExpand.style.display = (subview === 'criterios' || subview === 'resumen') ? 'inline-flex' : 'none';
+    if (subjGroup) subjGroup.style.display = (subview === 'criterios' && !isFourExamsQuick) ? 'inline-flex' : 'none';
+    if (quickRubricGroup) quickRubricGroup.style.display = (subview === 'criterios') ? 'inline-flex' : 'none';
+    if (targetModeGroup) targetModeGroup.style.display = (subview === 'criterios' && !isFourExamsQuick) ? 'inline-flex' : 'none';
+    if (resDisplayGroup) resDisplayGroup.style.display = (subview === 'resumen') ? 'inline-flex' : 'none';
+    if (desempCatGroup) desempCatGroup.style.display = (subview === 'desempeno') ? 'inline-flex' : 'none';
+    if (desempIndGroup) desempIndGroup.style.display = (subview === 'desempeno') ? 'inline-flex' : 'none';
+    if (desempLvlGroup) desempLvlGroup.style.display = (subview === 'desempeno') ? 'inline-flex' : 'none';
+    if (modeGroup) modeGroup.style.display = (subview === 'criterios' && !isFourExamsQuick) ? 'inline-flex' : 'none';
+    if (statusGroup) statusGroup.style.display = (subview === 'criterios' || subview === 'resumen') ? 'inline-flex' : 'none';
+
+    // Eliminar barra de acciones redundante superior (autorización centralizada en Resumen general; Ctrl+V sigue activo)
+    if (btnPaste) btnPaste.style.display = 'none';
+    if (btnAuth) btnAuth.style.display = 'none';
+    updateGrupalAuthorizeButtonUI(filteredStudents, t);
+    if (btnExpand) btnExpand.style.display = 'inline-flex';
     if (btnMsgBank) btnMsgBank.style.display = (subview === 'mensajes') ? 'inline-flex' : 'none';
     if (btnMassDesemp) btnMassDesemp.style.display = (subview === 'desempeno') ? 'inline-flex' : 'none';
+    if (topActionRow) {
+      topActionRow.style.display = (subview === 'mensajes' || subview === 'desempeno') ? 'inline-flex' : 'none';
+    }
 
     const titleEl = document.getElementById('evalGrupalMatrixTitle');
     const hintEl = document.querySelector('.eval-grupal-table-meta-bar .muted');
@@ -6631,6 +7027,23 @@
 
     if (subview === 'criterios') {
       attachMatrixKeyboardNavigation(tableWrap);
+    }
+
+    updateGrupalSectionSaveBar();
+
+    // Si se navegó desde un indicador pendiente en Resumen general, enfocar automáticamente la fila del alumno
+    if (evalState.pendingFocusStudentId) {
+      const targetId = String(evalState.pendingFocusStudentId);
+      evalState.pendingFocusStudentId = null;
+      const targetRow = tableWrap.querySelector(`tr[data-student-id="${CSS.escape(targetId)}"]`);
+      if (targetRow) {
+        targetRow.classList.add('is-row-highlighted');
+        try { targetRow.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (_) {}
+        const firstFocusable = targetRow.querySelector('input:not(:disabled), textarea:not(:disabled), button.eval-ind-lvl-btn:not(:disabled)');
+        if (firstFocusable) {
+          setTimeout(() => { try { firstFocusable.focus(); } catch (_) {} }, 60);
+        }
+      }
     }
   }
 
@@ -6708,7 +7121,7 @@
 
     const hasValue = item && item.grade10 !== null && item.grade10 !== undefined;
     const pctTxt = item && item.percentObtained !== null ? EvaluacionEngine.formatPercent(item.percentObtained) : '—';
-    const contribTxt = item && item.contribution !== null ? EvaluacionEngine.formatGrade(item.contribution, 3) : '—';
+    const contribTxt = item && item.contribution !== null ? EvaluacionEngine.formatGradeTrim(item.contribution, 3) : '—';
 
     let rawInputVal = '';
     if (isExam) {
@@ -6767,7 +7180,7 @@
 
     // Celda de solo lectura (modalidad Asistida para rubros automáticos o evaluación cerrada/publicada)
     if (hasValue) {
-      const gTxt = EvaluacionEngine.formatGrade(item.grade10, 2);
+      const gTxt = EvaluacionEngine.formatGradeTrim(item.grade10, 3);
       return {
         editable: false,
         html: `
@@ -6867,7 +7280,7 @@
       if (micro) {
         if (hasVal) {
           micro.className = 'eval-grupal-micro';
-          micro.innerHTML = `${EvaluacionEngine.formatPercent(item.percentObtained)} · <b>${EvaluacionEngine.formatGrade(item.contribution, 3)}</b>`;
+          micro.innerHTML = `${EvaluacionEngine.formatPercent(item.percentObtained)} · <b>${EvaluacionEngine.formatGradeTrim(item.contribution, 3)}</b>`;
         } else {
           micro.className = 'eval-grupal-micro is-pending-micro';
           micro.textContent = 'Pendiente';
@@ -6920,41 +7333,24 @@
     const exactTd = tr.querySelector('[data-role="row-exact-cell"]');
     if (exactTd) {
       const exactVal = sub.isComplete
-        ? EvaluacionEngine.formatGrade(sub.isAdjusted ? sub.manualAdjustment.adjustedGrade : sub.calculatedGrade, 3)
+        ? EvaluacionEngine.formatGradeTrim(sub.isAdjusted ? sub.manualAdjustment.adjustedGrade : sub.calculatedGrade, 3)
         : 'Pendiente';
       const exactSub = sub.isAdjusted
-        ? `<div class="eval-grupal-micro" style="color:#a46d00;">Calc: ${EvaluacionEngine.formatGrade(sub.calculatedGrade, 3)}</div>`
+        ? `<div class="eval-grupal-micro" style="color:#a46d00;">Calc: ${EvaluacionEngine.formatGradeTrim(sub.calculatedGrade, 3)}</div>`
         : (sub.isPartial
-          ? `<div class="eval-grupal-micro is-pending-micro">${EvaluacionEngine.formatGrade(sub.partialContribution, 3)} pts (${sub.evaluatedWeightPct}%)</div>`
-          : (sub.isComplete ? `<div class="eval-grupal-micro">${EvaluacionEngine.formatPercent(sub.totalPercentObtained)} · Sug: ${sub.suggestedOfficialGrade}</div>` : ''));
+          ? `<div class="eval-grupal-micro is-pending-micro">${EvaluacionEngine.formatGradeTrim(sub.partialContribution, 3)} pts (${sub.evaluatedWeightPct}%)</div>`
+          : (sub.isComplete ? `<div class="eval-grupal-micro">${EvaluacionEngine.formatPercent(sub.totalPercentObtained)}</div>` : ''));
       exactTd.innerHTML = `<div class="${!sub.isComplete ? 'is-pending-text' : ''}">${exactVal}</div>${exactSub}`;
     }
 
     const officialTd = tr.querySelector('[data-role="row-official-cell"]');
     if (officialTd) {
-      const authTxt = sub.isAuthorized ? sub.displayGrade : (sub.suggestedOfficialGrade !== null ? `Sug. ${sub.suggestedOfficialGrade}` : '—');
-      const authSub = sub.isAuthorized && sub.exactAuthorizedGrade !== null
-        ? `<div class="eval-grupal-micro">Exacta: ${EvaluacionEngine.formatGrade(sub.exactAuthorizedGrade, 3)}</div>`
-        : (sub.suggestedOfficialGrade !== null ? '<div class="eval-grupal-micro">Sin autorizar</div>' : '');
+      const authTxt = sub.isAuthorized ? sub.displayGrade : (sub.suggestedOfficialGrade !== null ? String(sub.suggestedOfficialGrade) : '—');
+      const authSub = sub.isAuthorized
+        ? (sub.scaleReview?.requiresReview ? '<div class="eval-grupal-micro" style="color:#b45309;">⚠️ Revisar</div>' : '<div class="eval-grupal-micro" style="color:#15803d;">✓ Oficial</div>')
+        : (sub.suggestedOfficialGrade !== null ? '<div class="eval-grupal-micro">Sugerida</div>' : '<div class="eval-grupal-micro is-pending-micro">Pendiente</div>');
       officialTd.style.color = sub.scaleReview?.requiresReview ? '#b45309' : (sub.isAuthorized ? '#15803d' : 'var(--teal)');
       officialTd.innerHTML = `<div>${authTxt}${sub.scaleReview?.requiresReview ? ' ⚠️' : ''}</div>${authSub}`;
-    }
-
-    const statusTd = tr.querySelector('[data-role="row-status-cell"]');
-    if (statusTd) {
-      const subjBtnState = getSubjectAuthorizationButtonState(sub, lockState);
-      statusTd.innerHTML = `
-        <button type="button"
-                class="${escapeHtml(subjBtnState.cssClass)} eval-grupal-row-auth-btn"
-                data-action="eval-authorize-subject"
-                data-student-id="${escapeHtml(String(studentId))}"
-                data-field="${escapeHtml(subject)}"
-                data-auth-state="${escapeHtml(subjBtnState.state)}"
-                ${subjBtnState.disabled ? 'disabled aria-disabled="true"' : ''}
-                title="${escapeHtml(subjBtnState.title)}">
-          ${escapeHtml(subjBtnState.label)}
-        </button>
-      `;
     }
 
     updateGrupalAuthorizeButtonUI(getStudentsList(), t);
@@ -7095,9 +7491,8 @@
                 <div class="eval-th-sub">${pcts[c.id]}%</div>
               </th>
             `).join('')}
-            <th style="text-align: center; min-width: 90px;">Final exacta<div class="eval-th-sub">3 decimales</div></th>
-            <th style="text-align: center; min-width: 82px;">Oficial<div class="eval-th-sub">Escala 5–10</div></th>
-            <th style="text-align: center; min-width: 112px;">Autorización</th>
+            <th style="text-align: center; min-width: 92px;">Final exacta<div class="eval-th-sub">Hasta 3 dec.</div></th>
+            <th style="text-align: center; min-width: 86px;">Oficial<div class="eval-th-sub">Escala 5–10</div></th>
           </tr>
         </thead>
         <tbody id="evalGrupalTableBody">
@@ -7139,20 +7534,18 @@
       }).join('');
 
       const exactVal = sub.isComplete
-        ? EvaluacionEngine.formatGrade(sub.isAdjusted ? sub.manualAdjustment.adjustedGrade : sub.calculatedGrade, 3)
+        ? EvaluacionEngine.formatGradeTrim(sub.isAdjusted ? sub.manualAdjustment.adjustedGrade : sub.calculatedGrade, 3)
         : 'Pendiente';
       const exactSub = sub.isAdjusted
-        ? `<div class="eval-grupal-micro" style="color:#a46d00;">Calc: ${EvaluacionEngine.formatGrade(sub.calculatedGrade, 3)}</div>`
+        ? `<div class="eval-grupal-micro" style="color:#a46d00;">Calc: ${EvaluacionEngine.formatGradeTrim(sub.calculatedGrade, 3)}</div>`
         : (sub.isPartial
-          ? `<div class="eval-grupal-micro is-pending-micro">${EvaluacionEngine.formatGrade(sub.partialContribution, 3)} pts (${sub.evaluatedWeightPct}%)</div>`
-          : (sub.isComplete ? `<div class="eval-grupal-micro">${EvaluacionEngine.formatPercent(sub.totalPercentObtained)} · Sug: ${sub.suggestedOfficialGrade}</div>` : ''));
+          ? `<div class="eval-grupal-micro is-pending-micro">${EvaluacionEngine.formatGradeTrim(sub.partialContribution, 3)} pts (${sub.evaluatedWeightPct}%)</div>`
+          : (sub.isComplete ? `<div class="eval-grupal-micro">${EvaluacionEngine.formatPercent(sub.totalPercentObtained)}</div>` : ''));
 
-      const authTxt = sub.isAuthorized ? sub.displayGrade : (sub.suggestedOfficialGrade !== null ? `Sug. ${sub.suggestedOfficialGrade}` : '—');
-      const authSub = sub.isAuthorized && sub.exactAuthorizedGrade !== null
-        ? `<div class="eval-grupal-micro">Exacta: ${EvaluacionEngine.formatGrade(sub.exactAuthorizedGrade, 3)}</div>`
-        : (sub.suggestedOfficialGrade !== null ? '<div class="eval-grupal-micro">Sin autorizar</div>' : '');
-
-      const subjBtnState = getSubjectAuthorizationButtonState(sub, lockState);
+      const authTxt = sub.isAuthorized ? sub.displayGrade : (sub.suggestedOfficialGrade !== null ? String(sub.suggestedOfficialGrade) : '—');
+      const authSub = sub.isAuthorized
+        ? (sub.scaleReview?.requiresReview ? '<div class="eval-grupal-micro" style="color:#b45309;">⚠️ Revisar</div>' : '<div class="eval-grupal-micro" style="color:#15803d;">✓ Oficial</div>')
+        : (sub.suggestedOfficialGrade !== null ? '<div class="eval-grupal-micro">Sugerida</div>' : '<div class="eval-grupal-micro is-pending-micro">Pendiente</div>');
 
       html += `
         <tr class="eval-tr-student" data-row-idx="${rowIdx}" data-student-id="${escapeHtml(String(s.id))}">
@@ -7178,18 +7571,6 @@
           <td style="text-align: center; font-weight: 800; color: ${sub.scaleReview?.requiresReview ? '#b45309' : (sub.isAuthorized ? '#15803d' : 'var(--teal)')};" data-role="row-official-cell">
             <div>${authTxt}${sub.scaleReview?.requiresReview ? ' ⚠️' : ''}</div>
             ${authSub}
-          </td>
-          <td style="text-align: center;" data-role="row-status-cell">
-            <button type="button"
-                    class="${escapeHtml(subjBtnState.cssClass)} eval-grupal-row-auth-btn"
-                    data-action="eval-authorize-subject"
-                    data-student-id="${escapeHtml(String(s.id))}"
-                    data-field="${escapeHtml(subject)}"
-                    data-auth-state="${escapeHtml(subjBtnState.state)}"
-                    ${subjBtnState.disabled ? 'disabled aria-disabled="true"' : ''}
-                    title="${escapeHtml(subjBtnState.title)}">
-              ${escapeHtml(subjBtnState.label)}
-            </button>
           </td>
         </tr>
       `;
@@ -7290,29 +7671,34 @@
   }
 
   /**
-   * TÍTULO: Renderizado de Vista B — Resumen General simplificado con medallas del Cuadro de Honor
+   * TÍTULO: Renderizado de Resumen General — Centro de revisión, autorización, Cuadro de Honor e impresión
    * NOMBRE TÉCNICO: renderMatrizResumen
    * FECHA DE CREACIÓN: 27/11/2026
    * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
    *
    * QUÉ HACE:
-   *   Muestra la lista compacta de alumnos en orden oficial de lista con los 4 campos formativos,
-   *   promedio exacto (3 decimales), promedio oficial, medallas del Cuadro de Honor reutilizando
-   *   HonorRollEngine (con consulta de precisión adicional ante empates visuales a 3 decimales y
-   *   tratamiento intacto de empates reales) y acceso discreto al detalle individual.
+   *   Presenta la tabla compacta de seguimiento integral por alumno (No., Nombre, 4 campos
+   *   formativos, Promedio general con medallas del Cuadro de Honor, Desempeño integral,
+   *   Mensajes familiares y Estado general), con accesos directos a elementos pendientes,
+   *   autorización centralizada (individual y grupal), botón compacto de impresión y espacio
+   *   visual reservado para «Entregar evaluaciones a tutores» (Etapa 7C).
    * PARÁMETROS: @param {HTMLElement} container @param {Array} studentsList @param {number} trimester
    * RESULTADO: @return {void}
-   * DEPENDENCIAS: calculateStudentFullEvaluation, buildHonorRollLookupMap, getStudentAuthorizationLockState.
+   * DEPENDENCIAS: calculateStudentFullEvaluation, buildHonorRollLookupMap, getStudentAuthorizationLockState,
+   *   getGroupAuthorizationState, getStudentJointAuthorizationState, DesempenoEngine.
    * HISTORIAL:
    *   - 27/11/2026: Creación inicial.
-   *   - 05/12/2026 (Modificación funcional — Etapa 7B): Simplificación compacta, selector
-   *     Exactas/Oficiales/Ambas, 3 decimales visuales e integración de medallas HonorRollEngine.
+   *   - 05/12/2026 (Modificación funcional — Etapa 7B): Simplificación compacta y medallas HonorRollEngine.
+   *   - 05/12/2026 (Modificación funcional — Etapa 7B Rediseño): Conversión en centro de revisión y
+   *     autorización con columnas de Desempeño y Mensajes, accesos directos a pendientes, formato
+   *     sin ceros sobrantes hasta 3 decimales y espacio visual Etapa 7C para entrega a tutores.
    */
   function renderMatrizResumen(container, studentsList, trimester) {
     const t = trimester;
     const displayMode = evalState.resumenDisplayMode || 'both';
     const highPrec = Boolean(evalState.resumenHighPrecision);
     const { report: hrReport, byStudentId: honorMap } = buildHonorRollLookupMap(t);
+    const grpAuthState = getGroupAuthorizationState(studentsList, t);
 
     const statusBadgeClass = hrReport.status === 'definitivo' ? 'status-completed' : 'status-review';
     const showPrecBtn = Boolean(hrReport.hasVisualTieAt3 || hrReport.hasVisualTieResolvedByPrecision || highPrec);
@@ -7327,57 +7713,93 @@
             ${escapeHtml(hrReport.statusReason)}
           </span>
           ${hrReport.hasUnresolvedTop3Tie ? '<span class="eval-honor-tie-badge" style="margin-left: 4px;">⚠️ Empate real en Top 3</span>' : ''}
-        </div>
-        <div class="eval-resumen-honor-right">
           ${showPrecBtn ? `
             <button type="button" class="btn small" data-action="eval-toggle-resumen-precision" title="Consultar precisión interna completa (6 decimales) que determina los lugares">
-              ${highPrec ? 'Mostrar 3 decimales' : 'Consultar precisión completa (6 dec.)'}
+              ${highPrec ? 'Ver 3 dec.' : 'Precisión 6 dec.'}
             </button>
           ` : ''}
         </div>
+        <div class="eval-resumen-honor-right">
+          <button type="button"
+                  id="evalBtnResumenAuthGroup"
+                  class="${escapeHtml(grpAuthState.cssClass)}"
+                  data-action="eval-authorize-group"
+                  data-auth-state="${escapeHtml(grpAuthState.state)}"
+                  ${grpAuthState.disabled ? 'disabled aria-disabled="true"' : ''}
+                  title="${escapeHtml(grpAuthState.title)}">
+            ${escapeHtml(grpAuthState.label)}
+          </button>
+          <button type="button"
+                  id="evalBtnGrupalPrint"
+                  class="btn small"
+                  data-action="eval-open-print-modal"
+                  title="Configurar vista previa e imprimir lista de calificaciones del grupo">
+            🖨️ Imprimir lista
+          </button>
+          <button type="button"
+                  id="evalBtnDeliverToTutors"
+                  class="btn small eval-btn-deliver-placeholder"
+                  disabled
+                  aria-disabled="true"
+                  title="Entrega individual y grupal a cuentas de tutores disponible en Etapa 7C (publicación aún no habilitada)">
+            📤 Entregar a tutores <span class="eval-stage-pill">Etapa 7C</span>
+          </button>
+        </div>
       </div>
     `;
-
-    const showExactCol = (displayMode === 'both' || displayMode === 'exact');
-    const showOfficialCol = (displayMode === 'both' || displayMode === 'official');
 
     let html = `
       ${hrBannerHtml}
       <table class="eval-tracking-table eval-matrix-table eval-resumen-compact-table" id="evalMatrixTable">
         <thead>
           <tr>
-            <th class="eval-sticky-col eval-sticky-no" style="width: 46px; text-align: center;">No.</th>
-            <th class="eval-sticky-col eval-sticky-name" style="min-width: 162px;">Nombre del alumno</th>
-            <th style="text-align: center; min-width: 80px;">Lenguajes</th>
-            <th style="text-align: center; min-width: 96px;">Saberes y Pensamiento Científico</th>
-            <th style="text-align: center; min-width: 96px;">Ética, Naturaleza y Sociedades</th>
-            <th style="text-align: center; min-width: 96px;">De lo Humano y lo Comunitario</th>
-            ${showExactCol ? `<th style="text-align: center; min-width: 104px;">Promedio exacto<div class="eval-th-sub">${highPrec ? '6 dec. internas' : '3 decimales'}</div></th>` : ''}
-            ${showOfficialCol ? '<th style="text-align: center; min-width: 86px;">Promedio oficial</th>' : ''}
-            <th style="text-align: center; min-width: 112px;">Estado</th>
+            <th class="eval-sticky-col eval-sticky-no" style="width: 44px; text-align: center;">No.</th>
+            <th class="eval-sticky-col eval-sticky-name" style="min-width: 156px;">Nombre del alumno</th>
+            <th style="text-align: center; min-width: 70px;">Lenguajes</th>
+            <th style="text-align: center; min-width: 78px;">Saberes y P. C.</th>
+            <th style="text-align: center; min-width: 78px;">Ética, Nat. y Soc.</th>
+            <th style="text-align: center; min-width: 78px;">De lo Hum. y Com.</th>
+            <th style="text-align: center; min-width: 98px;">Promedio general<div class="eval-th-sub">${displayMode === 'official' ? 'Oficial' : (highPrec ? '6 dec. · Ofic.' : 'Exacto · Ofic.')}</div></th>
+            <th style="text-align: center; min-width: 96px;">Desempeño integral</th>
+            <th style="text-align: center; min-width: 94px;">Mensajes familiares</th>
+            <th style="text-align: center; min-width: 146px;">Estado general</th>
           </tr>
         </thead>
         <tbody id="evalGrupalTableBody">
     `;
+
+    const shortFieldNames = {
+      'Lenguajes': 'Lenguajes',
+      'Saberes y Pensamiento Científico': 'Saberes',
+      'Ética, Naturaleza y Sociedades': 'Ética',
+      'De lo Humano y lo Comunitario': 'De lo Humano'
+    };
 
     studentsList.forEach(s => {
       const num = resolveOfficialListNumber(s);
       const name = escapeHtml(resolveStudentDisplayName(s));
       const evalData = calculateStudentFullEvaluation(s.id, t);
       const lockState = getStudentAuthorizationLockState(s.id, t);
+      const jointState = getStudentJointAuthorizationState(s.id, t, evalData);
       const honor = honorMap[String(s.id)] || null;
+      const desemp = DesempenoEngine.getStudentEvaluation(s.id, t);
+      const msg = DesempenoEngine.getStudentMessage(s.id, t);
 
       let exactSum = 0;
       let officialSum = 0;
       let all4AuthorizedValid = true;
       let all4Complete = true;
       let anyReviewNeeded = false;
+      const missingFields = [];
 
       const subCells = EVAL_FIELDS.map(f => {
         const sub = evalData.subjects[f];
         const needsRev = Boolean(sub.scaleReview?.requiresReview);
         if (needsRev) anyReviewNeeded = true;
-        if (!sub.isComplete) all4Complete = false;
+        if (!sub.isComplete) {
+          all4Complete = false;
+          missingFields.push(f);
+        }
 
         const hasAuthValid = Boolean(sub.isAuthorized && !needsRev && sub.exactAuthorizedGrade !== null && sub.officialGrade !== null);
         if (hasAuthValid) {
@@ -7390,17 +7812,32 @@
         const exactNum = sub.isAuthorized && sub.exactAuthorizedGrade !== null
           ? sub.exactAuthorizedGrade
           : (sub.isComplete ? (sub.isAdjusted ? sub.manualAdjustment.adjustedGrade : sub.calculatedGrade) : null);
-        const exactTxt = exactNum !== null ? EvaluacionEngine.formatGrade(exactNum, 3) : 'Pend.';
-        const officialTxt = sub.isAuthorized ? sub.displayGrade : (sub.suggestedOfficialGrade !== null ? `Sug. ${sub.suggestedOfficialGrade}` : 'Pend.');
-        const color = needsRev ? '#b45309' : (sub.isAuthorized ? '#15803d' : (sub.isComplete ? 'var(--navy)' : 'var(--muted)'));
+        const exactTxt = exactNum !== null ? EvaluacionEngine.formatGradeTrim(exactNum, 3) : 'Pend.';
+        const officialTxt = sub.isAuthorized ? sub.displayGrade : (sub.suggestedOfficialGrade !== null ? `${sub.suggestedOfficialGrade}` : 'Pend.');
+        const color = needsRev ? '#b45309' : (sub.isAuthorized ? '#15803d' : (sub.isComplete ? 'var(--navy)' : '#b45309'));
+
+        if (!sub.isComplete) {
+          return `
+            <td style="text-align: center;">
+              <button type="button" class="eval-pending-link-pill"
+                      data-action="eval-jump-to-pending"
+                      data-target-subview="criterios"
+                      data-subject="${escapeHtml(f)}"
+                      data-student-id="${escapeHtml(String(s.id))}"
+                      title="Ir a capturar ${escapeHtml(f)} para ${name} (Trimestre ${t})">
+                Pend.
+              </button>
+            </td>
+          `;
+        }
 
         let cellInner = '';
         if (displayMode === 'exact') {
-          cellInner = `<div>${exactTxt}${needsRev ? ' ⚠️' : ''}</div>` + (!sub.isAuthorized && sub.isComplete ? '<div class="eval-grupal-micro">Provisional</div>' : '');
+          cellInner = `<div>${exactTxt}${needsRev ? ' ⚠️' : ''}</div>` + (!sub.isAuthorized ? '<div class="eval-grupal-micro">Sin aut.</div>' : '');
         } else if (displayMode === 'official') {
-          cellInner = `<div>${officialTxt}${needsRev ? ' ⚠️' : ''}</div>`;
+          cellInner = `<div>${sub.isAuthorized ? officialTxt : `Sug. ${officialTxt}`}${needsRev ? ' ⚠️' : ''}</div>`;
         } else {
-          cellInner = `<div>${officialTxt}${needsRev ? ' ⚠️' : ''}</div><div class="eval-grupal-micro">${exactTxt}</div>`;
+          cellInner = `<div>${sub.isAuthorized ? officialTxt : `Sug. ${officialTxt}`}${needsRev ? ' ⚠️' : ''}</div><div class="eval-grupal-micro">${exactTxt}</div>`;
         }
 
         return `
@@ -7413,36 +7850,65 @@
       const exactAvgVal = all4AuthorizedValid ? (exactSum / 4) : null;
       const officialAvgVal = all4AuthorizedValid ? (officialSum / 4) : null;
 
-      let exactAvgHtml = '<span class="muted">Pendiente</span>';
+      let avgCellHtml = '<span class="muted" style="font-size: 11px;">Pendiente</span>';
       if (exactAvgVal !== null) {
-        const displayExact = EvaluacionEngine.formatGrade(exactAvgVal, highPrec ? 6 : 3);
-        const fullExactTitle = `Precisión interna completa: ${EvaluacionEngine.formatGrade(exactAvgVal, 6)}`;
+        const displayExact = highPrec
+          ? EvaluacionEngine.formatGrade(exactAvgVal, 6)
+          : EvaluacionEngine.formatGradeTrim(exactAvgVal, 3);
+        const displayOfficial = EvaluacionEngine.formatGradeTrim(officialAvgVal, 2);
+        const fullExactTitle = `Precisión interna completa: ${EvaluacionEngine.formatGrade(exactAvgVal, 6)} · Oficial: ${EvaluacionEngine.formatGrade(officialAvgVal, 2)}`;
         const medalHtml = honor
-          ? `<span class="eval-resumen-medal eval-medal-${honor.tierClass}" title="${escapeHtml(honor.label)} (${hrReport.statusLabel})${honor.isRealTie ? ' · Empate real pendiente de resolución docente' : ''} · ${fullExactTitle}">${honor.medal}</span>`
+          ? `<span class="eval-resumen-medal eval-medal-${honor.tierClass}" title="${escapeHtml(honor.label)} (${hrReport.statusLabel})${honor.isRealTie ? ' · Empate real' : ''} · ${fullExactTitle}">${honor.medal}</span>`
           : '';
         const tieTag = honor?.isRealTie
           ? '<div class="eval-grupal-micro" style="color:#9a3412; font-weight:700;">Empate real</div>'
-          : (honor?.visualTieAt3 || honor?.visualTieResolved
-            ? `<div class="eval-grupal-micro" style="color:#0d8389;" title="${fullExactTitle}">${highPrec ? 'Precisión 6 dec.' : `6 dec: ${EvaluacionEngine.formatGrade(exactAvgVal, 6)}`}</div>`
+          : ((honor?.visualTieAt3 || honor?.visualTieResolved)
+            ? `<div class="eval-grupal-micro" style="color:#0d8389;">6 dec: ${EvaluacionEngine.formatGrade(exactAvgVal, 6)}</div>`
             : '');
-        exactAvgHtml = `<div class="eval-resumen-avg-wrap" title="${fullExactTitle}">${medalHtml}<b>${displayExact}</b></div>${tieTag}`;
+
+        if (displayMode === 'exact') {
+          avgCellHtml = `<div class="eval-resumen-avg-wrap" title="${fullExactTitle}">${medalHtml}<b>${displayExact}</b></div>${tieTag}`;
+        } else if (displayMode === 'official') {
+          avgCellHtml = `<div class="eval-resumen-avg-wrap" title="${fullExactTitle}">${medalHtml}<b style="color:var(--teal);">${displayOfficial}</b></div>${tieTag}`;
+        } else {
+          avgCellHtml = `<div class="eval-resumen-avg-wrap" title="${fullExactTitle}">${medalHtml}<b>${displayExact}</b></div><div class="eval-grupal-micro" style="color:var(--teal);">Ofic: ${displayOfficial}</div>${tieTag}`;
+        }
       } else if (all4Complete && !anyReviewNeeded) {
-        exactAvgHtml = '<span class="muted" style="font-size: 11px;" title="Los 4 campos deben estar autorizados para emitir promedio definitivo">Provisional</span>';
+        avgCellHtml = '<span class="muted" style="font-size: 11px;" title="Requiere autorización de los 4 campos para emitir promedio definitivo">Provisional</span>';
       }
 
-      const officialAvgHtml = officialAvgVal !== null
-        ? `<b>${EvaluacionEngine.formatGrade(officialAvgVal, 2)}</b>`
-        : (all4Complete && !anyReviewNeeded ? '<span class="muted" style="font-size: 11px;">Provisional</span>' : '<span class="muted">Pendiente</span>');
+      // Columna Desempeño integral (clic directo si pendiente)
+      const desempCellHtml = desemp.isComplete
+        ? `<span class="eval-fulfill-pill is-done" title="23 de 23 indicadores completos">✓ Completo</span>`
+        : `<button type="button" class="eval-pending-link-pill" data-action="eval-jump-to-pending" data-target-subview="desempeno" data-student-id="${escapeHtml(String(s.id))}" title="Ir a completar indicadores de desempeño de ${name}">${desemp.completedCount}/23 ind.</button>`;
 
-      let statusBadge = '<span class="eval-status-pill status-pending" style="font-size: 11px;">Pendiente</span>';
-      if (lockState.isLocked) {
-        statusBadge = `<span class="eval-status-pill status-completed" style="font-size: 11px;">${lockState.isPublished ? '🔒 Publicada' : '🔒 Cerrada'}</span>`;
+      // Columna Mensajes familiares (clic directo si pendiente)
+      const msgCellHtml = msg.isAllThreeComplete
+        ? `<span class="eval-fulfill-pill is-done" title="3 de 3 mensajes redactados dentro del límite">✓ Completo</span>`
+        : (msg.filledCount > 0 && !msg.anyOverLimit
+          ? `<button type="button" class="eval-pending-link-pill is-partial" data-action="eval-jump-to-pending" data-target-subview="mensajes" data-student-id="${escapeHtml(String(s.id))}" title="Completar mensajes familiares de ${name}">${msg.filledCount}/3 mensajes</button>`
+          : `<button type="button" class="eval-pending-link-pill" data-action="eval-jump-to-pending" data-target-subview="mensajes" data-student-id="${escapeHtml(String(s.id))}" title="Redactar mensajes familiares de ${name}">${msg.anyOverLimit ? '⚠️ Límite 245' : '0/3 mensajes'}</button>`);
+
+      // Columna Estado general + acción de autorización centralizada
+      let stateControlHtml = '';
+      if (lockState.isPublished) {
+        stateControlHtml = '<span class="eval-status-pill status-completed" style="font-size: 10.5px;">✓ Entregada</span>';
+      } else if (lockState.isLocked) {
+        stateControlHtml = '<span class="eval-status-pill status-completed" style="font-size: 10.5px;">🔒 Cerrada</span>';
       } else if (anyReviewNeeded) {
-        statusBadge = '<span class="eval-status-pill status-review" style="font-size: 11px;">⚠️ Revisar</span>';
+        stateControlHtml = `<button type="button" class="btn small primary eval-resumen-auth-btn" data-action="eval-open-individual" data-student-id="${escapeHtml(String(s.id))}" title="Revisar calificación fuera de escala oficial">⚠️ Revisar</button>`;
+      } else if (missingFields.length > 0) {
+        const firstMissing = missingFields[0];
+        const missLbl = missingFields.length === 1 ? `Falta ${shortFieldNames[firstMissing] || firstMissing}` : `Faltan ${missingFields.length} campos`;
+        stateControlHtml = `<button type="button" class="eval-pending-link-pill" data-action="eval-jump-to-pending" data-target-subview="criterios" data-subject="${escapeHtml(firstMissing)}" data-student-id="${escapeHtml(String(s.id))}" title="Ir a completar ${escapeHtml(firstMissing)}">${escapeHtml(missLbl)}</button>`;
+      } else if (jointState.state === 'pending_auth') {
+        stateControlHtml = `<button type="button" class="btn small primary eval-resumen-auth-btn" data-action="eval-authorize-student" data-id="${escapeHtml(String(s.id))}" title="${escapeHtml(jointState.title)}">Autorizar (${jointState.pendingAuthFields.length})</button>`;
+      } else if (all4AuthorizedValid && desemp.isComplete && msg.isValid) {
+        stateControlHtml = '<span class="eval-status-pill status-completed" style="font-size: 10.5px;" title="4 campos autorizados, 23 indicadores y mensaje listos">✓ Lista p/ cierre</span>';
       } else if (all4AuthorizedValid) {
-        statusBadge = '<span class="eval-status-pill status-completed" style="font-size: 11px;">Autorizado ✓</span>';
-      } else if (all4Complete) {
-        statusBadge = '<span class="eval-status-pill status-review" style="font-size: 11px;">Provisional</span>';
+        stateControlHtml = '<span class="eval-status-pill status-completed" style="font-size: 10.5px;" title="Calificaciones autorizadas; faltan indicadores o mensajes">✓ Autorizada</span>';
+      } else {
+        stateControlHtml = '<span class="eval-status-pill status-pending" style="font-size: 10.5px;">Pendiente</span>';
       }
 
       html += `
@@ -7450,12 +7916,13 @@
           <td class="eval-sticky-col eval-sticky-no" style="text-align: center; font-weight: 800; color: var(--navy);">${num < 10 ? '0' + num : num}</td>
           <td class="eval-sticky-col eval-sticky-name" style="font-weight: 700; color: var(--navy);">${name}</td>
           ${subCells}
-          ${showExactCol ? `<td style="text-align: center; color: var(--navy); font-size: 14px;">${exactAvgHtml}</td>` : ''}
-          ${showOfficialCol ? `<td style="text-align: center; color: var(--teal); font-size: 14px;">${officialAvgHtml}</td>` : ''}
+          <td style="text-align: center; color: var(--navy); font-size: 13px;">${avgCellHtml}</td>
+          <td style="text-align: center;">${desempCellHtml}</td>
+          <td style="text-align: center;">${msgCellHtml}</td>
           <td style="text-align: center; white-space: nowrap;">
             <div class="eval-resumen-status-cell">
-              ${statusBadge}
-              <button type="button" class="eval-discrete-detail-btn" data-action="eval-open-individual" data-student-id="${escapeHtml(String(s.id))}" title="Ver detalle y desglose completo de ${name}" aria-label="Ver detalle de ${name}">
+              ${stateControlHtml}
+              <button type="button" class="eval-discrete-detail-btn" data-action="eval-open-individual" data-student-id="${escapeHtml(String(s.id))}" title="Abrir ficha individual completa de ${name}" aria-label="Ver ficha de ${name}">
                 🔎
               </button>
             </div>
@@ -8287,17 +8754,30 @@
     getStudentMessage(studentId, trimester = evalState.trimester) {
       const t = trimester;
       const sId = String(studentId);
-      const data = evalState.mensajesStore?.[t]?.[sId] || { message: '', templateId: null, updatedAt: null };
-      const rawText = (data.message !== undefined) ? data.message : (data.mensaje || '');
-      const valRes = this.validateMessageText(rawText);
+      const data = evalState.mensajesStore?.[t]?.[sId] || { message: '', messages: null, templateId: null, updatedAt: null };
+      const rawText = (data.message !== undefined) ? String(data.message || '') : String(data.mensaje || '');
+      const slots = Array.isArray(data.messages)
+        ? [String(data.messages[0] || ''), String(data.messages[1] || ''), String(data.messages[2] || '')]
+        : [rawText, '', ''];
+      const charCounts = slots.map(m => m.length);
+      const filledCount = slots.filter(m => m.trim().length > 0).length;
+      const anyOverLimit = charCounts.some(c => c > 245);
+      const primaryMsg = slots[0].trim() ? slots[0] : (slots.find(m => m.trim()) || '');
+      const valRes = this.validateMessageText(primaryMsg);
       return {
-        message: rawText,
+        message: primaryMsg,
+        messages: slots,
+        charCounts,
+        filledCount,
+        totalSlots: 3,
+        isAllThreeComplete: (filledCount === 3 && !anyOverLimit),
+        anyOverLimit,
         templateId: data.templateId || null,
         charCount: valRes.charCount,
-        isValid: valRes.isValid,
-        isOverLimit: valRes.isOverLimit,
-        isEmpty: valRes.isEmpty,
-        isComplete: valRes.isValid,
+        isValid: (filledCount >= 1 && !anyOverLimit),
+        isOverLimit: anyOverLimit || valRes.isOverLimit,
+        isEmpty: filledCount === 0,
+        isComplete: (filledCount >= 1 && !anyOverLimit),
         isReviewed: (data.isReviewed === true || data.estadoRevision === 'revisado'),
         updatedAt: data.updatedAt
       };
@@ -8307,9 +8787,33 @@
       const t = trimester;
       const sId = String(studentId);
       if (!evalState.mensajesStore[t]) evalState.mensajesStore[t] = {};
+      const prev = this.getStudentMessage(sId, t);
+      const nextSlots = [...prev.messages];
+      nextSlots[0] = String(message || '');
+      const primaryMsg = nextSlots[0].trim() ? nextSlots[0] : (nextSlots.find(m => m.trim()) || '');
       evalState.mensajesStore[t][sId] = {
-        message: String(message || ''),
+        message: primaryMsg,
+        messages: nextSlots,
         templateId: templateId || null,
+        updatedAt: new Date().toISOString(),
+        isDirty: true
+      };
+      markUnsavedMensaje();
+    },
+
+    setStudentMessageSlot(studentId, slotIndex, message, trimester = evalState.trimester, templateId = null) {
+      const t = trimester;
+      const sId = String(studentId);
+      const idx = Math.max(0, Math.min(2, Number(slotIndex) || 0));
+      if (!evalState.mensajesStore[t]) evalState.mensajesStore[t] = {};
+      const prev = this.getStudentMessage(sId, t);
+      const nextSlots = [...prev.messages];
+      nextSlots[idx] = String(message || '');
+      const primaryMsg = nextSlots[0].trim() ? nextSlots[0] : (nextSlots.find(m => m.trim()) || '');
+      evalState.mensajesStore[t][sId] = {
+        message: primaryMsg,
+        messages: nextSlots,
+        templateId: templateId || prev.templateId || null,
         updatedAt: new Date().toISOString(),
         isDirty: true
       };
@@ -10442,7 +10946,23 @@
   }
 
   /**
-   * Subvista D de Captura Grupal: Matriz de Desempeño Integral
+   * TÍTULO: Matriz optimizada de Desempeño Integral (23 indicadores, 4 dimensiones, teclado y crosshair)
+   * NOMBRE TÉCNICO: renderMatrizDesempeno
+   * FECHA DE CREACIÓN: 27/11/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+   *
+   * QUÉ HACE:
+   *   Renderiza la matriz de captura grupal para los 23 indicadores oficiales (E, B, R, A y Sin valorar)
+   *   con la misma dinámica de hoja de cálculo que Calificaciones por campo: encabezados/columnas
+   *   fijos, navegación rápida por teclado (Flechas/Tab/E/B/R/A/Supr), resaltado de fila/columna/celda
+   *   activa y actualización en sitio sin perder desplazamiento.
+   * PARÁMETROS: @param {HTMLElement} container @param {Array} studentsList @param {number} trimester
+   * RESULTADO: @return {void}
+   * DEPENDENCIAS: INDICADORES_DESEMPENO, DesempenoEngine, getStudentAuthorizationLockState, highlightMatrixCell.
+   * HISTORIAL:
+   *   - 27/11/2026: Creación inicial.
+   *   - 05/12/2026 (Modificación funcional — Etapa 7B Rediseño): Estilo hoja de cálculo con crosshair,
+   *     alternancia de círculo a Sin valorar, teclado rápido y actualización en sitio.
    */
   function renderMatrizDesempeno(container, studentsList, trimester) {
     const t = trimester;
@@ -10458,7 +10978,6 @@
       displayIndicators = displayIndicators.filter(i => i.id === indFilter);
     }
 
-    // Filtrar alumnos por nivel si está activo
     const filteredStudents = studentsList.filter(s => {
       if (lvlFilter === 'all') return true;
       const des = DesempenoEngine.getStudentEvaluation(s.id, t);
@@ -10466,16 +10985,29 @@
       return Object.values(des.ratings).includes(lvlFilter);
     });
 
+    if (filteredStudents.length === 0) {
+      container.innerHTML = `
+        <div class="eval-empty-filter-state" role="status">
+          <div class="eval-empty-filter-icon">⭐</div>
+          <div class="eval-empty-filter-title">Sin coincidencias en Desempeño integral</div>
+          <p class="eval-empty-filter-desc">Ajusta el filtro de nivel o limpia los filtros para visualizar a los alumnos del grupo.</p>
+          <button type="button" class="btn small primary" data-action="eval-clear-grupal-filters">Limpiar filtros</button>
+        </div>
+      `;
+      return;
+    }
+
     let html = `
-      <table class="eval-tracking-table eval-matrix-table" id="evalMatrixTable">
+      <table class="eval-tracking-table eval-matrix-table eval-spreadsheet-table eval-desemp-spreadsheet" id="evalMatrixTable" data-matrix-mode="desempeno">
         <thead>
           <tr>
-            <th class="eval-sticky-col" style="width: 50px; text-align: center;">No.</th>
-            <th class="eval-sticky-col" style="min-width: 200px;">Nombre del alumno</th>
-            <th style="text-align: center; width: 120px;">Progreso (23)</th>
-            ${displayIndicators.map(ind => `
-              <th style="text-align: center; min-width: 130px;" title="${ind.categoriaNombre}: ${ind.nombre}">
-                <div style="font-size: 11px; font-weight: 700;">${ind.numero}. ${ind.nombre.slice(0, 18)}${ind.nombre.length > 18 ? '...' : ''}</div>
+            <th class="eval-sticky-col eval-sticky-no" style="width: 46px; text-align: center;">No.</th>
+            <th class="eval-sticky-col eval-sticky-name" style="min-width: 162px;">Nombre del alumno</th>
+            <th style="text-align: center; width: 88px;">Avance<div class="eval-th-sub">23 ind.</div></th>
+            ${displayIndicators.map((ind, colIdx) => `
+              <th class="eval-th-col" data-col-idx="${colIdx}" style="text-align: center; min-width: 132px;" title="${escapeHtml(ind.categoriaNombre)}: ${escapeHtml(ind.nombre)}">
+                <div>${ind.numero}. ${escapeHtml(ind.nombre.slice(0, 22))}${ind.nombre.length > 22 ? '…' : ''}</div>
+                <div class="eval-th-sub">${escapeHtml(ind.categoriaNombre.split(' ')[0])}</div>
               </th>
             `).join('')}
           </tr>
@@ -10483,45 +11015,44 @@
         <tbody id="evalGrupalTableBody">
     `;
 
-    filteredStudents.forEach(s => {
+    filteredStudents.forEach((s, rowIdx) => {
       const num = resolveOfficialListNumber(s);
       const name = escapeHtml(resolveStudentDisplayName(s));
       const des = DesempenoEngine.getStudentEvaluation(s.id, t);
-      const cStatus = getStudentClosureStatus(s.id, t);
-      const isLocked = Boolean(cStatus && cStatus.isClosed);
+      const lockState = getStudentAuthorizationLockState(s.id, t);
+      const isLocked = lockState.isLocked;
 
       html += `
-        <tr data-student-id="${s.id}">
-          <td class="eval-sticky-col" style="text-align: center; font-weight: 800; color: var(--navy);">${num}</td>
-          <td class="eval-sticky-col">
-            <span style="font-weight: 700; font-size: 13px;">${name}${isLocked ? ' <span title="Cerrada">🔒</span>' : ''}</span>
-          </td>
-          <td style="text-align: center;">
-            <span class="badge ${isLocked ? 'status-completed' : (des.isComplete ? 'status-completed' : 'status-pending')}" style="font-size: 11px;">
-              ${isLocked ? '🔒 ' : ''}${des.completedCount} / 23
+        <tr class="eval-tr-student" data-row-idx="${rowIdx}" data-student-id="${escapeHtml(String(s.id))}">
+          <td class="eval-sticky-col eval-sticky-no" style="text-align: center; font-weight: 800; color: var(--navy);"><span class="eval-col-num-pill">${num < 10 ? '0' + num : num}</span></td>
+          <td class="eval-sticky-col eval-sticky-name" style="font-weight: 700; color: var(--navy);">${name}${isLocked ? ' <span title="Bloqueada">🔒</span>' : ''}</td>
+          <td style="text-align: center;" data-role="desemp-progress-cell">
+            <span class="eval-status-pill ${des.isComplete ? 'status-completed' : 'status-pending'}" style="font-size: 11px;">
+              ${isLocked ? '🔒 ' : (des.isComplete ? '✓ ' : '')}${des.completedCount}/23
             </span>
           </td>
-          ${displayIndicators.map(ind => {
+          ${displayIndicators.map((ind, colIdx) => {
             const currentVal = des.ratings[ind.id] || null;
             return `
-              <td style="text-align: center;">
-                <div class="eval-indicator-buttons" style="justify-content: center; gap: 3px;">
-                  <button type="button" class="eval-ind-lvl-btn btn-lvl-e ${currentVal === 'E' ? 'active' : ''}" 
-                          style="min-width: 32px; min-height: 32px; font-size: 11px;"
-                          ${isLocked ? 'disabled title="Evaluación cerrada 🔒"' : ''}
-                          data-action="eval-ind-set-indicator-level" data-student-id="${s.id}" data-ind="${ind.id}" data-level="E">E</button>
-                  <button type="button" class="eval-ind-lvl-btn btn-lvl-b ${currentVal === 'B' ? 'active' : ''}" 
-                          style="min-width: 32px; min-height: 32px; font-size: 11px;"
-                          ${isLocked ? 'disabled title="Evaluación cerrada 🔒"' : ''}
-                          data-action="eval-ind-set-indicator-level" data-student-id="${s.id}" data-ind="${ind.id}" data-level="B">B</button>
-                  <button type="button" class="eval-ind-lvl-btn btn-lvl-r ${currentVal === 'R' ? 'active' : ''}" 
-                          style="min-width: 32px; min-height: 32px; font-size: 11px;"
-                          ${isLocked ? 'disabled title="Evaluación cerrada 🔒"' : ''}
-                          data-action="eval-ind-set-indicator-level" data-student-id="${s.id}" data-ind="${ind.id}" data-level="R">R</button>
-                  <button type="button" class="eval-ind-lvl-btn btn-lvl-a ${currentVal === 'A' ? 'active' : ''}" 
-                          style="min-width: 32px; min-height: 32px; font-size: 11px;"
-                          ${isLocked ? 'disabled title="Evaluación cerrada 🔒"' : ''}
-                          data-action="eval-ind-set-indicator-level" data-student-id="${s.id}" data-ind="${ind.id}" data-level="A">A</button>
+              <td class="eval-td-cell eval-desemp-cell ${isLocked ? 'is-locked-cell' : 'is-editable-cell'}"
+                  data-row-idx="${rowIdx}"
+                  data-col-idx="${colIdx}"
+                  data-student-id="${escapeHtml(String(s.id))}"
+                  data-ind="${escapeHtml(ind.id)}"
+                  tabindex="${isLocked ? '-1' : '0'}"
+                  style="text-align: center;">
+                <div class="eval-indicator-buttons eval-desemp-circles" role="group" aria-label="${escapeHtml(ind.nombre)} para ${name}">
+                  ${['E', 'B', 'R', 'A'].map(lvl => `
+                    <button type="button"
+                            class="eval-ind-lvl-btn btn-lvl-${lvl.toLowerCase()} ${currentVal === lvl ? 'active' : ''}"
+                            ${isLocked ? 'disabled title="Evaluación bloqueada 🔒"' : `title="${NIVELES_DESEMPENO[lvl].label} (clic de nuevo para dejar Sin valorar)"`}
+                            data-action="eval-grupal-desemp-toggle"
+                            data-student-id="${escapeHtml(String(s.id))}"
+                            data-ind="${escapeHtml(ind.id)}"
+                            data-level="${lvl}"
+                            data-row="${rowIdx}"
+                            data-col="${colIdx}">${lvl}</button>
+                  `).join('')}
                 </div>
               </td>
             `;
@@ -10532,66 +11063,139 @@
 
     html += `</tbody></table>`;
     container.innerHTML = html;
+
+    // Navegación rápida por teclado y resaltado crosshair en matriz de Desempeño
+    const table = container.querySelector('#evalMatrixTable');
+    if (table) {
+      const cells = [...table.querySelectorAll('td.eval-desemp-cell')];
+      cells.forEach(td => {
+        const activateCell = () => {
+          const r = parseInt(td.dataset.rowIdx, 10);
+          const c = parseInt(td.dataset.colIdx, 10);
+          highlightMatrixCell(table, r, c);
+        };
+        td.addEventListener('focus', activateCell);
+        td.addEventListener('click', activateCell);
+        td.addEventListener('keydown', e => {
+          const r = parseInt(td.dataset.rowIdx, 10);
+          const c = parseInt(td.dataset.colIdx, 10);
+          const keyUp = (e.key || '').toUpperCase();
+          if (['E', 'B', 'R', 'A'].includes(keyUp)) {
+            e.preventDefault();
+            const targetBtn = td.querySelector(`button[data-level="${keyUp}"]:not(:disabled)`);
+            if (targetBtn) targetBtn.click();
+            return;
+          }
+          if (e.key === 'Backspace' || e.key === 'Delete') {
+            e.preventDefault();
+            const activeBtn = td.querySelector('button.active:not(:disabled)');
+            if (activeBtn) activeBtn.click();
+            return;
+          }
+          let nr = r, nc = c;
+          if (e.key === 'ArrowDown' || e.key === 'Enter') { e.preventDefault(); nr = e.shiftKey ? r - 1 : r + 1; }
+          else if (e.key === 'ArrowUp') { e.preventDefault(); nr = r - 1; }
+          else if (e.key === 'ArrowRight') { e.preventDefault(); nc = c + 1; }
+          else if (e.key === 'ArrowLeft') { e.preventDefault(); nc = c - 1; }
+          else return;
+          const nextTd = table.querySelector(`td.eval-desemp-cell[data-row-idx="${nr}"][data-col-idx="${nc}"]`);
+          if (nextTd) nextTd.focus();
+        });
+      });
+    }
   }
 
   /**
-   * Subvista E de Captura Grupal: Mensajes Personalizados
+   * TÍTULO: Matriz optimizada de Mensajes Familiares (Mensaje 1, 2 y 3 con límite 245 y banco)
+   * NOMBRE TÉCNICO: renderMatrizMensajes
+   * FECHA DE CREACIÓN: 27/11/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+   *
+   * QUÉ HACE:
+   *   Presenta la captura grupal de Mensaje 1, Mensaje 2 y Mensaje 3 por alumno (límite de 245
+   *   caracteres por mensaje, acceso directo al banco de recomendaciones por casilla, estado de
+   *   avance en tiempo real, navegación rápida entre alumnos y adaptación cómoda en celular).
+   * PARÁMETROS: @param {HTMLElement} container @param {Array} studentsList @param {number} trimester
+   * RESULTADO: @return {void}
+   * DEPENDENCIAS: DesempenoEngine, getStudentAuthorizationLockState, updateGrupalSectionSaveBar.
+   * HISTORIAL:
+   *   - 27/11/2026: Creación inicial (1 mensaje).
+   *   - 05/12/2026 (Modificación funcional — Etapa 7B Rediseño): Soporte para Mensaje 1, 2 y 3,
+   *     inserción directa desde banco por casilla, contador vivo 245 y vista adaptable a celular.
    */
   function renderMatrizMensajes(container, studentsList, trimester) {
     const t = trimester;
 
     let html = `
-      <table class="eval-tracking-table eval-matrix-table" id="evalMatrixTable">
+      <table class="eval-tracking-table eval-matrix-table eval-spreadsheet-table eval-mensajes-table" id="evalMatrixTable" data-matrix-mode="mensajes">
         <thead>
           <tr>
-            <th class="eval-sticky-col" style="width: 50px; text-align: center;">No.</th>
-            <th class="eval-sticky-col" style="min-width: 200px;">Nombre del alumno</th>
-            <th style="min-width: 320px;">Mensaje para la familia (máx. 245 caracteres)</th>
-            <th style="width: 90px; text-align: center;">Caracteres</th>
-            <th style="width: 120px; text-align: center;">Estado</th>
-            <th style="width: 140px; text-align: center;">Acción</th>
+            <th class="eval-sticky-col eval-sticky-no" style="width: 46px; text-align: center;">No.</th>
+            <th class="eval-sticky-col eval-sticky-name" style="min-width: 162px;">Nombre del alumno</th>
+            <th style="min-width: 230px;">Mensaje 1 <div class="eval-th-sub">Máx. 245 car.</div></th>
+            <th style="min-width: 230px;">Mensaje 2 <div class="eval-th-sub">Máx. 245 car.</div></th>
+            <th style="min-width: 230px;">Mensaje 3 <div class="eval-th-sub">Máx. 245 car.</div></th>
+            <th style="width: 108px; text-align: center;">Avance</th>
           </tr>
         </thead>
         <tbody id="evalGrupalTableBody">
     `;
 
-    studentsList.forEach(s => {
+    studentsList.forEach((s, rowIdx) => {
       const num = resolveOfficialListNumber(s);
       const name = escapeHtml(resolveStudentDisplayName(s));
       const msg = DesempenoEngine.getStudentMessage(s.id, t);
-      const cStatus = getStudentClosureStatus(s.id, t);
-      const isLocked = Boolean(cStatus && cStatus.isClosed);
+      const lockState = getStudentAuthorizationLockState(s.id, t);
+      const isLocked = lockState.isLocked;
 
-      let statusBadge = `<span class="eval-status-pill ${msg.isValid ? 'status-completed' : 'status-pending'}" style="font-size: 11px;">${msg.isValid ? '✓ Válido' : 'Pendiente'}</span>`;
+      let statusBadge = `<span class="eval-status-pill status-pending" style="font-size: 11px;">${msg.filledCount}/3 mensajes</span>`;
       if (isLocked) {
-        statusBadge = `<span class="eval-status-pill status-completed" style="font-size: 11px;">🔒 Cerrado</span>`;
+        statusBadge = `<span class="eval-status-pill status-completed" style="font-size: 11px;">${lockState.isPublished ? '🔒 Entregada' : '🔒 Cerrada'}</span>`;
+      } else if (msg.anyOverLimit) {
+        statusBadge = '<span class="eval-status-pill status-review" style="font-size: 11px;">⚠️ >245 car.</span>';
+      } else if (msg.isAllThreeComplete) {
+        statusBadge = '<span class="eval-status-pill status-completed" style="font-size: 11px;">✓ 3/3 Completo</span>';
+      } else if (msg.filledCount > 0) {
+        statusBadge = `<span class="eval-status-pill status-review" style="font-size: 11px;">${msg.filledCount}/3 mensajes</span>`;
       }
 
+      const slotTds = [0, 1, 2].map(slotIdx => {
+        const val = msg.messages[slotIdx] || '';
+        const cCount = val.length;
+        const over = cCount > 245;
+        return `
+          <td class="eval-msg-slot-td" data-label="Mensaje ${slotIdx + 1}">
+            <div class="eval-msg-slot-box">
+              <textarea class="input eval-msg-slot-textarea ${isLocked ? 'eval-cell-locked' : ''} ${over ? 'is-over-limit' : ''}"
+                        rows="2"
+                        maxlength="260"
+                        placeholder="${isLocked ? 'Evaluación bloqueada 🔒' : `Mensaje ${slotIdx + 1} (máx. 245 caracteres)…`}"
+                        data-action="eval-grupal-msg-slot"
+                        data-student-id="${escapeHtml(String(s.id))}"
+                        data-slot="${slotIdx}"
+                        data-row="${rowIdx}"
+                        ${isLocked ? 'disabled readonly' : ''}>${escapeHtml(val)}</textarea>
+              <div class="eval-msg-slot-meta">
+                <span class="eval-msg-slot-count ${over ? 'is-over' : ''}" data-role="slot-count">${cCount}/245</span>
+                ${!isLocked ? `
+                  <button type="button" class="eval-msg-bank-mini-btn"
+                          data-action="eval-msg-slot-bank-pick"
+                          data-student-id="${escapeHtml(String(s.id))}"
+                          data-slot="${slotIdx}"
+                          title="Insertar recomendación del banco en Mensaje ${slotIdx + 1}">📚 Banco</button>
+                ` : ''}
+              </div>
+            </div>
+          </td>
+        `;
+      }).join('');
+
       html += `
-        <tr data-student-id="${s.id}">
-          <td class="eval-sticky-col" style="text-align: center; font-weight: 800; color: var(--navy);">${num}</td>
-          <td class="eval-sticky-col">
-            <span style="font-weight: 700; font-size: 13px;">${name}${isLocked ? ' <span title="Cerrada">🔒</span>' : ''}</span>
-          </td>
-          <td>
-            <input type="text" class="input compact-input ${isLocked ? 'eval-cell-locked' : ''}" style="width: 100%; box-sizing: border-box; font-size: 12px;" 
-                   value="${typeof escapeHtml === 'function' ? escapeHtml(msg.message) : msg.message}" 
-                   placeholder="${isLocked ? 'Evaluación cerrada institucionalmente 🔒' : 'Redacta mensaje o inserta una recomendación...'}" 
-                   data-action="eval-grupal-msg-input" 
-                   data-student-id="${s.id}"
-                   ${isLocked ? 'disabled readonly' : ''}>
-          </td>
-          <td style="text-align: center; font-size: 12px; font-weight: 700; color: ${msg.isOverLimit ? '#dc2626' : 'var(--teal)'};">
-            ${msg.charCount} / 245
-          </td>
-          <td style="text-align: center;">
-            ${statusBadge}
-          </td>
-          <td style="text-align: center;">
-            <button class="btn small" data-action="eval-open-individual" data-id="${s.id}" title="Abrir ficha detallada del alumno">
-              Abrir ficha
-            </button>
-          </td>
+        <tr class="eval-tr-student eval-msg-row" data-row-idx="${rowIdx}" data-student-id="${escapeHtml(String(s.id))}">
+          <td class="eval-sticky-col eval-sticky-no" data-label="No." style="text-align: center; font-weight: 800; color: var(--navy);"><span class="eval-col-num-pill">${num < 10 ? '0' + num : num}</span></td>
+          <td class="eval-sticky-col eval-sticky-name" data-label="Alumno" style="font-weight: 700; color: var(--navy);">${name}${isLocked ? ' <span title="Bloqueada">🔒</span>' : ''}</td>
+          ${slotTds}
+          <td style="text-align: center;" data-label="Avance" data-role="msg-status-cell">${statusBadge}</td>
         </tr>
       `;
     });
@@ -10599,13 +11203,40 @@
     html += `</tbody></table>`;
     container.innerHTML = html;
 
-    // Escuchar cambios en los inputs de mensajes grupales
-    container.querySelectorAll('[data-action="eval-grupal-msg-input"]').forEach(inp => {
-      inp.addEventListener('change', () => {
-        const sId = inp.dataset.studentId;
-        const txt = inp.value.trim();
-        DesempenoEngine.setStudentMessage(sId, txt, t);
-        renderMatrizMensajes(container, studentsList, t);
+    // Actualización en tiempo real por casilla (sin re-renderizar toda la tabla ni perder foco)
+    container.querySelectorAll('[data-action="eval-grupal-msg-slot"]').forEach(ta => {
+      ta.addEventListener('focus', () => {
+        const tr = ta.closest('tr');
+        container.querySelectorAll('tr.is-row-highlighted').forEach(r => r.classList.remove('is-row-highlighted'));
+        if (tr) tr.classList.add('is-row-highlighted');
+      });
+      ta.addEventListener('input', () => {
+        const sId = ta.dataset.studentId;
+        const slotIdx = Number(ta.dataset.slot || 0);
+        const val = ta.value;
+        DesempenoEngine.setStudentMessageSlot(sId, slotIdx, val, t);
+        const box = ta.closest('.eval-msg-slot-box');
+        const cntEl = box?.querySelector('[data-role="slot-count"]');
+        const over = val.length > 245;
+        ta.classList.toggle('is-over-limit', over);
+        if (cntEl) {
+          cntEl.textContent = `${val.length}/245`;
+          cntEl.classList.toggle('is-over', over);
+        }
+        const tr = ta.closest('tr');
+        const statusCell = tr?.querySelector('[data-role="msg-status-cell"]');
+        if (statusCell) {
+          const updated = DesempenoEngine.getStudentMessage(sId, t);
+          if (updated.anyOverLimit) {
+            statusCell.innerHTML = '<span class="eval-status-pill status-review" style="font-size: 11px;">⚠️ >245 car.</span>';
+          } else if (updated.isAllThreeComplete) {
+            statusCell.innerHTML = '<span class="eval-status-pill status-completed" style="font-size: 11px;">✓ 3/3 Completo</span>';
+          } else if (updated.filledCount > 0) {
+            statusCell.innerHTML = `<span class="eval-status-pill status-review" style="font-size: 11px;">${updated.filledCount}/3 mensajes</span>`;
+          } else {
+            statusCell.innerHTML = '<span class="eval-status-pill status-pending" style="font-size: 11px;">0/3 mensajes</span>';
+          }
+        }
       });
     });
   }
@@ -12050,16 +12681,21 @@
    *   - 05/12/2026 (Modificación funcional — Etapa 7B): Creación inicial.
    */
   function updateGrupalAuthorizeButtonUI(studentsList, trimester = evalState.trimester) {
-    const btn = document.getElementById('evalBtnGrupalAuth');
-    if (!btn) return null;
+    const btns = [
+      document.getElementById('evalBtnGrupalAuth'),
+      document.getElementById('evalBtnResumenAuthGroup')
+    ].filter(Boolean);
+    if (!btns.length) return null;
     const grpState = getGroupAuthorizationState(studentsList, trimester);
-    btn.dataset.authState = grpState.state;
-    btn.className = grpState.cssClass;
-    btn.textContent = grpState.label;
-    btn.title = grpState.title;
-    btn.disabled = Boolean(grpState.disabled);
-    if (grpState.disabled) btn.setAttribute('aria-disabled', 'true');
-    else btn.removeAttribute('aria-disabled');
+    btns.forEach(btn => {
+      btn.dataset.authState = grpState.state;
+      btn.className = grpState.cssClass;
+      btn.textContent = grpState.label;
+      btn.title = grpState.title;
+      btn.disabled = Boolean(grpState.disabled);
+      if (grpState.disabled) btn.setAttribute('aria-disabled', 'true');
+      else btn.removeAttribute('aria-disabled');
+    });
     return grpState;
   }
 
@@ -12387,10 +13023,87 @@
     // Acciones de Captura Grupal e Individual (Etapa 5)
     'eval-set-grupal-subview': btn => {
       const sub = btn?.dataset?.subview;
-      if (sub) {
+      if (sub && sub !== evalState.grupalSubview) {
+        const curSub = evalState.grupalSubview || 'criterios';
+        if (evalState.sectionDirty?.[curSub] && btn?.dataset?.forceSwitch !== '1') {
+          const labels = { criterios: 'Calificaciones por campo', desempeno: 'Desempeño integral', mensajes: 'Mensajes familiares' };
+          openSectionConfirmModal({
+            title: 'Cambios sin guardar',
+            message: `Tienes cambios sin guardar en ${labels[curSub] || 'esta sección'}. ¿Deseas guardar tu avance local antes de cambiar de sección?`,
+            primaryLabel: 'Guardar cambios y continuar',
+            altLabel: 'Continuar sin guardar',
+            secondaryLabel: 'Permanecer aquí',
+            onPrimary: () => {
+              saveActiveGrupalSectionChanges(curSub);
+              evalState.grupalSubview = sub;
+              renderCapturaGrupal();
+            },
+            onAlt: () => {
+              evalState.grupalSubview = sub;
+              renderCapturaGrupal();
+            }
+          });
+          return;
+        }
         evalState.grupalSubview = sub;
         renderCapturaGrupal();
       }
+    },
+    'eval-save-section-changes': () => saveActiveGrupalSectionChanges(),
+    'eval-discard-section-changes': () => discardActiveGrupalSectionChanges(),
+    'eval-jump-to-pending': btn => {
+      const targetSub = btn?.dataset?.targetSubview || 'criterios';
+      const sId = btn?.dataset?.studentId || null;
+      const subj = btn?.dataset?.subject || null;
+      if (subj) {
+        evalState.grupalSubject = subj;
+        const subjSel = document.getElementById('evalGrupalSubjectSelect');
+        if (subjSel) subjSel.value = subj;
+      }
+      evalState.grupalMode = 'all';
+      evalState.grupalStatusFilter = 'all';
+      evalState.grupalSearch = '';
+      const mSel = document.getElementById('evalGrupalModeSelect');
+      const stSel = document.getElementById('evalGrupalStatusFilter');
+      const qInp = document.getElementById('evalGrupalSearch');
+      if (mSel) mSel.value = 'all';
+      if (stSel) stSel.value = 'all';
+      if (qInp) qInp.value = '';
+      evalState.pendingFocusStudentId = sId;
+      evalState.grupalSubview = targetSub;
+      renderCapturaGrupal();
+    },
+    'eval-grupal-desemp-toggle': btn => {
+      const sId = btn?.dataset?.studentId;
+      const ind = btn?.dataset?.ind;
+      const lvl = btn?.dataset?.level;
+      if (!sId || !ind || !lvl) return;
+      const lockState = getStudentAuthorizationLockState(sId, evalState.trimester);
+      if (lockState.isLocked) return;
+      const curDes = DesempenoEngine.getStudentEvaluation(sId, evalState.trimester);
+      const nextVal = (curDes.ratings[ind] === lvl) ? null : lvl;
+      DesempenoEngine.setIndicatorRating(sId, ind, nextVal, evalState.trimester);
+      const td = btn.closest('td.eval-desemp-cell');
+      if (td) {
+        td.querySelectorAll('.eval-ind-lvl-btn').forEach(b => {
+          b.classList.toggle('active', b.dataset.level === nextVal);
+        });
+        const table = td.closest('table');
+        highlightMatrixCell(table, parseInt(td.dataset.rowIdx, 10), parseInt(td.dataset.colIdx, 10));
+      }
+      const tr = btn.closest('tr');
+      const progCell = tr?.querySelector('[data-role="desemp-progress-cell"]');
+      if (progCell) {
+        const updated = DesempenoEngine.getStudentEvaluation(sId, evalState.trimester);
+        progCell.innerHTML = `<span class="eval-status-pill ${updated.isComplete ? 'status-completed' : 'status-pending'}" style="font-size: 11px;">${updated.isComplete ? '✓ ' : ''}${updated.completedCount}/23</span>`;
+      }
+    },
+    'eval-msg-slot-bank-pick': btn => {
+      const sId = btn?.dataset?.studentId;
+      const slot = Number(btn?.dataset?.slot || 0);
+      if (!sId) return;
+      evalState.pendingBankTarget = { studentId: String(sId), slotIdx: slot };
+      openMessageBankModal();
     },
     'eval-open-paste-modal': () => openPasteModal(),
     'eval-close-paste-modal': () => closePasteModal(),
@@ -12589,7 +13302,17 @@
     'eval-insert-banco-recommendation': btn => {
       const recId = btn?.dataset?.recId;
       const rec = DesempenoEngine.getBancoMensajes().find(r => r.id === recId);
-      if (rec && evalState.indStudentId) {
+      if (!rec) return;
+      if (evalState.pendingBankTarget && evalState.pendingBankTarget.studentId) {
+        const { studentId, slotIdx } = evalState.pendingBankTarget;
+        evalState.pendingBankTarget = null;
+        DesempenoEngine.setStudentMessageSlot(studentId, slotIdx, rec.text, evalState.trimester, rec.id);
+        closeMessageBankModal();
+        renderCapturaGrupal();
+        if (typeof toast === 'function') toast(`Recomendación insertada en Mensaje ${slotIdx + 1}.`);
+        return;
+      }
+      if (evalState.indStudentId) {
         DesempenoEngine.setStudentMessage(evalState.indStudentId, rec.text, evalState.trimester, rec.id);
         closeMessageBankModal();
         renderMensajeIndividual(getStudentsList().find(s => s.id === evalState.indStudentId), evalState.trimester);
@@ -12805,6 +13528,8 @@
   window.openApplyGroupModeModal = openApplyGroupModeModal;
   window.closeApplyGroupModeModal = closeApplyGroupModeModal;
   window.confirmApplyGroupMode = confirmApplyGroupMode;
+  window.saveActiveGrupalSectionChanges = saveActiveGrupalSectionChanges;
+  window.discardActiveGrupalSectionChanges = discardActiveGrupalSectionChanges;
   window.calculateStudentFullEvaluation = calculateStudentFullEvaluation;
   window.getStudentFieldData = getStudentFieldData;
   window.setStudentFieldData = setStudentFieldData;

@@ -50,6 +50,12 @@
  *     * Estilos para el control independiente «Modalidad grupal + Aplicar modalidad al grupo»,
  *       ventana de confirmación institucional (.eval-group-mode-confirm-summary, .eval-group-mode-protect-note)
  *       y tarjeta informativa ante filtros sin resultados (.eval-empty-filter-state).
+ *   - 05/12/2026 (Modificación funcional — Etapa 7B Rediseño Compacto y Responsivo):
+ *     * Encabezado simplificado sin eyebrow ni botón redundante; eliminación del recuadro grande de
+ *       periodos sustituido por selector compacto T1 | T2 | T3 en la misma fila que las 4 secciones.
+ *     * Controles en línea compactos con etiquetas integradas (.eval-inline-control), clúster «35 de 35 | Ampliar»,
+ *       modo ampliado de aprovechamiento máximo, matriz de Desempeño, tabla/tarjetas de Mensajes 1-3,
+ *       Resumen general centralizado con marcador Etapa 7C y adaptación táctil >= 44x44px en celular.
  * ============================================================================
  */
 
@@ -3358,10 +3364,12 @@
   margin-top: 2px;
 }
 
+.eval-matrix-table th.eval-sticky-no,
+.eval-matrix-table td.eval-sticky-no,
 .eval-spreadsheet-table .eval-sticky-no,
 .eval-resumen-compact-table .eval-sticky-no {
   position: sticky;
-  left: 0;
+  left: 0 !important;
   z-index: 5;
   background: #ffffff;
   width: 46px;
@@ -3370,13 +3378,15 @@
   border-right: 1px solid #e2e8f0;
 }
 
+.eval-matrix-table th.eval-sticky-name,
+.eval-matrix-table td.eval-sticky-name,
 .eval-spreadsheet-table .eval-sticky-name,
 .eval-resumen-compact-table .eval-sticky-name {
   position: sticky;
-  left: 46px;
+  left: 46px !important;
   z-index: 5;
   background: #ffffff;
-  min-width: 162px;
+  min-width: 158px;
   max-width: 190px;
   border-right: 2px solid #cbd5e1;
   box-shadow: 2px 0 6px rgba(15, 23, 42, 0.05);
@@ -4042,5 +4052,620 @@ body.eval-expanded-mode .eval-matrix-table-wrap {
   .eval-rubric-input {
     width: 58px;
     min-height: 36px;
+  }
+}
+
+/* ==========================================================================
+   10. REDISEÑO COMPACTO, T1|T2|T3 EN FILA, FILTROS EN LÍNEA Y RESPONSIVO (7B)
+   ========================================================================== */
+
+/* 10.1 Encabezado simplificado y eliminación del recuadro grande de periodos */
+#evaluaciones-trimestrales .page-head {
+  padding: 2px 0 8px;
+  margin-bottom: 8px;
+  gap: 10px;
+  align-items: center;
+}
+
+#evaluaciones-trimestrales .page-head .eyebrow {
+  display: none !important;
+}
+
+#evaluaciones-trimestrales .page-head h1 {
+  margin: 0;
+  font-size: 22px;
+  line-height: 1.2;
+}
+
+#evaluaciones-trimestrales .page-head p.muted {
+  margin: 2px 0 0;
+  font-size: 12.5px;
+}
+
+#evaluaciones-trimestrales .page-head [data-action="eval-save-draft"] {
+  display: none !important;
+}
+
+#evaluaciones-trimestrales .page-head .button-row {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+#evaluaciones-trimestrales .page-head [data-action="eval-refresh"] {
+  padding: 6px 10px;
+  font-size: 12px;
+  min-height: 32px;
+  white-space: nowrap;
+}
+
+#evaluaciones-trimestrales .eval-period-selector-panel {
+  display: none !important;
+}
+
+/* 10.2 Pestañas del módulo más compactas + T1|T2|T3 */
+#evaluaciones-trimestrales .eval-module-tabs {
+  margin-bottom: 10px;
+  padding: 4px;
+  gap: 4px;
+  align-items: center;
+  justify-content: flex-start;
+  overflow-x: auto;
+  flex-wrap: nowrap;
+}
+
+#evaluaciones-trimestrales .eval-tab-btn {
+  padding: 7px 11px;
+  font-size: 12.5px;
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.eval-compact-trimester-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px;
+  background: #f1f5f9;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+#evaluaciones-trimestrales:has(#evalTabCapturaGrupal.active) #evalModuleCompactTrimesterGroup {
+  display: none !important;
+}
+
+.eval-t-pill {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 42px;
+  height: 30px;
+  padding: 0 10px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--navy);
+  font-size: 12.5px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.eval-t-pill:hover {
+  background: #e2e8f0;
+}
+
+.eval-t-pill.active {
+  background: var(--navy);
+  color: #ffffff;
+  box-shadow: 0 2px 5px rgba(11, 59, 96, 0.22);
+}
+
+.eval-t-cal-dot {
+  display: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: #10b981;
+}
+
+.eval-t-pill.is-calendar-current .eval-t-cal-dot {
+  display: inline-block;
+}
+
+.eval-t-pill.active.is-calendar-current .eval-t-cal-dot {
+  background: #5eead4;
+}
+
+/* 10.3 Barra de Captura Grupal en 2 filas ultracompactas (Secciones + T1|T2|T3 arriba, filtros en línea abajo) */
+#evalTabCapturaGrupal .eval-grupal-toolbar-panel {
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+#evalTabCapturaGrupal .eval-grupal-toolbar-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-bottom: 6px;
+  border-bottom: 1px solid #edf2f7;
+}
+
+#evalTabCapturaGrupal .eval-subview-selector {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  background: #f1f5f9;
+  padding: 3px;
+  border-radius: 10px;
+  border: 1px solid #e2e8f0;
+}
+
+#evalTabCapturaGrupal .eval-subview-selector .btn.small {
+  border: none;
+  background: transparent;
+  color: #334155;
+  padding: 6px 11px;
+  font-size: 12.5px;
+  font-weight: 700;
+  border-radius: 7px;
+  box-shadow: none;
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+#evalTabCapturaGrupal .eval-subview-selector .btn.small.active {
+  background: #ffffff;
+  color: var(--navy);
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.12);
+}
+
+#evalTabCapturaGrupal .eval-grupal-toolbar-bottom {
+  display: flex;
+  flex-direction: row !important;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  padding: 0;
+  margin: 0;
+}
+
+.eval-inline-control {
+  display: inline-flex;
+  flex-direction: row !important;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px 2px 8px;
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  min-height: 34px;
+  height: auto !important;
+  flex: 0 1 auto !important;
+  min-width: 0 !important;
+}
+
+.eval-inline-control:focus-within {
+  border-color: var(--teal);
+  background: #ffffff;
+  box-shadow: 0 0 0 2px rgba(16, 169, 176, 0.14);
+}
+
+.eval-inline-prefix {
+  font-size: 11px;
+  font-weight: 800;
+  color: #475569;
+  white-space: nowrap;
+  user-select: none;
+}
+
+.eval-inline-control select,
+.eval-inline-control input {
+  border: none !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  padding: 3px 4px !important;
+  min-height: 28px !important;
+  height: 28px;
+  font-size: 12px !important;
+  font-weight: 700;
+  color: var(--navy);
+  min-width: 0;
+}
+
+.eval-inline-search {
+  flex: 1 1 170px !important;
+  min-width: 150px !important;
+}
+
+.eval-inline-search input {
+  width: 100%;
+  font-weight: 500;
+}
+
+#evalTabCapturaGrupal .eval-group-mode-apply-group {
+  flex: 0 1 auto !important;
+  min-width: 0 !important;
+  padding: 0;
+  border: none;
+  background: transparent;
+}
+
+#evalTabCapturaGrupal .eval-group-mode-apply-row {
+  gap: 6px;
+  flex-wrap: nowrap;
+}
+
+#evalTabCapturaGrupal #evalBtnApplyGroupMode {
+  min-height: 34px;
+  padding: 0 11px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+/* 10.4 Barra meta de tabla: «35 de 35 alumnos | Ampliar» */
+#evalTabCapturaGrupal .eval-grupal-table-panel {
+  padding: 10px 12px;
+}
+
+#evalTabCapturaGrupal .eval-grupal-table-meta-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+.eval-meta-right-cluster {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+/* 10.5 Modo ampliado de aprovechamiento máximo (más alumnos visibles) */
+body.eval-expanded-mode #evaluaciones-trimestrales .page-head,
+body.eval-expanded-mode #evaluaciones-trimestrales .eval-module-tabs,
+body.eval-expanded-mode #evalTabCapturaGrupal .eval-grupal-toolbar-bottom {
+  display: none !important;
+}
+
+body.eval-expanded-mode #evalTabCapturaGrupal .eval-grupal-toolbar-panel {
+  padding: 6px 10px !important;
+  margin-bottom: 0 !important;
+}
+
+body.eval-expanded-mode #evalTabCapturaGrupal .eval-grupal-toolbar-top {
+  padding-bottom: 0 !important;
+  border-bottom: none !important;
+}
+
+body.eval-expanded-mode #evalTabCapturaGrupal .eval-grupal-table-panel {
+  padding: 6px 10px !important;
+}
+
+body.eval-expanded-mode #evalTabCapturaGrupal .eval-config-actions-bar {
+  padding: 6px 10px !important;
+  margin-top: 0 !important;
+}
+
+/* 10.6 Desempeño integral (círculos) y Mensajes familiares (1, 2, 3) */
+.eval-desemp-circles {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+}
+
+.eval-desemp-circles .eval-ind-lvl-btn {
+  min-width: 28px;
+  min-height: 28px;
+  padding: 0;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.eval-desemp-cell:focus {
+  outline: none;
+}
+
+.eval-msg-slot-td {
+  vertical-align: top;
+}
+
+.eval-msg-slot-box {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.eval-msg-slot-textarea {
+  width: 100%;
+  box-sizing: border-box;
+  font-size: 11.5px;
+  line-height: 1.35;
+  padding: 5px 7px;
+  min-height: 48px;
+  resize: vertical;
+  border-radius: 7px;
+}
+
+.eval-msg-slot-textarea.is-over-limit {
+  border-color: #dc2626 !important;
+  background: #fef2f2 !important;
+}
+
+.eval-msg-slot-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+
+.eval-msg-slot-count {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.eval-msg-slot-count.is-over {
+  color: #dc2626;
+}
+
+.eval-msg-bank-mini-btn {
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: var(--navy);
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.eval-msg-bank-mini-btn:hover {
+  background: #e2e8f0;
+}
+
+/* 10.7 Resumen general: indicadores accionables, autorización y marcador Etapa 7C */
+.eval-pending-link-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid #fcd34d;
+  background: #fffbeb;
+  color: #92400e;
+  font-size: 10.5px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.14s ease;
+}
+
+.eval-pending-link-pill:hover {
+  background: #fef3c7;
+  border-color: #f59e0b;
+}
+
+.eval-pending-link-pill.is-partial {
+  background: #eff6ff;
+  border-color: #93c5fd;
+  color: #1d4ed8;
+}
+
+.eval-fulfill-pill.is-done {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: #ecfdf5;
+  border: 1px solid #86efac;
+  color: #166534;
+  font-size: 10.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.eval-resumen-auth-btn {
+  padding: 4px 8px !important;
+  font-size: 10.5px !important;
+  min-height: 26px !important;
+}
+
+.eval-btn-deliver-placeholder,
+.eval-btn-deliver-placeholder:disabled {
+  background: #f8fafc;
+  border: 1px dashed #94a3b8;
+  color: #475569;
+  opacity: 0.9;
+  cursor: not-allowed;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.eval-stage-pill {
+  font-size: 9.5px;
+  font-weight: 800;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: #e2e8f0;
+  color: #334155;
+}
+
+/* 10.8 Responsivo real: Tableta (<= 960px) y Celular (<= 640px) */
+@media (max-width: 960px) {
+  /* Anular regla global de base.css (max-width:900px) que oculta nth-child(2) y nth-child(3) */
+  #evaluaciones-trimestrales table th:nth-child(2),
+  #evaluaciones-trimestrales table td:nth-child(2),
+  #evaluaciones-trimestrales table th:nth-child(3),
+  #evaluaciones-trimestrales table td:nth-child(3) {
+    display: table-cell;
+  }
+  #evalTabCapturaGrupal .eval-grupal-toolbar-top {
+    gap: 8px;
+  }
+  #evalTabCapturaGrupal .eval-grupal-toolbar-bottom {
+    gap: 6px;
+  }
+  .eval-inline-control {
+    flex: 1 1 200px !important;
+    height: auto !important;
+  }
+  #evalTabCapturaGrupal .eval-group-mode-apply-row {
+    flex-wrap: wrap;
+    width: 100%;
+  }
+  .eval-desemp-circles .eval-ind-lvl-btn {
+    min-width: 36px;
+    min-height: 36px;
+  }
+}
+
+@media (max-width: 640px) {
+  #evaluaciones-trimestrales .eval-matrix-table th.eval-sticky-no,
+  #evaluaciones-trimestrales .eval-matrix-table td.eval-sticky-no {
+    width: 34px;
+    min-width: 34px;
+    max-width: 34px;
+    left: 0 !important;
+  }
+  #evaluaciones-trimestrales .eval-matrix-table th.eval-sticky-name,
+  #evaluaciones-trimestrales .eval-matrix-table td.eval-sticky-name {
+    left: 34px !important;
+    min-width: 118px;
+    max-width: 132px;
+    font-size: 11.5px;
+  }
+  #evaluaciones-trimestrales .page-head h1 {
+    font-size: 19px;
+  }
+  #evaluaciones-trimestrales .page-head .button-row {
+    justify-content: flex-start;
+  }
+  #evalTabCapturaGrupal .eval-subview-selector {
+    width: 100%;
+    overflow-x: auto;
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    -webkit-overflow-scrolling: touch;
+  }
+  #evalTabCapturaGrupal .eval-subview-selector .btn.small {
+    flex: 0 0 auto !important;
+    white-space: nowrap !important;
+    min-height: 40px;
+    padding: 8px 10px;
+  }
+  .eval-compact-trimester-group {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .eval-t-pill {
+    flex: 1 1 0;
+    min-height: 44px;
+    font-size: 14px;
+  }
+  .eval-inline-control {
+    flex: 1 0 100% !important;
+    width: 100%;
+    min-height: 44px;
+    height: auto !important;
+  }
+  .eval-inline-control select,
+  .eval-inline-control input {
+    min-height: 38px !important;
+    height: auto;
+    width: 100%;
+  }
+  #evalTabCapturaGrupal #evalBtnApplyGroupMode,
+  #evalTabCapturaGrupal .eval-config-actions-bar .btn {
+    min-height: 44px;
+    flex: 1 1 auto;
+  }
+  .eval-cell-input.eval-fast-input {
+    min-width: 56px;
+    min-height: 44px;
+    height: 44px;
+    font-size: 15px;
+  }
+  .eval-desemp-circles .eval-ind-lvl-btn {
+    min-width: 44px;
+    min-height: 44px;
+    font-size: 13px;
+  }
+  .eval-matrix-table-wrap {
+    max-height: 60vh;
+    padding-bottom: 24px;
+  }
+
+  /* Adaptación cómoda de Mensajes familiares en celular (tarjetas verticales sin scroll horizontal excesivo) */
+  #evaluaciones-trimestrales .eval-mensajes-table,
+  #evaluaciones-trimestrales .eval-mensajes-table tbody,
+  #evaluaciones-trimestrales .eval-mensajes-table tr,
+  #evaluaciones-trimestrales .eval-mensajes-table td {
+    display: block !important;
+    width: 100%;
+    box-sizing: border-box;
+  }
+  #evaluaciones-trimestrales .eval-mensajes-table thead {
+    display: none !important;
+  }
+  #evaluaciones-trimestrales .eval-mensajes-table tr.eval-msg-row {
+    background: #ffffff;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    margin-bottom: 10px;
+    padding: 8px 10px;
+    box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04);
+  }
+  #evaluaciones-trimestrales .eval-mensajes-table td {
+    border: none !important;
+    position: static !important;
+    max-width: none !important;
+    min-width: 0 !important;
+    box-shadow: none !important;
+    padding: 4px 0 !important;
+    text-align: left !important;
+  }
+  #evaluaciones-trimestrales .eval-mensajes-table td.eval-sticky-no {
+    display: inline-block !important;
+    width: auto;
+    margin-right: 6px;
+  }
+  #evaluaciones-trimestrales .eval-mensajes-table td.eval-sticky-name {
+    display: inline-block !important;
+    width: auto;
+  }
+  .eval-mensajes-table td.eval-msg-slot-td::before {
+    content: attr(data-label);
+    display: block;
+    font-size: 11px;
+    font-weight: 800;
+    color: var(--navy);
+    margin-bottom: 3px;
+  }
+  .eval-msg-slot-textarea {
+    min-height: 62px;
+    font-size: 14px;
+  }
+  .eval-msg-bank-mini-btn {
+    min-height: 36px;
+    padding: 4px 10px;
+    font-size: 12px;
   }
 }
