@@ -247,7 +247,13 @@ async function saveClassForm(e){
       extra: { evaluations: state.classEvaluations },
       pendingOperation: opToStore
     };
-    localStorage.setItem(DRAFT_KEYS.classRecord, JSON.stringify(draftToSave));
+    if (typeof saveDraftRecord === 'function') {
+      if (!saveDraftRecord(DRAFT_KEYS.classRecord, draftToSave)) {
+        throw new Error('Sesión o ámbito académico no disponible para respaldar borrador.');
+      }
+    } else {
+      localStorage.setItem(DRAFT_KEYS.classRecord, JSON.stringify(draftToSave));
+    }
     saveActivityToRegistry(opToStore.requestKey, draftToSave);
     showDraftStatus('classDraftStatus', draftToSave.updatedAt);
     window.dispatchEvent(new CustomEvent('drafts-updated'));
@@ -295,7 +301,11 @@ async function saveClassForm(e){
         curDraftNow.status = isConflict ? 'Conflicto de clave' : (isValidation ? 'Borrador' : 'Pendiente de guardar');
         curDraftNow.error = errText;
         curDraftNow.pendingOperation = failOp;
-        localStorage.setItem(DRAFT_KEYS.classRecord, JSON.stringify(curDraftNow));
+        if (typeof saveDraftRecord === 'function') {
+          saveDraftRecord(DRAFT_KEYS.classRecord, curDraftNow);
+        } else {
+          localStorage.setItem(DRAFT_KEYS.classRecord, JSON.stringify(curDraftNow));
+        }
         window.dispatchEvent(new CustomEvent('drafts-updated'));
         if (isConflict) {
           toast('Conflicto detectado en el servidor (409 Conflict). La clave y los datos se preservan para conciliación guiada. No se regeneró la clave.', true);
@@ -365,7 +375,11 @@ function handleSaveClassRecordSuccess(saveResult, payloadToSend, form, opToStore
         pendingOperation: null
       };
       subsequentEditsData = newDraft;
-      localStorage.setItem(DRAFT_KEYS.classRecord, JSON.stringify(newDraft));
+      if (typeof saveDraftRecord === 'function') {
+        saveDraftRecord(DRAFT_KEYS.classRecord, newDraft);
+      } else {
+        localStorage.setItem(DRAFT_KEYS.classRecord, JSON.stringify(newDraft));
+      }
       showDraftStatus('classDraftStatus', newDraft.updatedAt);
       window.dispatchEvent(new CustomEvent('drafts-updated'));
       toast('Se confirmó el guardado pendiente. Las modificaciones posteriores permanecen como borrador y actualizarán esta actividad.');

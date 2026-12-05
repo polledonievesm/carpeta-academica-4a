@@ -9,19 +9,21 @@
  *   limpieza e invalidación de sesiones mediante generaciones de sesión.
  *
  * FECHA DE CREACIÓN: Fecha de creación no registrada (Código base del proyecto).
- * FECHA DE ÚLTIMA MODIFICACIÓN: 04/12/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
  *
  * ÍNDICE DE SECCIONES:
  *   1. Estado global, constantes de sesión y cachés en memoria.
  *   2. Protección de caché de arranque (solo configuración institucional no sensible).
- *   3. Generación de sesión y limpieza unificada (clearTeacherSession, beginAuthenticatedSession).
+ *   3. Generación de sesión, identidad del token, sincronización entre pestañas y limpieza unificada.
  *   4. Transporte API con invalidación de solicitudes obsoletas (apiRequest, receiveApiMessage, server).
  *   5. Control de interfaz de acceso, arranque y sincronización en segundo plano (startApp, syncBootstrapInBackground).
  *
  * FUNCIONES PRINCIPALES:
  *   sanitizeBootstrapCacheData, purgeLegacyBootstrapCache, readBootstrapCache, saveBootstrapCache,
- *   getSessionGeneration, advanceSessionGeneration, resetGlobalSessionState, clearTeacherSession,
- *   beginAuthenticatedSession, receiveApiMessage, apiRequest, server, familyServer, storeFamilySession,
+ *   parseSessionTokenIdentity, getSessionGeneration, advanceSessionGeneration,
+ *   invalidateStalePendingRequests, broadcastCrossTabSessionEvent, handleCrossTabStorageEvent,
+ *   resetGlobalSessionState, clearTeacherSession, beginAuthenticatedSession,
+ *   receiveApiMessage, apiRequest, server, familyServer, storeFamilySession,
  *   startApp, syncBootstrapInBackground, showLogin.
  *
  * DEPENDENCIAS:
@@ -40,6 +42,14 @@
  *     * Limpieza unificada ('clearTeacherSession', 'resetGlobalSessionState', 'beginAuthenticatedSession')
  *       integrada con 'logout', 'loadApp', 'syncBootstrapInBackground', 'runAction' y los eventos
  *       'carpeta-session-ended' y 'carpeta-session-changed'.
+ *   - 05/12/2026 (Modificación funcional y de seguridad — Etapa 7B Pendientes de Seguridad):
+ *     * Extensión del control de 'sessionGeneration' a solicitudes de inicio de sesión ('isLoginCall')
+ *       e invalidación inmediata de peticiones obsoletas en 'advanceSessionGeneration'.
+ *     * Incorporación de sincronización segura de cierre/cambio de sesión entre pestañas mediante
+ *       'storage' y 'SESSION_SYNC_EVENT_KEY' sin ciclos de eventos, sin recargas innecesarias y
+ *       sin cierres de sesión incorrectos, preservando los borradores aislados por usuario.
+ *     * Incorporación de 'parseSessionTokenIdentity' para hidratar la identidad local en recargas
+ *       y congelación de 'DRAFT_KEYS' como identificadores base para el aislamiento en utils.js.
  * ============================================================================
  */
 
@@ -83,6 +93,8 @@ const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const API_SOURCE = 'pase-lista-4a-api';
 const API_URL = String(window.CARPETA_ACADEMICA_CONFIG?.apiUrl || '').trim();
 const SESSION_KEY = 'carpeta_academica_session_v1';
+const SESSION_SYNC_EVENT_KEY = 'carpeta_academica_session_sync_v1';
+const CURRENT_TAB_ID = 'TAB-' + Date.now() + '-' + Math.random().toString(36).slice(2, 10);
 const BOOTSTRAP_CACHE_KEY = 'carpeta_academica_bootstrap_cache_v1';
 const BOOTSTRAP_CACHE_SCHEMA_VERSION = 2;
 const SAFE_BOOTSTRAP_CONFIG_KEYS = [
@@ -126,17 +138,18 @@ const CURP_DETECTION_REGEX = /[A-Z]{4}\d{6}[HM][A-Z]{5}[A-Z0-9]\d/i;
 
 const FAMILY_SESSION_KEY = 'carpeta_academica_family_session_v1';
 const FAMILY_REMEMBER_KEY = 'carpeta_academica_family_remember_v1';
-const DRAFT_KEYS = {
+const DRAFT_KEYS = Object.freeze({
   project: 'carpeta_academica_draft_project_v1',
   classRecord: 'carpeta_academica_draft_activity_v1',
   instrument: 'carpeta_academica_draft_instrument_v1'
-};
+});
 const pendingRequests = new Map();
 const inFlightServerCalls = new Map();
 const draftTimers = new Map();
 
 let sessionToken = localStorage.getItem(SESSION_KEY) || '';
 let sessionGeneration = 1;
+let isHandlingCrossTabSessionSync = false;
 let familySessionToken = sessionStorage.getItem(FAMILY_SESSION_KEY) || (localStorage.getItem(FAMILY_REMEMBER_KEY) === 'true' ? localStorage.getItem(FAMILY_SESSION_KEY) || '' : '');
 if (localStorage.getItem(FAMILY_REMEMBER_KEY) !== 'true') localStorage.removeItem(FAMILY_SESSION_KEY);
 let familyIdleTimer = null;
@@ -188,6 +201,7 @@ document.addEventListener('DOMContentLoaded', () => {
   startApp();
 });
 window.addEventListener('message', receiveApiMessage);
+window.addEventListener('storage', handleCrossTabStorageEvent);
 
 function setGasSyncStatus(status, text = '', retry = null) {
   const el = $('#gasSyncIndicator'), label = $('#gasSyncText');
@@ -410,8 +424,63 @@ function saveBootstrapCache(data) {
 purgeLegacyBootstrapCache();
 
 // ============================================================================
-// SECCIÓN 3: GENERACIÓN DE SESIÓN Y LIMPIEZA UNIFICADA
+// SECCIÓN 3: GENERACIÓN DE SESIÓN, SINCRONIZACIÓN ENTRE PESTAÑAS Y LIMPIEZA UNIFICADA
 // ============================================================================
+
+/**
+ * TÍTULO: Extracción segura de identidad local desde el payload del token de sesión
+ * NOMBRE TÉCNICO: parseSessionTokenIdentity
+ * FECHA DE CREACIÓN: 05/12/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+ *
+ * QUÉ HACE:
+ *   Decodifica el segmento de carga útil base64url del token de sesión docente para
+ *   obtener el nombre de usuario y verificar su fecha de expiración en el cliente.
+ *   La validación criptográfica definitiva continúa ejecutándose exclusivamente en el servidor.
+ *
+ * PARA QUÉ SIRVE:
+ *   Hidratar 'state.user' al recargar la página y distinguir cambios de usuario entre pestañas
+ *   sin almacenar datos personales adicionales en localStorage.
+ *
+ * POR QUÉ SE CREÓ:
+ *   Permitir aislamiento consistente de borradores y sincronización multi-pestaña tras recargas.
+ *
+ * PARÁMETROS:
+ *   @param {string} token Token de sesión docente.
+ * RESULTADO:
+ *   @return {{ expired: boolean, user: { username: string, role: string }|null }}
+ *
+ * DEPENDENCIAS: atob.
+ *
+ * HISTORIAL DE MODIFICACIONES:
+ *   - 05/12/2026 (Etapa 7B Pendientes de Seguridad): Creación inicial.
+ */
+function parseSessionTokenIdentity(token) {
+  try {
+    const raw = String(token || '').trim();
+    const parts = raw.split('.');
+    if (parts.length !== 2 || !parts[0]) return { expired: false, user: null };
+    let b64 = parts[0].replace(/-/g, '+').replace(/_/g, '/');
+    while (b64.length % 4 !== 0) b64 += '=';
+    const jsonText = (typeof atob === 'function')
+      ? decodeURIComponent(Array.prototype.map.call(atob(b64), c => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2)).join(''))
+      : '';
+    if (!jsonText) return { expired: false, user: null };
+    const payload = JSON.parse(jsonText);
+    if (!payload || typeof payload !== 'object') return { expired: false, user: null };
+    if (Number.isFinite(Number(payload.expiresAt)) && Number(payload.expiresAt) <= Date.now()) {
+      return { expired: true, user: null };
+    }
+    const username = String(payload.user || payload.username || '').trim();
+    if (!username) return { expired: false, user: null };
+    return {
+      expired: false,
+      user: { username, role: String(payload.rol || payload.role || 'docente') }
+    };
+  } catch (_) {
+    return { expired: false, user: null };
+  }
+}
 
 /**
  * TÍTULO: Consulta de la generación actual de sesión docente
@@ -432,22 +501,253 @@ function getSessionGeneration() {
 }
 
 /**
+ * TÍTULO: Cancelación inmediata de solicitudes pendientes de generaciones anteriores
+ * NOMBRE TÉCNICO: invalidateStalePendingRequests
+ * FECHA DE CREACIÓN: 05/12/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+ *
+ * QUÉ HACE:
+ *   Recorre 'pendingRequests' y rechaza con SESSION_STALE todas las solicitudes docentes
+ *   autenticadas ('isAuthCall') y de inicio de sesión ('isLoginCall') cuya generación ya
+ *   no coincide con 'sessionGeneration', limpiando sus temporizadores e iframes.
+ *
+ * PARA QUÉ SIRVE:
+ *   Impedir que peticiones de login o API en vuelo restauren sesiones cerradas o sustituidas.
+ *
+ * POR QUÉ SE CREÓ:
+ *   Reutilizar un único mecanismo basado en 'sessionGeneration' para login y solicitudes autenticadas.
+ *
+ * PARÁMETROS: Ninguno.
+ * RESULTADO: @return {number} Cantidad de solicitudes invalidadas.
+ *
+ * DEPENDENCIAS: pendingRequests, inFlightServerCalls, sessionGeneration.
+ *
+ * HISTORIAL DE MODIFICACIONES:
+ *   - 05/12/2026 (Etapa 7B Pendientes de Seguridad): Creación inicial.
+ */
+function invalidateStalePendingRequests() {
+  let invalidated = 0;
+  pendingRequests.forEach((pending, reqId) => {
+    if (pending && (pending.isAuthCall || pending.isLoginCall) && pending.sessionGen !== sessionGeneration) {
+      pendingRequests.delete(reqId);
+      invalidated += 1;
+      try { clearTimeout(pending.timer); } catch (_) {}
+      try { pending.iframe?.remove?.(); } catch (_) {}
+      try { pending.reject(new Error('SESSION_STALE: La sesión terminó o cambió antes de completar la solicitud.')); } catch (_) {}
+    }
+  });
+  inFlightServerCalls.clear();
+  return invalidated;
+}
+
+/**
  * TÍTULO: Incremento monotónico de generación de sesión
  * NOMBRE TÉCNICO: advanceSessionGeneration
  * FECHA DE CREACIÓN: 04/12/2026
- * FECHA DE ÚLTIMA MODIFICACIÓN: 04/12/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
  *
- * QUÉ HACE: Incrementa 'sessionGeneration' en 1 e invalida lógicamente solicitudes previas.
- * PARA QUÉ SIRVE: Asegurar separación estricta entre dos sesiones consecutivas (incluso del mismo docente).
+ * QUÉ HACE:
+ *   Incrementa 'sessionGeneration' en 1 e invalida inmediatamente cualquier solicitud docente
+ *   autenticada o de inicio de sesión perteneciente a generaciones previas.
+ * PARA QUÉ SIRVE: Asegurar separación estricta entre dos sesiones o intentos de acceso consecutivos.
  * POR QUÉ SE CREÓ: Control determinista de vigencia de promesas asíncronas en la SPA.
  * PARÁMETROS: Ninguno.
  * RESULTADO: @return {number} Nueva generación activa.
+ * DEPENDENCIAS: invalidateStalePendingRequests.
  * HISTORIAL DE MODIFICACIONES:
  *   - 04/12/2026 (Modificación funcional): Creación inicial.
+ *   - 05/12/2026 (Etapa 7B Pendientes de Seguridad): Invalidación inmediata de solicitudes previas
+ *     (incluyendo 'login') al avanzar la generación.
  */
 function advanceSessionGeneration() {
   sessionGeneration += 1;
+  invalidateStalePendingRequests();
   return sessionGeneration;
+}
+
+/**
+ * TÍTULO: Emisión de señal segura de sincronización de cierre de sesión entre pestañas
+ * NOMBRE TÉCNICO: broadcastCrossTabSessionEvent
+ * FECHA DE CREACIÓN: 05/12/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+ *
+ * QUÉ HACE:
+ *   Escribe una marca mínima sin datos personales ni tokens en 'SESSION_SYNC_EVENT_KEY'
+ *   para notificar a otras pestañas del mismo navegador que la sesión docente se cerró.
+ *
+ * PARA QUÉ SIRVE:
+ *   Sincronizar cierres de sesión entre pestañas sin provocar ciclos ni exponer información sensible.
+ *
+ * POR QUÉ SE CREÓ:
+ *   Evitar que pestañas secundarias mantengan datos en memoria o peticiones tras cerrar sesión.
+ *
+ * PARÁMETROS:
+ *   @param {string} type Tipo de evento ('logout').
+ *   @param {string} reason Motivo técnico del evento.
+ * RESULTADO: @return {void}
+ *
+ * DEPENDENCIAS: localStorage, SESSION_SYNC_EVENT_KEY, CURRENT_TAB_ID.
+ *
+ * HISTORIAL DE MODIFICACIONES:
+ *   - 05/12/2026 (Etapa 7B Pendientes de Seguridad): Creación inicial.
+ */
+function broadcastCrossTabSessionEvent(type, reason) {
+  try {
+    const payload = {
+      type: String(type || 'logout'),
+      reason: String(reason || 'logout'),
+      sourceTabId: CURRENT_TAB_ID,
+      timestamp: Date.now(),
+      nonce: Math.random().toString(36).slice(2, 10)
+    };
+    localStorage.setItem(SESSION_SYNC_EVENT_KEY, JSON.stringify(payload));
+  } catch (_) {}
+}
+
+/**
+ * TÍTULO: Verificación de solicitudes docentes (autenticadas o de acceso) en vuelo
+ * NOMBRE TÉCNICO: hasPendingTeacherSessionRequests
+ * FECHA DE CREACIÓN: 05/12/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+ *
+ * QUÉ HACE: Indica si existen peticiones de inicio de sesión o API docente pendientes en esta pestaña.
+ * PARA QUÉ SIRVE: Determinar si un cierre de sesión remoto debe invalidar peticiones en curso.
+ * POR QUÉ SE CREÓ: Evitar acciones innecesarias en pestañas ya cerradas sin descuidar logins en vuelo.
+ * PARÁMETROS: Ninguno.
+ * RESULTADO: @return {boolean}
+ * DEPENDENCIAS: pendingRequests.
+ * HISTORIAL DE MODIFICACIONES:
+ *   - 05/12/2026 (Etapa 7B Pendientes de Seguridad): Creación inicial.
+ */
+function hasPendingTeacherSessionRequests() {
+  let found = false;
+  pendingRequests.forEach(pending => {
+    if (pending && (pending.isAuthCall || pending.isLoginCall)) found = true;
+  });
+  return found;
+}
+
+/**
+ * TÍTULO: Sincronización reactiva de cierre o cambio de sesión docente entre pestañas
+ * NOMBRE TÉCNICO: handleCrossTabStorageEvent
+ * FECHA DE CREACIÓN: 05/12/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+ *
+ * QUÉ HACE:
+ *   Escucha el evento nativo 'storage' emitido por otras pestañas del mismo navegador.
+ *   Ante un cierre de sesión o cambio a otro usuario:
+ *   - Invalida solicitudes pendientes (incluyendo logins en curso) avanzando 'sessionGeneration'.
+ *   - Limpia estado en memoria y cachés temporales sin reemitir eventos ni recargar la página.
+ *   - Conserva intactos los borradores legítimos aislados por usuario.
+ *   - Ignora cambios de la misma pestaña, pestañas de portales públicos/familiares o renovaciones
+ *     de token del mismo usuario para evitar ciclos y cierres de sesión incorrectos.
+ *
+ * PARA QUÉ SIRVE:
+ *   Mantener coherente el cierre y aislamiento de sesiones entre pestañas del mismo navegador.
+ *
+ * POR QUÉ SE CREÓ:
+ *   Cumplir con el pendiente 2.3 de seguridad transversal sin provocar bucles ni recargas forzadas.
+ *
+ * PARÁMETROS:
+ *   @param {StorageEvent} event Evento storage del navegador.
+ * RESULTADO: @return {void}
+ *
+ * DEPENDENCIAS: SESSION_KEY, SESSION_SYNC_EVENT_KEY, CURRENT_TAB_ID, parseSessionTokenIdentity,
+ *   clearTeacherSession, hasPendingTeacherSessionRequests, state, localStorage.
+ *
+ * HISTORIAL DE MODIFICACIONES:
+ *   - 05/12/2026 (Etapa 7B Pendientes de Seguridad): Creación inicial.
+ */
+function handleCrossTabStorageEvent(event) {
+  if (!event || isHandlingCrossTabSessionSync) return;
+  const key = event.key;
+  if (key !== SESSION_KEY && key !== SESSION_SYNC_EVENT_KEY && key !== null) return;
+
+  // No interferir con pestañas dedicadas exclusivamente al portal familiar o de inscripción sin sesión docente
+  const isNonTeacherPortal = Boolean(familyInvitationToken || familyResetToken || familyGroupToken) ||
+    (typeof location !== 'undefined' && Boolean(new URLSearchParams(location.search || '').get('inscripcion')));
+  const hasLocalTeacherState = Boolean(sessionToken) || Boolean(state && state.user) || hasPendingTeacherSessionRequests();
+  if (isNonTeacherPortal && !hasLocalTeacherState) return;
+
+  isHandlingCrossTabSessionSync = true;
+  try {
+    // 1. Evento explícito de cierre de sesión emitido por otra pestaña
+    if (key === SESSION_SYNC_EVENT_KEY) {
+      if (!event.newValue) return;
+      let signal = null;
+      try { signal = JSON.parse(event.newValue); } catch (_) { return; }
+      if (!signal || signal.type !== 'logout' || signal.sourceTabId === CURRENT_TAB_ID) return;
+
+      // Si otra pestaña ya inició una sesión nueva distinta después del cierre, no cerrar incorrectamente
+      let currentStoredToken = '';
+      try { currentStoredToken = localStorage.getItem(SESSION_KEY) || ''; } catch (_) {}
+      if (currentStoredToken && currentStoredToken !== sessionToken) return;
+
+      if (hasLocalTeacherState) {
+        clearTeacherSession({
+          reason: 'cross_tab_logout',
+          message: 'La sesión se cerró en otra pestaña.',
+          showLoginModal: true,
+          reload: false,
+          broadcast: false,
+          removeSessionKey: false
+        });
+      }
+      return;
+    }
+
+    // 2. Eliminación directa de SESSION_KEY o localStorage.clear() en otra pestaña
+    if ((key === SESSION_KEY && !event.newValue) || (key === null && !localStorage.getItem(SESSION_KEY))) {
+      // Verificar valor vivo por si ocurrió una sobrescritura inmediata en otra pestaña
+      let liveToken = '';
+      try { liveToken = localStorage.getItem(SESSION_KEY) || ''; } catch (_) {}
+      if (liveToken) return;
+
+      if (hasLocalTeacherState) {
+        clearTeacherSession({
+          reason: 'cross_tab_logout',
+          message: 'La sesión se cerró en otra pestaña.',
+          showLoginModal: true,
+          reload: false,
+          broadcast: false,
+          removeSessionKey: false
+        });
+      }
+      return;
+    }
+
+    // 3. Cambio de SESSION_KEY en otra pestaña (renovación del mismo usuario vs cambio a otro usuario)
+    if (key === SESSION_KEY && event.newValue && event.newValue !== sessionToken) {
+      if (!hasLocalTeacherState) return;
+      const prevUser = String(
+        (state && state.user && (state.user.username || state.user.id)) ||
+        parseSessionTokenIdentity(sessionToken).user?.username ||
+        ''
+      ).trim().toUpperCase();
+      const nextUser = String(parseSessionTokenIdentity(event.newValue).user?.username || '').trim().toUpperCase();
+
+      if (prevUser && nextUser && prevUser === nextUser) {
+        // Renovación legítima de token del mismo usuario: sincronizar token sin cerrar sesión ni recargar
+        sessionToken = String(event.newValue);
+        if (typeof window !== 'undefined' && 'sessionToken' in window) {
+          window.sessionToken = sessionToken;
+        }
+        return;
+      }
+
+      // Otro usuario inició sesión en otra pestaña: limpiar memoria local sin destruir el nuevo SESSION_KEY
+      clearTeacherSession({
+        reason: 'cross_tab_user_switch',
+        message: 'Se inició sesión con otra cuenta en otra pestaña.',
+        showLoginModal: true,
+        reload: false,
+        broadcast: false,
+        removeSessionKey: false
+      });
+    }
+  } finally {
+    isHandlingCrossTabSessionSync = false;
+  }
 }
 
 /**
@@ -477,16 +777,8 @@ function advanceSessionGeneration() {
  *   - 04/12/2026 (Modificación funcional y de privacidad): Creación inicial.
  */
 function resetGlobalSessionState() {
-  // Invalidar y descartar peticiones autenticadas en vuelo (preservando solo posibles llamadas 'login' nuevas)
-  pendingRequests.forEach((pending, reqId) => {
-    if (pending && pending.isAuthCall) {
-      pendingRequests.delete(reqId);
-      try { clearTimeout(pending.timer); } catch (_) {}
-      try { pending.iframe?.remove?.(); } catch (_) {}
-      try { pending.reject(new Error('SESSION_STALE: La sesión terminó o cambió antes de completar la solicitud.')); } catch (_) {}
-    }
-  });
-  inFlightServerCalls.clear();
+  // Invalidar y descartar peticiones docentes autenticadas y de inicio de sesión obsoletas en vuelo
+  invalidateStalePendingRequests();
 
   draftTimers.forEach(t => { try { clearTimeout(t); } catch (_) {} });
   draftTimers.clear();
@@ -551,19 +843,26 @@ function resetGlobalSessionState() {
  *   Asegurar higiene transversal de sesiones y descarte determinista de respuestas tardías.
  *
  * PARÁMETROS:
- *   @param {Object} [options] Opciones ({ reason, message, showLoginModal, reload }).
+ *   @param {Object} [options] Opciones ({ reason, message, showLoginModal, reload, broadcast, removeSessionKey }).
  * RESULTADO:
  *   @return {number} Nueva generación de sesión tras la limpieza.
  *
- * DEPENDENCIAS: advanceSessionGeneration, resetGlobalSessionState, window.clearEvalSession,
- *   localStorage, SESSION_KEY, BOOTSTRAP_CACHE_KEY, setGasSyncStatus, hideBoot, showLogin.
+ * DEPENDENCIAS: advanceSessionGeneration, resetGlobalSessionState, broadcastCrossTabSessionEvent,
+ *   window.clearEvalSession, localStorage, SESSION_KEY, BOOTSTRAP_CACHE_KEY, setGasSyncStatus, hideBoot, showLogin.
  *
  * HISTORIAL DE MODIFICACIONES:
  *   - 04/12/2026 (Modificación funcional y de seguridad): Creación inicial.
+ *   - 05/12/2026 (Etapa 7B Pendientes de Seguridad): Soporte para difusión controlada entre pestañas
+ *     ('broadcast', 'removeSessionKey') evitando ciclos de eventos y preservando borradores aislados.
  */
 function clearTeacherSession(options = {}) {
   const opts = options || {};
   const reason = String(opts.reason || 'logout');
+  const shouldRemoveSessionKey = opts.removeSessionKey !== false;
+  const shouldBroadcast = opts.broadcast !== undefined
+    ? Boolean(opts.broadcast)
+    : (reason !== 'login_switch' && reason !== 'cross_tab_logout' && reason !== 'cross_tab_user_switch');
+
   const nextGen = advanceSessionGeneration();
 
   sessionToken = '';
@@ -571,14 +870,20 @@ function clearTeacherSession(options = {}) {
     window.sessionToken = '';
   }
 
-  try { localStorage.removeItem(SESSION_KEY); } catch (_) {}
-  try { localStorage.removeItem(BOOTSTRAP_CACHE_KEY); } catch (_) {}
+  if (shouldRemoveSessionKey) {
+    try { localStorage.removeItem(SESSION_KEY); } catch (_) {}
+    try { localStorage.removeItem(BOOTSTRAP_CACHE_KEY); } catch (_) {}
+  }
 
   if (typeof window !== 'undefined' && typeof window.clearEvalSession === 'function') {
     try { window.clearEvalSession({ reason, sessionGeneration: nextGen }); } catch (_) {}
   }
 
   resetGlobalSessionState();
+
+  if (shouldBroadcast) {
+    broadcastCrossTabSessionEvent('logout', reason);
+  }
 
   try {
     window.dispatchEvent(new CustomEvent('carpeta-session-ended', {
@@ -627,7 +932,13 @@ function clearTeacherSession(options = {}) {
  *   - 04/12/2026 (Modificación funcional y de seguridad): Creación inicial.
  */
 function beginAuthenticatedSession(token, userPayload) {
-  clearTeacherSession({ reason: 'login_switch', showLoginModal: false, reload: false });
+  clearTeacherSession({
+    reason: 'login_switch',
+    showLoginModal: false,
+    reload: false,
+    broadcast: false,
+    removeSessionKey: false
+  });
   const newGen = advanceSessionGeneration();
 
   sessionToken = String(token || '');
@@ -638,9 +949,10 @@ function beginAuthenticatedSession(token, userPayload) {
     if (sessionToken) localStorage.setItem(SESSION_KEY, sessionToken);
   } catch (_) {}
 
-  state.user = userPayload || null;
+  const resolvedUser = userPayload || parseSessionTokenIdentity(sessionToken).user || null;
+  state.user = resolvedUser;
   if (typeof window !== 'undefined' && window.state && window.state !== state) {
-    window.state.user = userPayload || null;
+    window.state.user = resolvedUser;
   }
 
   if (typeof window !== 'undefined' && typeof window.syncSessionState === 'function') {
@@ -657,8 +969,12 @@ function beginAuthenticatedSession(token, userPayload) {
 }
 
 if (typeof window !== 'undefined') {
+  window.parseSessionTokenIdentity = parseSessionTokenIdentity;
   window.getSessionGeneration = getSessionGeneration;
   window.advanceSessionGeneration = advanceSessionGeneration;
+  window.invalidateStalePendingRequests = invalidateStalePendingRequests;
+  window.broadcastCrossTabSessionEvent = broadcastCrossTabSessionEvent;
+  window.handleCrossTabStorageEvent = handleCrossTabStorageEvent;
   window.resetGlobalSessionState = resetGlobalSessionState;
   window.clearTeacherSession = clearTeacherSession;
   window.beginAuthenticatedSession = beginAuthenticatedSession;
@@ -715,8 +1031,8 @@ function receiveApiMessage(event) {
   clearTimeout(pending.timer);
   pending.iframe.remove();
 
-  // Descartar respuestas tardías pertenecientes a una generación de sesión anterior
-  if (pending.isAuthCall && pending.sessionGen !== sessionGeneration) {
+  // Descartar respuestas tardías pertenecientes a una generación de sesión anterior (API y login)
+  if ((pending.isAuthCall || pending.isLoginCall) && pending.sessionGen !== sessionGeneration) {
     pending.reject(new Error('SESSION_STALE: Respuesta tardía descartada por cambio o cierre de sesión.'));
     return;
   }
@@ -757,7 +1073,8 @@ function receiveApiMessage(event) {
  */
 function apiRequest(action, args = [], token = sessionToken) {
   const capturedGen = sessionGeneration;
-  const isAuthCall = (action !== 'login' && token === sessionToken && Boolean(token));
+  const isLoginCall = (action === 'login');
+  const isAuthCall = (!isLoginCall && token === sessionToken && Boolean(token));
   return new Promise((resolve, reject) => {
     if (!/^https:\/\/script\.google\.com\/macros\/s\/.+\/exec$/.test(API_URL)) {
       return reject(new Error('Falta colocar la URL /exec de Apps Script en config.js.'));
@@ -789,7 +1106,7 @@ function apiRequest(action, args = [], token = sessionToken) {
       iframe.remove();
       reject(new Error('La conexión con Google tardó demasiado. Intenta nuevamente.'));
     }, 45000);
-    pendingRequests.set(requestId, { resolve, reject, iframe, timer, sessionGen: capturedGen, isAuthCall });
+    pendingRequests.set(requestId, { resolve, reject, iframe, timer, sessionGen: capturedGen, isAuthCall, isLoginCall });
     form.submit();
     form.remove();
   });
@@ -945,6 +1262,21 @@ async function startApp() {
   if (familyInvitationToken || familyResetToken || familyGroupToken) { hideBoot(); setLoading(false); return startFamilyPortal(); }
 
   if (sessionToken) {
+    const parsedIdentity = parseSessionTokenIdentity(sessionToken);
+    if (parsedIdentity.expired) {
+      clearTeacherSession({
+        reason: 'session_expired_boot',
+        message: 'Tu sesión venció. Inicia sesión nuevamente.',
+        showLoginModal: true,
+        reload: false,
+        broadcast: false
+      });
+      setLoading(false);
+      return;
+    }
+    if (parsedIdentity.user && !state.user) {
+      state.user = parsedIdentity.user;
+    }
     const cached = readBootstrapCache();
     if (cached && cached.config) {
       state.config = Object.assign({}, state.config, cached.config);

@@ -9,11 +9,11 @@
  *   o restauración de respuestas tardías.
  *
  * FECHA DE CREACIÓN: Fecha de creación no registrada (Código base del proyecto).
- * FECHA DE ÚLTIMA MODIFICACIÓN: 04/12/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
  *
  * ÍNDICE DE SECCIONES:
- *   1. Inicio de sesión docente (login).
- *   2. Cierre de sesión docente con limpieza unificada (logout).
+ *   1. Inicio de sesión docente con descarte de respuestas tardías (login).
+ *   2. Cierre de sesión docente con limpieza unificada y difusión entre pestañas (logout).
  *   3. Validación de errores de sesión (isSessionError).
  *   4. Arranque y carga inicial autenticada de datos del aula (loadApp).
  *
@@ -23,7 +23,7 @@
  * DEPENDENCIAS:
  *   state-api.js (state, sessionToken, SESSION_KEY, BOOTSTRAP_CACHE_KEY, apiRequest, server,
  *   saveBootstrapCache, unlockTeacherApp, hideBoot, showBoot, showLogin, setGasSyncStatus,
- *   getSessionGeneration, clearTeacherSession, beginAuthenticatedSession),
+ *   getSessionGeneration, advanceSessionGeneration, clearTeacherSession, beginAuthenticatedSession),
  *   window.clearEvalSession, window.syncSessionState, renderAll, setLoading.
  *
  * HISTORIAL ACUMULATIVO DE MODIFICACIONES:
@@ -37,6 +37,11 @@
  *     * Unificación completa con 'beginAuthenticatedSession', 'clearTeacherSession' y
  *       'getSessionGeneration' de state-api.js en login, logout y loadApp.
  *     * Descarte estricto de respuestas tardías en loadApp cuando cambia la generación de sesión.
+ *   - 05/12/2026 (Modificación funcional y de seguridad — Etapa 7B Pendientes de Seguridad):
+ *     * Reutilización de 'advanceSessionGeneration' / 'getSessionGeneration' dentro de 'login'
+ *       para descartar respuestas tardías o errores obsoletos tras un cierre de sesión o una nueva
+ *       solicitud de autenticación, sin duplicar mecanismos.
+ *     * Emisión explícita de señal de cierre de sesión entre pestañas ('broadcast: true') en 'logout'.
  * ============================================================================
  */
 
@@ -48,15 +53,17 @@
  * TÍTULO: Autenticación e inicio de sesión docente con generación única de sesión
  * NOMBRE TÉCNICO: login
  * FECHA DE CREACIÓN: Fecha de creación no registrada
- * FECHA DE ÚLTIMA MODIFICACIÓN: 04/12/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
  *
  * QUÉ HACE:
- *   Envía credenciales docentes al servidor, inicializa una nueva generación de sesión
- *   mediante 'beginAuthenticatedSession' (limpiando cualquier residuo previo) y carga los
- *   datos escolares exclusivamente por vía autenticada.
+ *   Avanza la generación de sesión antes de enviar las credenciales docentes al servidor,
+ *   descarta respuestas o errores tardíos si ocurrió un cierre de sesión o una solicitud de
+ *   acceso más reciente, inicializa la nueva sesión mediante 'beginAuthenticatedSession'
+ *   y carga los datos escolares exclusivamente por vía autenticada.
  *
  * PARA QUÉ SIRVE:
- *   Habilita el acceso autenticado a Carpeta Académica evitando residuos de sesiones anteriores.
+ *   Habilita el acceso autenticado a Carpeta Académica impidiendo que un login pendiente
+ *   pueda restaurar una sesión invalidada o sobrescribir otro intento de inicio de sesión.
  *
  * POR QUÉ SE CREÓ:
  *   Punto de entrada de autenticación docente de la SPA.
@@ -68,16 +75,24 @@
  *   @return {Promise<void>}
  *
  * DEPENDENCIAS:
- *   apiRequest, beginAuthenticatedSession, loadApp, setGasSyncStatus, showLogin, setLoading.
+ *   apiRequest, advanceSessionGeneration, getSessionGeneration, beginAuthenticatedSession,
+ *   loadApp, setGasSyncStatus, showLogin, setLoading.
  *
  * HISTORIAL DE MODIFICACIONES:
  *   - Fecha de creación no registrada: Implementación inicial.
  *   - 04/12/2026 (Etapa 7B.3): Registro de identidad en 'state.user' y limpieza preventiva.
  *   - 04/12/2026 (Seguridad Transversal): Delegación en 'beginAuthenticatedSession' con generación de sesión.
+ *   - 05/12/2026 (Etapa 7B Pendientes de Seguridad): Avance de 'sessionGeneration' antes de 'apiRequest'
+ *     y descarte estricto de respuestas y errores obsoletos de login.
  */
 async function login(e) {
   e.preventDefault();
   const form = e.currentTarget;
+  const loginGen = (typeof advanceSessionGeneration === 'function')
+    ? advanceSessionGeneration()
+    : ((typeof getSessionGeneration === 'function') ? getSessionGeneration() : 0);
+  const isCurrentLoginGen = () => (typeof getSessionGeneration !== 'function') || getSessionGeneration() === loginGen;
+
   $('#loginError').textContent = '';
   const submitBtn = $('button[type="submit"]', form);
   const origText = submitBtn ? submitBtn.textContent : '';
@@ -89,6 +104,9 @@ async function login(e) {
   try {
     const rawUsername = String(form.elements.username.value || '').trim();
     const r = await apiRequest('login', [rawUsername, form.elements.password.value], '');
+
+    // Descartar respuesta tardía si la sesión fue invalidada o si inició otro intento de acceso
+    if (!isCurrentLoginGen()) return;
 
     const resolvedUsername = String(r.username || r.usuario || rawUsername || '').trim();
     const userPayload = resolvedUsername
@@ -117,14 +135,17 @@ async function login(e) {
     setGasSyncStatus('syncing', 'Cargando datos del grupo…');
     await loadApp();
   } catch (error) {
+    if (!isCurrentLoginGen() || /SESSION_STALE/i.test(String(error && error.message || ''))) return;
     setGasSyncStatus('hidden');
     showLogin(error.message);
   } finally {
-    if (submitBtn) {
-      submitBtn.disabled = false;
-      submitBtn.textContent = origText;
+    if (isCurrentLoginGen()) {
+      if (submitBtn) {
+        submitBtn.disabled = false;
+        submitBtn.textContent = origText;
+      }
+      setLoading(false);
     }
-    setLoading(false);
   }
 }
 
@@ -162,11 +183,13 @@ async function login(e) {
  *   - Fecha de creación no registrada: Implementación inicial.
  *   - 04/12/2026 (Etapa 7B.3): Integración con 'window.clearEvalSession' y evento 'carpeta-session-ended'.
  *   - 04/12/2026 (Seguridad Transversal): Unificación total mediante 'clearTeacherSession'.
+ *   - 05/12/2026 (Etapa 7B Pendientes de Seguridad): Difusión explícita de cierre de sesión a otras
+ *     pestañas ('broadcast: true') conservando borradores aislados por usuario.
  */
 function logout(confirmFirst = true) {
   if (confirmFirst && !confirm('¿Cerrar la sesión de Carpeta Académica?')) return;
   if (typeof clearTeacherSession === 'function') {
-    clearTeacherSession({ reason: 'logout', showLoginModal: false, reload: true });
+    clearTeacherSession({ reason: 'logout', showLoginModal: false, reload: true, broadcast: true });
     return;
   }
   sessionToken = '';
@@ -179,6 +202,9 @@ function logout(confirmFirst = true) {
   } catch (_) {}
   localStorage.removeItem(SESSION_KEY);
   localStorage.removeItem(BOOTSTRAP_CACHE_KEY);
+  if (typeof broadcastCrossTabSessionEvent === 'function') {
+    broadcastCrossTabSessionEvent('logout', 'logout');
+  }
   if (typeof location !== 'undefined' && typeof location.reload === 'function') {
     location.reload();
   }
