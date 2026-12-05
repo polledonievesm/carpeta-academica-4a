@@ -837,6 +837,8 @@ function formatAttendanceGradeGroup(raw){
 }
 
 function syncAttendanceConsolidatedHeader(mode = attendanceViewMode){
+  const attView = document.getElementById('attendance');
+  if (!attView || !attView.classList.contains('active')) return;
   const contextEl = document.querySelector('.topbar .current-page-context');
   if (!contextEl) return;
   const rawGroup = state.attendance?.config?.group || state.attendance?.group || state.config?.group || '4.º A';

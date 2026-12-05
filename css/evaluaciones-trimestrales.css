@@ -1632,6 +1632,35 @@
   color: #ffffff;
 }
 
+.eval-ind-subtab-content {
+  display: block;
+}
+
+.eval-ind-subtab-content.hidden-tab,
+.eval-ind-subtab-content:not(.active) {
+  display: none !important;
+}
+
+.eval-sync-pill.eval-sync-sin_confirmar,
+.eval-sync-pill.eval-sync-cargando {
+  background: #f1f5f9;
+  color: #475569;
+  border-color: #cbd5e1;
+}
+
+.eval-sync-pill.eval-sync-recuperado_servidor {
+  background: #eff6ff;
+  color: #1d4ed8;
+  border-color: #bfdbfe;
+}
+
+.eval-sync-pill.eval-sync-borrador_local,
+.eval-sync-pill.eval-sync-pendiente_sync {
+  background: #fffbeb;
+  color: #92400e;
+  border-color: #fde68a;
+}
+
 .eval-ind-subjects-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));

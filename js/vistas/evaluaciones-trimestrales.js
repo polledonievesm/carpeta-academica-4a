@@ -94,11 +94,29 @@
  *     * Integración con la generación monotónica de sesión ('getSessionGeneration' de state-api.js)
  *       en 'syncSessionState', 'hydrateTrimesterBundleFromServer', 'EvalSyncEngine' y 'EvalClosureEngine'
  *       para distinguir incluso dos sesiones consecutivas del mismo usuario y descartar toda respuesta tardía.
+ *   - 05/12/2026 (Modificación funcional — Etapa 7B Correcciones de Pruebas Manuales):
+ *     * Recuperación autenticada automática de padrón oficial, actividades, evaluaciones (tareas,
+ *       conducta, participación) y asistencia mediante 'ensureAcademicSourcesLoaded' con distinción
+ *       de estados de carga, error y ausencia real de registros.
+ *     * Resolución unificada del nombre real ('resolveStudentDisplayName') y metadatos en todas las
+ *       subvistas (Seguimiento, Captura Grupal, Captura Individual, Cálculo Preliminar y Resumen).
+ *     * Corrección de navegación exclusiva entre las 4 pestañas de Captura Individual sin pérdida
+ *       de borradores y corrección de 'eval-authorize-subject'.
+ *     * Determinación automática real del periodo vigente por calendario separando trimestre calendario,
+ *       trimestre seleccionado para trabajar, estado de cierre y estado de publicación.
+ *     * Estados de sincronización veraces (sin mostrar 'Guardado en Google Sheets' ni 'Configuración
+ *       confirmada y sincronizada' sin confirmación real del servidor).
+ *     * Sincronización contextual del encabezado superior ('syncEvalTopbarTitle').
  * ============================================================================
  */
 
 (function () {
   'use strict';
+
+  const safeEscapeHtml = (v) => (typeof window !== 'undefined' && typeof window.escapeHtml === 'function')
+    ? window.escapeHtml(v)
+    : String(v ?? '').replace(/[&<>'"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[c]));
+  const escapeHtml = safeEscapeHtml;
 
   // Claves para persistencia local y borradores (preparado para sincronizar con backend)
   const STORAGE_KEYS = {
@@ -256,13 +274,21 @@
 
   // Estado local en memoria de la vista (inicializado con estructuras limpias seguras)
   const evalState = {
-    trimester: 1, // Trimestre actualmente seleccionado en la vista
+    trimester: 1, // Se actualiza automáticamente al trimestre vigente por calendario al abrir la vista
+    userSelectedTrimester: false,
     activeTab: 'seguimiento', // 'seguimiento' | 'seleccion-actividades' | 'captura-grupal' | 'captura-individual' | 'criterios'
     configTrimesterTab: 1, // Trimestre de trabajo en Criterios
     searchQuery: '',
     statusFilter: '',
     _activePrefix: null,
     _activeSessionGen: null,
+    sourcesState: {
+      students: 'idle', // 'idle' | 'loading' | 'loaded' | 'error'
+      activities: 'idle',
+      bundle: 'idle',
+      errorMessage: null
+    },
+    serverConfirmedBundleByScope: {},
     config: createDefaultConfig(),
     hasUnsavedChanges: false,
     evaluations: {},
@@ -362,6 +388,89 @@
     if (p3 && today > p3.fin) return 3; // En cierre anual / T3
 
     return 1;
+  }
+
+  /**
+   * TÍTULO: Cálculo del estado calendario real de un trimestre según la fecha actual
+   * NOMBRE TÉCNICO: getCalendarPeriodStatus
+   * FECHA DE CREACIÓN: 05/12/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+   *
+   * QUÉ HACE:
+   *   Compara la fecha vigente en Quintana Roo contra las fechas [inicio, fin] configuradas
+   *   para el trimestre solicitado, sin alterar estados de cierre ni de publicación.
+   *
+   * PARA QUÉ SIRVE:
+   *   Separar el estado calendario del trimestre respecto al cierre y publicación oficiales.
+   *
+   * PARÁMETROS:
+   *   @param {number} trimesterNum Número de trimestre (1, 2 o 3).
+   *   @param {Object} [cfg=evalState.config] Configuración vigente de periodos.
+   * RESULTADO:
+   *   @return {{ code: string, cssStatus: string, label: string }}
+   *
+   * HISTORIAL DE MODIFICACIONES:
+   *   - 05/12/2026 (Etapa 7B Correcciones Manuales): Creación inicial.
+   */
+  function getCalendarPeriodStatus(trimesterNum, cfg = evalState.config) {
+    const t = Number(trimesterNum) || 1;
+    const p = cfg?.periodos?.[t];
+    if (!p || !p.inicio || !p.fin) {
+      return { code: 'pending', cssStatus: 'pending', label: 'Sin fechas definidas' };
+    }
+    const today = getTodayCancunDate();
+    if (today >= p.inicio && today <= p.fin) {
+      return { code: 'in-progress', cssStatus: 'in-progress', label: 'En curso (calendario)' };
+    }
+    if (today > p.fin) {
+      return { code: 'ended', cssStatus: 'review', label: 'Periodo concluido' };
+    }
+    return { code: 'pending', cssStatus: 'pending', label: 'Próximo (calendario)' };
+  }
+
+  /**
+   * TÍTULO: Resumen independiente de cierre y publicación de un trimestre
+   * NOMBRE TÉCNICO: getTrimesterClosureSummary
+   * FECHA DE CREACIÓN: 05/12/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+   *
+   * QUÉ HACE:
+   *   Calcula por separado el estado de cierre oficial y el estado de publicación de las
+   *   evaluaciones de un trimestre, garantizando que el avance del calendario nunca cierre
+   *   ni publique automáticamente un trimestre anterior.
+   *
+   * PARÁMETROS:
+   *   @param {number} trimesterNum Número de trimestre (1, 2 o 3).
+   * RESULTADO:
+   *   @return {{ closureCode: string, closureLabel: string, publicationLabel: string, closedCount: number, totalCount: number }}
+   *
+   * HISTORIAL DE MODIFICACIONES:
+   *   - 05/12/2026 (Etapa 7B Correcciones Manuales): Creación inicial.
+   */
+  function getTrimesterClosureSummary(trimesterNum) {
+    const t = Number(trimesterNum) || 1;
+    const students = getStudentsList();
+    const totalCount = students.length;
+    let closedCount = 0;
+    students.forEach(s => {
+      if (getStudentClosureStatus(s.id, t).isClosed) closedCount++;
+    });
+
+    const explicitClosed = evalState.config?.periodos?.[t]?.estado === 'completed' ||
+      evalState.config?.periodos?.[t]?.estado === 'cerrado';
+    let closureCode = 'open';
+    let closureLabel = 'Evaluaciones abiertas';
+    if (explicitClosed || (totalCount > 0 && closedCount === totalCount)) {
+      closureCode = 'closed';
+      closureLabel = 'Evaluaciones cerradas';
+    } else if (closedCount > 0) {
+      closureCode = 'partial';
+      closureLabel = `Cierre parcial (${closedCount}/${totalCount})`;
+    }
+
+    const isPublished = Boolean(evalState.config?.periodos?.[t]?.publicado === true);
+    const publicationLabel = isPublished ? 'Publicada' : 'Sin publicar';
+    return { closureCode, closureLabel, publicationLabel, closedCount, totalCount };
   }
 
   // =========================================================================
@@ -603,6 +712,7 @@
       evalState.hasUnsavedCaptura = Object.keys(dirtyOnly).length > 0;
       const notice = document.getElementById('evalCapturaUnsavedNotice');
       if (notice) notice.style.display = evalState.hasUnsavedCaptura ? 'inline-flex' : 'none';
+      if (evalState.hasUnsavedCaptura) refreshTruthfulSyncIndicators();
       const status = document.getElementById('evalCapturaPersistStatus');
       if (status) status.textContent = '✓ Cambios guardados localmente';
       return true;
@@ -840,6 +950,10 @@
     evalState.syncVersions = {};
     evalState.syncVersion = 0;
     evalState.latestHydrationSeqByScope = {};
+    evalState.serverConfirmedBundleByScope = {};
+    evalState.userSelectedTrimester = false;
+    evalState.trimester = 1;
+    evalState.sourcesState = { students: 'idle', activities: 'idle', bundle: 'idle', errorMessage: null };
     activeHydrationSequence++;
 
     evalState.hasUnsavedChanges = false;
@@ -850,6 +964,7 @@
 
     try {
       if (typeof EvalSyncEngine !== 'undefined' && EvalSyncEngine) {
+        EvalSyncEngine.status = 'sin_confirmar';
         EvalSyncEngine.lastSyncTimestamp = null;
         EvalSyncEngine.retryCount = 0;
         EvalSyncEngine.inFlight = false;
@@ -1093,15 +1208,23 @@
    */
   function getCurrentActivitySelection(trimester = evalState.trimester) {
     const key = getTrimesterKey(trimester);
+    const actsInPeriod = getRawActivities().classes.filter(a => isActivityInPeriod(a, trimester));
     if (!evalState.activitySelections[key]) {
-      // Inicializar seleccionando todas las actividades del trimestre con peso 1.0 por defecto
-      const actsInPeriod = getRawActivities().classes.filter(a => isActivityInPeriod(a, trimester));
       evalState.activitySelections[key] = {
         weightMode: 'uniform', // 'uniform' | 'custom'
         selectedIds: actsInPeriod.map(a => String(a.id)),
         customWeights: {},
+        hasExplicitSelection: actsInPeriod.length > 0,
         updatedAt: new Date().toISOString()
       };
+    } else if (
+      !evalState.activitySelections[key].hasExplicitSelection &&
+      !evalState.activitySelections[key].isDirty &&
+      evalState.activitySelections[key].selectedIds.length === 0 &&
+      actsInPeriod.length > 0
+    ) {
+      evalState.activitySelections[key].selectedIds = actsInPeriod.map(a => String(a.id));
+      evalState.activitySelections[key].hasExplicitSelection = true;
     }
     return evalState.activitySelections[key];
   }
@@ -1109,6 +1232,198 @@
   // Registrar título de vista en el diccionario global si existe
   if (typeof VIEW_TITLES !== 'undefined') {
     VIEW_TITLES['evaluaciones-trimestrales'] = 'Evaluaciones Trimestrales';
+  }
+
+  /**
+   * TÍTULO: Normalización de fecha escolar a formato ISO YYYY-MM-DD
+   * NOMBRE TÉCNICO: normalizeIsoDate
+   * FECHA DE CREACIÓN: 05/12/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+   *
+   * QUÉ HACE: Convierte fechas ISO, objetos Date o cadenas DD/MM/YYYY a formato YYYY-MM-DD.
+   * PARA QUÉ SIRVE: Comparar correctamente fechas de actividades contra rangos de trimestres.
+   * PARÁMETROS: @param {string|Date} raw Fecha original del registro.
+   * RESULTADO: @return {string} Fecha YYYY-MM-DD o cadena vacía si no es válida.
+   * HISTORIAL DE MODIFICACIONES:
+   *   - 05/12/2026 (Etapa 7B Correcciones Manuales): Creación inicial.
+   */
+  function normalizeIsoDate(raw) {
+    if (!raw) return '';
+    if (raw instanceof Date && !isNaN(raw.getTime())) {
+      return raw.toISOString().slice(0, 10);
+    }
+    const str = String(raw).trim();
+    const isoMatch = str.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (isoMatch) return `${isoMatch[1]}-${isoMatch[2]}-${isoMatch[3]}`;
+    const dmyMatch = str.match(/^(\d{2})\/(\d{2})\/(\d{4})/);
+    if (dmyMatch) return `${dmyMatch[3]}-${dmyMatch[2]}-${dmyMatch[1]}`;
+    return '';
+  }
+
+  /**
+   * TÍTULO: Resolución unificada del nombre completo oficial del alumno
+   * NOMBRE TÉCNICO: resolveStudentDisplayName
+   * FECHA DE CREACIÓN: 05/12/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+   *
+   * QUÉ HACE:
+   *   Obtiene el nombre real completo del alumno consultando en orden: fullName(student),
+   *   nombreCompleto, apellidoPaterno + apellidoMaterno + nombres, apellidos + nombres,
+   *   name y nombre. Jamás reemplaza un nombre real por el texto genérico «Alumno» ni por el ID.
+   *
+   * PARA QUÉ SIRVE:
+   *   Garantizar que Seguimiento, Captura Grupal, Captura Individual, Cálculo Preliminar
+   *   y Resumen muestren siempre los nombres reales del padrón autorizado.
+   *
+   * PARÁMETROS: @param {Object} student Registro del alumno del padrón oficial.
+   * RESULTADO: @return {string} Nombre completo real del alumno.
+   * HISTORIAL DE MODIFICACIONES:
+   *   - 05/12/2026 (Etapa 7B Correcciones Manuales): Creación inicial.
+   */
+  function resolveStudentDisplayName(student) {
+    if (!student || typeof student !== 'object') return 'Sin nombre registrado';
+    if (typeof fullName === 'function') {
+      const fn = String(fullName(student) || '').trim();
+      if (fn) return fn;
+    }
+    const composed = [student.apellidoPaterno, student.apellidoMaterno, student.nombres]
+      .map(v => String(v || '').trim())
+      .filter(Boolean)
+      .join(' ');
+    const legacyComposed = student.apellidos
+      ? `${String(student.apellidos).trim()} ${String(student.nombres || '').trim()}`.trim()
+      : '';
+    const resolved = String(
+      student.nombreCompleto ||
+      composed ||
+      legacyComposed ||
+      student.name ||
+      student.nombre ||
+      ''
+    ).trim();
+    return resolved || 'Sin nombre registrado';
+  }
+
+  /**
+   * TÍTULO: Formato seguro de metadatos de identificación del alumno en encabezados
+   * NOMBRE TÉCNICO: resolveStudentMetaLabel
+   * FECHA DE CREACIÓN: 05/12/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+   *
+   * QUÉ HACE: Genera la línea secundaria con el número oficial de lista y CURP/matrícula solo si existen.
+   * PARA QUÉ SIRVE: Evitar mostrar identificadores técnicos internos (ej. A001) en lugar de datos escolares.
+   * PARÁMETROS: @param {Object} student Registro del alumno.
+   * RESULTADO: @return {string} Texto formateado de metadatos.
+   * HISTORIAL DE MODIFICACIONES:
+   *   - 05/12/2026 (Etapa 7B Correcciones Manuales): Creación inicial.
+   */
+  function resolveStudentMetaLabel(student) {
+    const num = resolveOfficialListNumber(student);
+    const parts = [`Lista # ${num}`];
+    if (student?.curp && String(student.curp).trim()) {
+      parts.push(`CURP: ${String(student.curp).trim()}`);
+    } else if (student?.matricula && String(student.matricula).trim()) {
+      parts.push(`Matrícula: ${String(student.matricula).trim()}`);
+    }
+    return parts.join(' · ');
+  }
+
+  /**
+   * TÍTULO: Sincronización contextual del título en la barra superior
+   * NOMBRE TÉCNICO: syncEvalTopbarTitle
+   * FECHA DE CREACIÓN: 05/12/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+   *
+   * QUÉ HACE:
+   *   Cuando la vista '#evaluaciones-trimestrales' está activa, restablece el encabezado
+   *   superior a 'Evaluaciones Trimestrales' y limpia restos de encabezados de otras vistas
+   *   (como 'Pase de lista · 4.º A') sin alterar la navegación de otros módulos.
+   *
+   * PARÁMETROS: Ninguno.
+   * RESULTADO: @return {void}
+   * HISTORIAL DE MODIFICACIONES:
+   *   - 05/12/2026 (Etapa 7B Correcciones Manuales): Creación inicial.
+   */
+  function syncEvalTopbarTitle() {
+    const view = document.getElementById('evaluaciones-trimestrales');
+    if (!view || !view.classList.contains('active')) return;
+    const contextEl = document.querySelector('.topbar .current-page-context');
+    if (contextEl && contextEl.querySelector('.topbar-eyebrow')) {
+      contextEl.innerHTML = '<strong id="currentViewTitle">Evaluaciones Trimestrales</strong><span class="top-meta">Carpeta Académica</span>';
+      return;
+    }
+    const title = document.getElementById('currentViewTitle');
+    if (title) title.textContent = 'Evaluaciones Trimestrales';
+  }
+
+  /**
+   * TÍTULO: Actualización veraz de los indicadores de sincronización y persistencia
+   * NOMBRE TÉCNICO: refreshTruthfulSyncIndicators
+   * FECHA DE CREACIÓN: 05/12/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+   *
+   * QUÉ HACE:
+   *   Refleja fielmente el estado real de sincronización (cargando, recuperado del servidor,
+   *   borrador local, pendiente de sincronizar o guardado confirmado) evitando mostrar mensajes
+   *   de confirmación en Google Sheets sin una respuesta válida del servidor.
+   *
+   * PARÁMETROS: Ninguno.
+   * RESULTADO: @return {void}
+   * HISTORIAL DE MODIFICACIONES:
+   *   - 05/12/2026 (Etapa 7B Correcciones Manuales): Creación inicial.
+   */
+  function refreshTruthfulSyncIndicators() {
+    const t = evalState.trimester || determineCurrentTrimester(evalState.config);
+    const scopeKey = getTrimesterKey(t);
+    const confirmed = evalState.serverConfirmedBundleByScope?.[scopeKey] || null;
+    const hasPendingAny = Boolean(
+      evalState.hasUnsavedChanges ||
+      evalState.hasUnsavedActivityChanges ||
+      evalState.hasUnsavedCaptura ||
+      evalState.hasUnsavedDesempeno ||
+      evalState.hasUnsavedMensajes
+    );
+
+    if (typeof EvalSyncEngine !== 'undefined' && !EvalSyncEngine.inFlight) {
+      if (hasPendingAny) {
+        EvalSyncEngine.setSyncStatus('pendiente_sync', 'Cambios locales pendientes de sincronizar');
+      } else if (evalState.sourcesState?.bundle === 'loading') {
+        EvalSyncEngine.setSyncStatus('cargando', 'Recuperando datos de Google Sheets…');
+      } else if (evalState.sourcesState?.bundle === 'error') {
+        EvalSyncEngine.setSyncStatus('error_sync', '⚠️ Error al consultar Google Sheets');
+      } else if (EvalSyncEngine.lastSyncTimestamp && EvalSyncEngine.status === 'guardado_servidor') {
+        EvalSyncEngine.setSyncStatus('guardado_servidor', '✓ Guardado en Google Sheets');
+      } else if (confirmed) {
+        const verLabel = confirmed.version > 0
+          ? `✓ Recuperado de Google Sheets (v${confirmed.version})`
+          : 'Conectado · Sin registros guardados en este trimestre (v0)';
+        EvalSyncEngine.setSyncStatus('recuperado_servidor', verLabel);
+      } else {
+        EvalSyncEngine.setSyncStatus('sin_confirmar', 'Sin confirmación del servidor aún');
+      }
+    }
+
+    const cfgStatus = document.getElementById('evalPersistStatus');
+    if (cfgStatus) {
+      if (evalState.hasUnsavedChanges) {
+        cfgStatus.textContent = 'Borrador local con cambios pendientes de guardar';
+      } else if (confirmed && confirmed.version > 0) {
+        cfgStatus.textContent = `✓ Configuración recuperada de Google Sheets (v${confirmed.version})`;
+      } else {
+        cfgStatus.textContent = 'Configuración local vigente (sin sincronizar con Google Sheets)';
+      }
+    }
+
+    const actStatus = document.getElementById('evalActPersistStatus');
+    if (actStatus) {
+      if (evalState.hasUnsavedActivityChanges) {
+        actStatus.textContent = 'Cambios locales en selección (pendientes de guardar/sincronizar)';
+      } else if (confirmed && confirmed.version > 0) {
+        actStatus.textContent = `✓ Selección recuperada de Google Sheets (v${confirmed.version})`;
+      } else {
+        actStatus.textContent = 'Selección local activa (pendiente de sincronizar con Google Sheets)';
+      }
+    }
   }
 
   /**
@@ -1120,18 +1435,24 @@
       ? getGlobalState()
       : (typeof state !== 'undefined' ? state : {});
 
-    let classes = gs.classes || gs.activities || window.dailyState?.activities || [];
-    let evaluations = gs.evaluations || [];
+    let classes = (Array.isArray(gs.classes) && gs.classes.length > 0)
+      ? gs.classes
+      : ((Array.isArray(gs.activities) && gs.activities.length > 0)
+          ? gs.activities
+          : (Array.isArray(window.dailyState?.activities) ? window.dailyState.activities : []));
+    let evaluations = (Array.isArray(gs.evaluations) && gs.evaluations.length > 0)
+      ? gs.evaluations
+      : (Array.isArray(window.dailyState?.evaluations) ? window.dailyState.evaluations : []);
 
     // Cero actividades ficticias en producción: si no hay actividades cargadas, permanece como arreglo vacío
-    if (!Array.isArray(classes)) {
-      classes = [];
-    }
+    if (!Array.isArray(classes)) classes = [];
+    if (!Array.isArray(evaluations)) evaluations = [];
 
     // Desduplicar estrictamente por id único
     const seen = new Set();
     const uniqueClasses = [];
     classes.forEach(c => {
+      if (!c || c.id === undefined || c.id === null) return;
       const sId = String(c.id);
       if (!seen.has(sId)) {
         seen.add(sId);
@@ -1139,7 +1460,7 @@
       }
     });
 
-    return { classes: uniqueClasses, evaluations: evaluations || [] };
+    return { classes: uniqueClasses, evaluations };
   }
 
   /**
@@ -1147,8 +1468,9 @@
    */
   function isActivityInPeriod(act, trimester = evalState.trimester) {
     const p = evalState.config?.periodos?.[trimester];
-    if (!p || !p.inicio || !p.fin || !act.fecha) return true;
-    return act.fecha >= p.inicio && act.fecha <= p.fin;
+    const actDate = normalizeIsoDate(act?.fecha);
+    if (!p || !p.inicio || !p.fin || !actDate) return true;
+    return actDate >= p.inicio && actDate <= p.fin;
   }
 
   /**
@@ -1203,6 +1525,151 @@
   }
 
   /**
+   * TÍTULO: Carga autenticada de fuentes académicas (padrón, actividades, evaluaciones y asistencia)
+   * NOMBRE TÉCNICO: ensureAcademicSourcesLoaded
+   * FECHA DE CREACIÓN: 05/12/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+   *
+   * QUÉ HACE:
+   *   Consulta de manera autenticada y en solo lectura las fuentes reales existentes del backend
+   *   ('getBootstrapDataLite', 'getDailyActivities' y, cuando aplica, 'getInitialData') para
+   *   garantizar que el padrón real de alumnos, las actividades y los registros de entregas,
+   *   conducta y participación estén disponibles en todas las pestañas de Evaluaciones Trimestrales.
+   *   Distingue explícitamente entre carga en curso, error de recuperación y ausencia real de datos.
+   *
+   * PARÁMETROS:
+   *   @param {boolean} [force=false] Si es true, fuerza la recarga desde el servidor.
+   * RESULTADO:
+   *   @return {Promise<boolean>} true si las fuentes quedaron disponibles; false si hubo error o sesión cambió.
+   *
+   * HISTORIAL DE MODIFICACIONES:
+   *   - 05/12/2026 (Etapa 7B Correcciones Manuales): Creación inicial.
+   */
+  let _academicSourcesInFlight = null;
+  async function ensureAcademicSourcesLoaded(force = false) {
+    const requestUser = getAuthenticatedUser();
+    const requestGen = getActiveSessionGeneration();
+    const hasSession = (typeof sessionToken === 'string' && sessionToken.length >= 8) ||
+      (typeof window.sessionToken === 'string' && window.sessionToken.length >= 8);
+    const canCallServer = Boolean(
+      requestUser &&
+      hasSession &&
+      typeof window.server === 'function' &&
+      ((typeof API_URL === 'string' && API_URL.length > 10) || (typeof window.API_URL === 'string' && window.API_URL.length > 10))
+    );
+
+    const hasStudentsNow = getStudentsList().length > 0;
+    const rawNow = getRawActivities();
+    const hasActivitiesNow = rawNow.classes.length > 0 || rawNow.evaluations.length > 0;
+
+    if (!canCallServer) {
+      evalState.sourcesState.students = hasStudentsNow ? 'loaded' : 'idle';
+      evalState.sourcesState.activities = hasActivitiesNow ? 'loaded' : 'idle';
+      return hasStudentsNow;
+    }
+
+    const needStudents = force || !hasStudentsNow;
+    const needActivities = force || (!hasActivitiesNow && evalState.sourcesState.activities !== 'loaded');
+    const t = evalState.trimester || determineCurrentTrimester(evalState.config);
+    const pctAsis = Number(evalState.config?.porcentajes?.[t]?.asistencia || 0);
+    const pctPunt = Number(evalState.config?.porcentajes?.[t]?.puntualidad || 0);
+    const needAttendance = (pctAsis > 0 || pctPunt > 0) && (force || !state?.attendance);
+
+    if (!needStudents && !needActivities && !needAttendance) {
+      evalState.sourcesState.students = 'loaded';
+      evalState.sourcesState.activities = 'loaded';
+      return true;
+    }
+
+    if (_academicSourcesInFlight && !force) {
+      return _academicSourcesInFlight;
+    }
+
+    if (needStudents) evalState.sourcesState.students = 'loading';
+    if (needActivities) evalState.sourcesState.activities = 'loading';
+    evalState.sourcesState.errorMessage = null;
+
+    renderTrackingPanel();
+    renderActivitiesTab();
+
+    const task = (async () => {
+      try {
+        const gs = (typeof state !== 'undefined' && state) ? state : (window.state || {});
+
+        if (needStudents) {
+          const bootData = await window.server('getBootstrapDataLite');
+          if (getAuthenticatedUser() !== requestUser || getActiveSessionGeneration() !== requestGen) return false;
+          if (bootData && Array.isArray(bootData.students)) {
+            gs.students = bootData.students;
+            if (bootData.config && typeof bootData.config === 'object') {
+              gs.config = Object.assign({}, gs.config || {}, bootData.config);
+            }
+            if (Array.isArray(bootData.subjects)) gs.subjects = bootData.subjects;
+            if (Array.isArray(bootData.projects)) gs.projects = bootData.projects;
+          }
+          evalState.sourcesState.students = 'loaded';
+        } else {
+          evalState.sourcesState.students = 'loaded';
+        }
+
+        if (needActivities) {
+          const dailyResp = await window.server('getDailyActivities');
+          if (getAuthenticatedUser() !== requestUser || getActiveSessionGeneration() !== requestGen) return false;
+          if (dailyResp && Array.isArray(dailyResp.classes)) {
+            gs.classes = dailyResp.classes;
+            gs.activities = dailyResp.classes;
+            gs.evaluations = Array.isArray(dailyResp.evaluations) ? dailyResp.evaluations : [];
+            if (window.dailyState && typeof window.dailyState === 'object') {
+              window.dailyState.activities = gs.classes;
+              window.dailyState.evaluations = gs.evaluations;
+            }
+            evalState.sourcesState.activities = 'loaded';
+          } else {
+            throw new Error('La respuesta de actividades del servidor no es válida.');
+          }
+        } else {
+          evalState.sourcesState.activities = 'loaded';
+        }
+
+        if (needAttendance) {
+          try {
+            const attResp = await window.server('getInitialData');
+            if (getAuthenticatedUser() !== requestUser || getActiveSessionGeneration() !== requestGen) return false;
+            if (attResp && typeof attResp === 'object') gs.attendance = attResp;
+          } catch (attErr) {
+            console.warn('[EvaluacionesTrimestrales] Aviso al cargar asistencia:', attErr?.message || attErr);
+          }
+        }
+
+        if (getAuthenticatedUser() !== requestUser || getActiveSessionGeneration() !== requestGen) return false;
+
+        renderTrimesterSelector();
+        renderTrackingPanel();
+        renderActivitiesTab();
+        renderCalculoPreliminar();
+        if (evalState.activeTab === 'captura-grupal') renderCapturaGrupal();
+        if (evalState.activeTab === 'captura-individual') renderCapturaIndividual();
+        return true;
+      } catch (err) {
+        if (getAuthenticatedUser() !== requestUser || getActiveSessionGeneration() !== requestGen) return false;
+        const msg = err && err.message ? err.message : 'Error de comunicación con Google Sheets';
+        evalState.sourcesState.errorMessage = msg;
+        if (evalState.sourcesState.students === 'loading') evalState.sourcesState.students = 'error';
+        if (evalState.sourcesState.activities === 'loading') evalState.sourcesState.activities = 'error';
+        renderTrackingPanel();
+        renderActivitiesTab();
+        console.warn('[EvaluacionesTrimestrales] Error recuperando fuentes académicas:', msg);
+        return false;
+      } finally {
+        _academicSourcesInFlight = null;
+      }
+    })();
+
+    _academicSourcesInFlight = task;
+    return task;
+  }
+
+  /**
    * Inicializa la vista principal de Evaluaciones Trimestrales
    */
   function initEvaluacionesTrimestrales() {
@@ -1210,25 +1677,31 @@
     const view = document.getElementById('evaluaciones-trimestrales');
     if (!view) return;
 
-    const title = document.getElementById('currentViewTitle');
-    if (title && view.classList.contains('active')) {
-      title.textContent = 'Evaluaciones Trimestrales';
+    syncEvalTopbarTitle();
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => syncEvalTopbarTitle());
     }
 
     bindEventsOnce();
 
-    const currentActual = determineCurrentTrimester();
-    if (!evalState.trimester) {
+    // Determinar automáticamente el trimestre vigente según calendario si el usuario no eligió otro manualmente
+    const currentActual = determineCurrentTrimester(evalState.config);
+    if (!evalState.userSelectedTrimester || !evalState.trimester) {
       evalState.trimester = currentActual;
     }
+
+    refreshTruthfulSyncIndicators();
 
     renderTrimesterSelector();
     renderTrackingPanel();
     renderActivitiesTab();
     renderConfigTab();
     renderCalculoPreliminar();
+    if (evalState.activeTab === 'captura-grupal') renderCapturaGrupal();
+    if (evalState.activeTab === 'captura-individual') renderCapturaIndividual();
 
-    // Hidratar estado oficial de cierre y versiones desde el servidor
+    // Recuperar fuentes reales autenticadas (padrón, actividades, evaluaciones) y estado del trimestre
+    ensureAcademicSourcesLoaded(false);
     hydrateTrimesterBundleFromServer(evalState.trimester);
   }
 
@@ -1520,7 +1993,8 @@
     const badge = document.getElementById('evalUnsavedNotice');
     if (badge) badge.style.display = 'inline-flex';
     const status = document.getElementById('evalPersistStatus');
-    if (status) status.textContent = 'Borrador modificado localmente';
+    if (status) status.textContent = 'Borrador modificado localmente (pendiente de sincronizar)';
+    refreshTruthfulSyncIndicators();
   }
 
   function markUnsavedActivityChanges() {
@@ -1532,7 +2006,8 @@
     const badge = document.getElementById('evalActUnsavedNotice');
     if (badge) badge.style.display = 'inline-flex';
     const status = document.getElementById('evalActPersistStatus');
-    if (status) status.textContent = 'Selección modificada sin guardar';
+    if (status) status.textContent = 'Selección modificada localmente (pendiente de sincronizar)';
+    refreshTruthfulSyncIndicators();
   }
 
   /**
@@ -1587,6 +2062,13 @@
     evalState.latestHydrationSeqByScope = evalState.latestHydrationSeqByScope || {};
     const currentSeq = ++activeHydrationSequence;
     evalState.latestHydrationSeqByScope[scopeKey] = currentSeq;
+    evalState.sourcesState.bundle = 'loading';
+    if (evalState.trimester === t && typeof EvalSyncEngine !== 'undefined' && !EvalSyncEngine.inFlight) {
+      const hasPendingLocal = Boolean(evalState.hasUnsavedChanges || evalState.hasUnsavedActivityChanges || evalState.hasUnsavedCaptura || evalState.hasUnsavedDesempeno || evalState.hasUnsavedMensajes);
+      if (!hasPendingLocal) {
+        EvalSyncEngine.setSyncStatus('cargando', 'Recuperando datos de Google Sheets…');
+      }
+    }
 
     try {
       const res = await window.server('getTrimesterEvaluationBundle', {
@@ -1854,6 +2336,7 @@
               selectedIds: Array.isArray(src.selectedIds) ? src.selectedIds.map(String) : [],
               customWeights: weightMode === 'custom' ? rawWeights : {},
               exclusions: cleanExcl,
+              hasExplicitSelection: true,
               isDirty: false,
               updatedAt: src.updatedAt || new Date().toISOString()
             };
@@ -1900,19 +2383,37 @@
           evalState.historyStore = bundle.historial.slice();
         }
 
-        // 6. Independencia de solicitudes entre trimestres
+        // 6. Independencia de solicitudes entre trimestres y estado veraz de sincronización
+        evalState.sourcesState.bundle = 'loaded';
+        evalState.serverConfirmedBundleByScope = evalState.serverConfirmedBundleByScope || {};
+        evalState.serverConfirmedBundleByScope[scopeKey] = {
+          version: (typeof bundle.version === 'number') ? bundle.version : 0,
+          hydratedAt: new Date().toISOString()
+        };
+
         if (currentSeq === activeHydrationSequence && evalState.trimester === t) {
+          refreshTruthfulSyncIndicators();
           renderTrackingPanel();
           renderTrimesterSelector();
           if (evalState.activeTab === 'seleccion-actividades') {
             renderActivitiesTab();
           } else if (evalState.activeTab === 'criterios') {
             renderConfigTab();
+          } else if (evalState.activeTab === 'calculo-preliminar') {
+            renderCalculoPreliminar();
+          } else if (evalState.activeTab === 'captura-grupal') {
+            renderCapturaGrupal();
+          } else if (evalState.activeTab === 'captura-individual') {
+            renderCapturaIndividual();
           }
         }
         return bundle;
       }
     } catch (err) {
+      evalState.sourcesState.bundle = 'error';
+      if (evalState.trimester === t && typeof EvalSyncEngine !== 'undefined' && !EvalSyncEngine.inFlight) {
+        EvalSyncEngine.setSyncStatus('error_sync', '⚠️ Error al recuperar desde Google Sheets');
+      }
       console.warn('[EvaluacionesTrimestrales] No se pudo hidratar bundle desde servidor:', err);
     }
     return null;
@@ -1927,6 +2428,8 @@
     if (!evalState.config.periodos[num]) return;
 
     evalState.trimester = num;
+    evalState.userSelectedTrimester = true;
+    refreshTruthfulSyncIndicators();
     renderTrimesterSelector();
     renderTrackingPanel();
     renderActivitiesTab();
@@ -1936,13 +2439,15 @@
       renderCapturaGrupal();
     } else if (evalState.activeTab === 'captura-individual') {
       renderCapturaIndividual();
+    } else if (evalState.activeTab === 'criterios') {
+      renderConfigTab();
     }
 
     // Hidratar en segundo plano desde el servidor si hay sesión activa
     hydrateTrimesterBundleFromServer(num);
 
     if (typeof toast === 'function') {
-      toast(`Mostrando registros del ${evalState.config.periodos[num].nombre}.`);
+      toast(`Trabajando en ${evalState.config.periodos[num].nombre}.`);
     }
   }
 
@@ -1965,6 +2470,7 @@
     }
 
     evalState.activeTab = targetTab;
+    syncEvalTopbarTitle();
 
     document.querySelectorAll('.eval-tab-btn').forEach(btn => {
       const isCurrent = btn.dataset.tab === targetTab;
@@ -2006,44 +2512,47 @@
   function renderTrimesterSelector() {
     const cfg = evalState.config;
     const currentActual = determineCurrentTrimester(cfg);
-    const selectedTrim = cfg.periodos[evalState.trimester] || cfg.periodos[1];
+    const workingTrimester = evalState.trimester || currentActual;
+    evalState.trimester = workingTrimester;
+    const selectedTrim = cfg.periodos[workingTrimester] || cfg.periodos[currentActual] || cfg.periodos[1];
+    const selectedCal = getCalendarPeriodStatus(workingTrimester, cfg);
+    const selectedClosure = getTrimesterClosureSummary(workingTrimester);
+    const currentTrimObj = cfg.periodos[currentActual];
 
     const titleEl = document.getElementById('evalCurrentPeriodTitle');
     const datesEl = document.getElementById('evalCurrentPeriodDates');
     const statusBadge = document.getElementById('evalPeriodStatusBadge');
     const officialBadge = document.getElementById('evalOfficialCurrentBadge');
 
-    const statusLabels = {
-      'in-progress': 'En curso',
-      'review': 'En revisión',
-      'completed': 'Finalizado',
-      'pending': 'Pendiente'
-    };
-
     if (titleEl) {
-      const estadoTxt = statusLabels[selectedTrim.estado] || 'Pendiente';
-      titleEl.textContent = `${selectedTrim.nombre} (${estadoTxt})`;
+      titleEl.textContent = `${selectedTrim.nombre} · ${selectedCal.label}`;
     }
     if (datesEl) {
-      datesEl.textContent = `${selectedTrim.inicio} – ${selectedTrim.fin} · Cierre independiente de publicaciones`;
+      const calActualTxt = currentTrimObj ? `Vigente por calendario: ${currentTrimObj.nombre}` : '';
+      datesEl.textContent = `${selectedTrim.inicio} – ${selectedTrim.fin} · Cierre: ${selectedClosure.closureLabel} · Publicación: ${selectedClosure.publicationLabel}${workingTrimester !== currentActual && calActualTxt ? ' · ' + calActualTxt : ''}`;
     }
     if (statusBadge) {
-      statusBadge.className = `eval-status-pill status-${selectedTrim.estado}`;
-      statusBadge.textContent = statusLabels[selectedTrim.estado] || 'Pendiente';
+      statusBadge.className = `eval-status-pill status-${selectedCal.cssStatus}`;
+      statusBadge.textContent = selectedCal.label;
     }
     if (officialBadge) {
-      const isActual = evalState.trimester === currentActual;
-      officialBadge.style.display = isActual ? 'inline-block' : 'none';
-      officialBadge.textContent = cfg.modoPeriodo === 'manual'
-        ? 'Trimestre activo (Ajuste administrativo)'
-        : 'Trimestre escolar actual';
+      const isActual = workingTrimester === currentActual;
+      officialBadge.style.display = 'inline-block';
+      if (isActual) {
+        officialBadge.textContent = cfg.modoPeriodo === 'manual'
+          ? 'Trimestre activo (Ajuste administrativo)'
+          : 'Vigente por calendario · Seleccionado';
+      } else {
+        officialBadge.textContent = `Trabajando en T${workingTrimester} (Vigente por calendario: T${currentActual})`;
+      }
     }
 
     [1, 2, 3].forEach(t => {
       const btn = document.querySelector(`.eval-trimester-btn[data-trimester="${t}"]`);
       if (!btn) return;
       const p = cfg.periodos[t];
-      const isActive = t === evalState.trimester;
+      const calSt = getCalendarPeriodStatus(t, cfg);
+      const isActive = t === workingTrimester;
       btn.classList.toggle('active', isActive);
       btn.setAttribute('aria-selected', isActive ? 'true' : 'false');
 
@@ -2054,8 +2563,10 @@
       if (nameEl) nameEl.textContent = p.nombre;
       if (datesSpan) datesSpan.textContent = `${p.inicio.slice(5)} a ${p.fin.slice(5)}`;
       if (statusSpan) {
-        statusSpan.className = `eval-trim-status status-${p.estado}`;
-        statusSpan.textContent = statusLabels[p.estado] || 'Pendiente';
+        statusSpan.className = `eval-trim-status status-${calSt.cssStatus}`;
+        statusSpan.textContent = calSt.code === 'in-progress'
+          ? 'En curso'
+          : (calSt.code === 'ended' ? 'Concluido' : 'Próximo');
       }
     });
   }
@@ -2140,7 +2651,7 @@
       if (el) el.textContent = txt;
     };
 
-    setTxt('evalStatTotal', total);
+    setTxt('evalStatTotal', (total === 0 && evalState.sourcesState?.students === 'loading') ? '…' : total);
     setTxt('evalStatEvaluados', cerradas);
     setTxt('evalStatEvaluadosPct', `${pct}% cerradas`);
     setTxt('evalStatPendientes', pendientes);
@@ -2183,10 +2694,20 @@
     });
 
     if (!filtered.length) {
+      let emptyMsg = 'No se encontraron alumnos con los filtros seleccionados.';
+      if (students.length === 0) {
+        if (evalState.sourcesState?.students === 'loading') {
+          emptyMsg = '⏳ Cargando padrón oficial de alumnos desde Google Sheets…';
+        } else if (evalState.sourcesState?.students === 'error') {
+          emptyMsg = `⚠️ No fue posible recuperar el padrón de alumnos (${escapeHtml(evalState.sourcesState.errorMessage || 'Error de conexión')}). Pulsa «Actualizar» para reintentar.`;
+        } else {
+          emptyMsg = 'No hay alumnos activos registrados en el grupo.';
+        }
+      }
       tbody.innerHTML = `
         <tr>
           <td colspan="8" style="text-align: center; padding: 32px; color: var(--muted);">
-            ${students.length === 0 ? 'No hay alumnos registrados en el grupo.' : 'No se encontraron alumnos con los filtros seleccionados.'}
+            ${emptyMsg}
           </td>
         </tr>
       `;
@@ -2194,8 +2715,8 @@
     }
 
     tbody.innerHTML = filtered.map(s => {
-      const sName = typeof fullName === 'function' ? fullName(s) : (s.nombreCompleto || s.nombres || 'Alumno');
-      const initials = (s.nombres ? s.nombres[0] : (sName[0] || 'A')).toUpperCase();
+      const sName = resolveStudentDisplayName(s);
+      const initials = (sName[0] || 'A').toUpperCase();
       const numLista = resolveOfficialListNumber(s);
 
       const cStatus = getStudentClosureStatus(s.id, t);
@@ -2232,7 +2753,7 @@
               <span class="eval-student-avatar">${initials}</span>
               <div>
                 <div class="eval-student-name">${typeof escapeHtml === 'function' ? escapeHtml(sName) : sName}</div>
-                <div class="eval-student-id">${s.matricula || s.curp || (s.id ? `ID: ${s.id}` : '')}</div>
+                <div class="eval-student-id">${escapeHtml(resolveStudentMetaLabel(s))}</div>
               </div>
             </div>
           </td>
@@ -2428,10 +2949,20 @@
     const isUniform = (sel.weightMode || 'uniform') === 'uniform';
 
     if (!filtered.length) {
+      let emptyActMsg = 'No se encontraron actividades que coincidan con los filtros en este periodo.';
+      if (raw.classes.length === 0) {
+        if (evalState.sourcesState?.activities === 'loading') {
+          emptyActMsg = '⏳ Cargando actividades y registros desde Google Sheets…';
+        } else if (evalState.sourcesState?.activities === 'error') {
+          emptyActMsg = `⚠️ No fue posible recuperar las actividades (${escapeHtml(evalState.sourcesState.errorMessage || 'Error de conexión')}). Pulsa «Actualizar» para reintentar.`;
+        } else {
+          emptyActMsg = 'No hay actividades registradas para este trimestre en el historial.';
+        }
+      }
       tbody.innerHTML = `
         <tr>
           <td colspan="9" style="text-align: center; padding: 36px; color: var(--muted);">
-            No se encontraron actividades que coincidan con los filtros en este periodo.
+            ${emptyActMsg}
           </td>
         </tr>
       `;
@@ -2733,13 +3264,16 @@
       if (badge) badge.style.display = 'none';
 
       const status = document.getElementById('evalActPersistStatus');
-      if (status) status.textContent = `✓ Selección confirmada para el Trimestre ${t}`;
+      if (status) status.textContent = `Selección guardada localmente para T${t} (pendiente de sincronizar con Google Sheets)`;
+      if (typeof EvalSyncEngine !== 'undefined') {
+        EvalSyncEngine.setSyncStatus('pendiente_sync', 'Cambios locales pendientes de sincronizar');
+      }
 
       renderActivityStats();
       renderActivitiesTable();
 
       if (typeof toast === 'function') {
-        toast(`✓ Selección de actividades confirmada para el Trimestre ${t}.`);
+        toast(`Selección de actividades guardada localmente para T${t}. Pulsa «Sincronizar» para guardarla en Google Sheets.`);
       }
       return true;
     } catch (err) {
@@ -2802,6 +3336,8 @@
       const endInput = document.getElementById(`evalDateEnd${t}`);
       const statusSelect = document.getElementById(`evalStatusSelect${t}`);
       const badge = document.getElementById(`evalCardBadge${t}`);
+      const calSt = getCalendarPeriodStatus(t, cfg);
+      const closureSummary = getTrimesterClosureSummary(t);
 
       if (startInput) startInput.value = p.inicio;
       if (endInput) endInput.value = p.fin;
@@ -2811,12 +3347,13 @@
         card.classList.toggle('is-current-active', t === currentActual);
       }
       if (badge) {
-        badge.className = `eval-status-pill status-${p.estado}`;
-        badge.textContent = p.estado === 'in-progress' ? 'En curso' : (p.estado === 'review' ? 'En revisión' : (p.estado === 'completed' ? 'Finalizado' : 'Pendiente'));
+        badge.className = `eval-status-pill status-${calSt.cssStatus}`;
+        badge.textContent = `${calSt.code === 'in-progress' ? 'En curso' : (calSt.code === 'ended' ? 'Concluido' : 'Próximo')} · ${closureSummary.closureLabel}`;
       }
     });
 
     validatePeriods();
+    refreshTruthfulSyncIndicators();
 
     const criteriaTrimesterSelect = document.getElementById('evalCriteriaTrimesterSelect');
     if (criteriaTrimesterSelect) {
@@ -3053,14 +3590,17 @@
       if (badge) badge.style.display = 'none';
 
       const status = document.getElementById('evalPersistStatus');
-      if (status) status.textContent = '✓ Configuración confirmada y guardada exitosamente';
+      if (status) status.textContent = 'Configuración guardada localmente (pendiente de sincronizar con Google Sheets)';
+      if (typeof EvalSyncEngine !== 'undefined') {
+        EvalSyncEngine.setSyncStatus('pendiente_sync', 'Cambios locales pendientes de sincronizar');
+      }
 
       renderTrimesterSelector();
       renderTrackingPanel();
       renderSecondaryRecords();
 
       if (typeof toast === 'function') {
-        toast('✓ Configuración de periodos y criterios guardada correctamente.');
+        toast('Configuración guardada localmente. Pulsa «Sincronizar» para confirmarla en Google Sheets.');
       }
       return true;
     } catch (err) {
@@ -3810,7 +4350,7 @@
       // Solo reconstruir si cambiaron las opciones
       const optionsHtml = sortedStudents.map(s => {
         const num = resolveOfficialListNumber(s);
-        const name = s.apellidos ? `${s.apellidos} ${s.nombres || ''}` : (s.nombre || 'Alumno');
+        const name = escapeHtml(resolveStudentDisplayName(s));
         const isSel = String(s.id) === String(evalState.selectedStudentId);
         return `<option value="${s.id}" ${isSel ? 'selected' : ''}>${num < 10 ? '0' + num : num}. ${name}</option>`;
       }).join('');
@@ -3825,11 +4365,11 @@
 
     // Actualizar metadatos del alumno
     const numOficial = resolveOfficialListNumber(currentStudent);
-    const fullName = currentStudent.apellidos ? `${currentStudent.apellidos} ${currentStudent.nombres || ''}` : (currentStudent.nombre || 'Alumno');
+    const fullName = resolveStudentDisplayName(currentStudent);
     const nameEl = document.getElementById('evalCalcStudentName');
     const metaEl = document.getElementById('evalCalcStudentDetails');
     if (nameEl) nameEl.textContent = `${numOficial < 10 ? '0' + numOficial : numOficial}. ${fullName}`;
-    if (metaEl) metaEl.textContent = `Lista # ${numOficial} · Matrícula / CURP: ${currentStudent.curp || currentStudent.id || '—'}`;
+    if (metaEl) metaEl.textContent = resolveStudentMetaLabel(currentStudent);
 
     // 2. Selectores de Materia y Modalidad
     const subjectSelect = document.getElementById('evalCalcSubjectSelect');
@@ -4264,7 +4804,10 @@
 
     const students = getStudentsList();
     if (!students || students.length === 0) {
-      tableWrap.innerHTML = '<p class="muted" style="padding: 24px; text-align: center;">No hay alumnos disponibles.</p>';
+      let msg = 'No hay alumnos activos disponibles en el grupo.';
+      if (evalState.sourcesState?.students === 'loading') msg = '⏳ Cargando padrón oficial desde Google Sheets…';
+      else if (evalState.sourcesState?.students === 'error') msg = '⚠️ Error al recuperar alumnos. Pulsa «Actualizar».';
+      tableWrap.innerHTML = `<p class="muted" style="padding: 24px; text-align: center;">${msg}</p>`;
       return;
     }
 
@@ -4379,7 +4922,7 @@
 
     studentsList.forEach((s, rowIdx) => {
       const num = resolveOfficialListNumber(s);
-      const name = s.apellidos ? `${s.apellidos} ${s.nombres || ''}` : (s.nombre || 'Alumno');
+      const name = escapeHtml(resolveStudentDisplayName(s));
       const evalData = calculateStudentFullEvaluation(s.id, t);
       const cStatus = getStudentClosureStatus(s.id, t);
       const isLocked = Boolean(cStatus && cStatus.isClosed);
@@ -4465,7 +5008,7 @@
 
     studentsList.forEach((s, rowIdx) => {
       const num = resolveOfficialListNumber(s);
-      const name = s.apellidos ? `${s.apellidos} ${s.nombres || ''}` : (s.nombre || 'Alumno');
+      const name = escapeHtml(resolveStudentDisplayName(s));
       const evalData = calculateStudentFullEvaluation(s.id, t);
       const sub = evalData.subjects[subject];
       const fieldData = sub.fieldData;
@@ -4552,7 +5095,7 @@
 
     studentsList.forEach(s => {
       const num = resolveOfficialListNumber(s);
-      const name = s.apellidos ? `${s.apellidos} ${s.nombres || ''}` : (s.nombre || 'Alumno');
+      const name = escapeHtml(resolveStudentDisplayName(s));
       const evalData = calculateStudentFullEvaluation(s.id, t);
       const avg = evalData.trimesterAverage;
 
@@ -4655,9 +5198,53 @@
   }
 
   /**
+   * TÍTULO: Activación exclusiva de la subpestaña seleccionada en Captura Individual
+   * NOMBRE TÉCNICO: applyIndividualSubtabVisibility
+   * FECHA DE CREACIÓN: 05/12/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+   *
+   * QUÉ HACE:
+   *   Muestra exclusivamente el contenedor de la subpestaña activa ('academicas', 'desempeno',
+   *   'mensaje' o 'resumen') y oculta los otros tres sin destruir ni perder borradores capturados.
+   *
+   * PARÁMETROS: @param {string} activeSubtab Clave de subpestaña.
+   * RESULTADO: @return {string} Subpestaña validada y activada.
+   * HISTORIAL DE MODIFICACIONES:
+   *   - 05/12/2026 (Etapa 7B Correcciones Manuales): Creación inicial.
+   */
+  function applyIndividualSubtabVisibility(activeSubtab) {
+    const subtabsMap = {
+      academicas: 'evalIndSubtabAcademicas',
+      desempeno: 'evalIndSubtabDesempeno',
+      mensaje: 'evalIndSubtabMensaje',
+      resumen: 'evalIndSubtabResumen'
+    };
+    const curSubtab = subtabsMap[activeSubtab] ? activeSubtab : 'academicas';
+    evalState.indSubtab = curSubtab;
+
+    Object.entries(subtabsMap).forEach(([k, id]) => {
+      const pane = document.getElementById(id);
+      if (pane) {
+        const isCurrent = (k === curSubtab);
+        pane.classList.toggle('active', isCurrent);
+        pane.classList.toggle('hidden-tab', !isCurrent);
+        pane.hidden = !isCurrent;
+      }
+    });
+
+    document.querySelectorAll('.eval-ind-subtab-btn').forEach(btn => {
+      const isCurrent = btn.dataset.subtab === curSubtab;
+      btn.classList.toggle('active', isCurrent);
+      btn.setAttribute('aria-selected', isCurrent ? 'true' : 'false');
+    });
+    return curSubtab;
+  }
+
+  /**
    * Renderiza la pestaña de Captura Individual (Etapa 5)
    */
   function renderCapturaIndividual() {
+    const curSubtab = applyIndividualSubtabVisibility(evalState.indSubtab || 'academicas');
     const students = getStudentsList();
     if (!students || students.length === 0) return;
 
@@ -4669,14 +5256,14 @@
     if (!student) return;
 
     const num = resolveOfficialListNumber(student);
-    const fullNameText = student.apellidos ? `${student.apellidos} ${student.nombres || ''}` : (student.nombre || 'Alumno');
+    const fullNameText = resolveStudentDisplayName(student);
 
     // 1. Selector de Alumno en la barra de navegación
     const selEl = document.getElementById('evalIndStudentSelect');
     if (selEl) {
       selEl.innerHTML = sortedStudents.map(s => {
         const sNum = resolveOfficialListNumber(s);
-        const sName = s.apellidos ? `${s.apellidos} ${s.nombres || ''}` : (s.nombre || 'Alumno');
+        const sName = escapeHtml(resolveStudentDisplayName(s));
         const isSel = String(s.id) === String(student.id);
         return `<option value="${s.id}" ${isSel ? 'selected' : ''}>${sNum < 10 ? '0' + sNum : sNum}. ${sName}</option>`;
       }).join('');
@@ -4738,8 +5325,8 @@
       profileBar.innerHTML = `
         <div style="display: flex; justify-content: space-between; align-items: flex-start; width: 100%; flex-wrap: wrap; gap: 8px;">
           <div>
-            <h3 style="margin: 0; font-size: 16px; color: var(--navy);">${num < 10 ? '0' + num : num}. ${fullNameText}</h3>
-            <span class="muted" style="font-size: 12px;">Lista # ${num} · Matrícula / CURP: ${student.curp || student.matricula || student.id}</span>
+            <h3 style="margin: 0; font-size: 16px; color: var(--navy);">${num < 10 ? '0' + num : num}. ${escapeHtml(fullNameText)}</h3>
+            <span class="muted" style="font-size: 12px;">${escapeHtml(resolveStudentMetaLabel(student))}</span>
           </div>
           <div style="display: flex; gap: 8px; align-items: center;">
             ${statusBadgeHtml}
@@ -4858,26 +5445,8 @@
       `;
     }
 
-    // 6. Activar el subtab seleccionado (académicas, desempeño, mensaje, resumen)
-    const curSubtab = evalState.indSubtab || 'academicas';
-    const subtabsMap = {
-      academicas: 'evalIndSubtabAcademicas',
-      desempeno: 'evalIndSubtabDesempeno',
-      mensaje: 'evalIndSubtabMensaje',
-      resumen: 'evalIndSubtabResumen'
-    };
-
-    Object.entries(subtabsMap).forEach(([k, id]) => {
-      const pane = document.getElementById(id);
-      if (pane) {
-        pane.classList.toggle('active', k === curSubtab);
-        pane.classList.toggle('hidden-tab', k !== curSubtab);
-      }
-    });
-
-    document.querySelectorAll('.eval-ind-subtab-btn').forEach(btn => {
-      btn.classList.toggle('active', btn.dataset.subtab === curSubtab);
-    });
+    // 6. Garantizar visibilidad exclusiva del subtab activo y renderizar su contenido específico
+    applyIndividualSubtabVisibility(curSubtab);
 
     // Renderizar contenidos específicos del subtab activo (Etapa 6)
     if (curSubtab === 'desempeno') {
@@ -5392,7 +5961,7 @@
       CONFLICTO_VERSION: 'conflicto_version'
     },
 
-    status: 'guardado_servidor',
+    status: 'sin_confirmar',
     lastSyncTimestamp: null,
     inFlight: false,
     retryCount: 0,
@@ -5402,7 +5971,7 @@
       return {
         status: this.status,
         lastSyncTimestamp: this.lastSyncTimestamp,
-        hasUnsavedChanges: Boolean(evalState.hasUnsavedChanges || evalState.hasUnsavedCaptura || evalState.hasUnsavedDesempeno || evalState.hasUnsavedMensajes),
+        hasUnsavedChanges: Boolean(evalState.hasUnsavedChanges || evalState.hasUnsavedActivityChanges || evalState.hasUnsavedCaptura || evalState.hasUnsavedDesempeno || evalState.hasUnsavedMensajes),
         inFlight: this.inFlight
       };
     },
@@ -5413,13 +5982,16 @@
       const label = document.getElementById('evalSyncStatusText');
       if (label) {
         const textMap = {
+          sin_confirmar: 'Sin sincronizar aún',
+          cargando: 'Recuperando datos de Google Sheets…',
+          recuperado_servidor: '✓ Datos recuperados de Google Sheets',
           sin_guardar: 'Sin guardar',
-          borrador_local: 'Borrador local',
-          pendiente_sync: 'Pendiente de sincronizar',
-          sincronizando: 'Sincronizando con Google Sheets...',
+          borrador_local: 'Borrador local (sin sincronizar)',
+          pendiente_sync: 'Cambios locales pendientes de sincronizar',
+          sincronizando: 'Sincronizando con Google Sheets…',
           guardado_servidor: '✓ Guardado en Google Sheets',
           simulacion_local: '[SIMULACIÓN] Guardado de prueba (No persistido en Google Sheets)',
-          error_sync: '⚠️ Error de sincronización',
+          error_sync: '⚠️ Sin confirmación del servidor',
           conflicto_version: '⚠️ Conflicto de versiones'
         };
         label.textContent = text || textMap[status] || status;
@@ -6932,7 +7504,7 @@
     if (!summaryPanel) return;
 
     const num = resolveOfficialListNumber(student);
-    const fullNameText = student.apellidos ? `${student.apellidos} ${student.nombres || ''}` : (student.nombre || 'Alumno');
+    const fullNameText = resolveStudentDisplayName(student);
     const evalData = calculateStudentFullEvaluation(student.id, t);
     const desemp = DesempenoEngine.getStudentEvaluation(student.id, t);
     const msg = DesempenoEngine.getStudentMessage(student.id, t);
@@ -7119,7 +7691,7 @@
 
     filteredStudents.forEach(s => {
       const num = resolveOfficialListNumber(s);
-      const name = s.apellidos ? `${s.apellidos} ${s.nombres || ''}` : (s.nombre || 'Alumno');
+      const name = escapeHtml(resolveStudentDisplayName(s));
       const des = DesempenoEngine.getStudentEvaluation(s.id, t);
       const cStatus = getStudentClosureStatus(s.id, t);
       const isLocked = Boolean(cStatus && cStatus.isClosed);
@@ -7191,7 +7763,7 @@
 
     studentsList.forEach(s => {
       const num = resolveOfficialListNumber(s);
-      const name = s.apellidos ? `${s.apellidos} ${s.nombres || ''}` : (s.nombre || 'Alumno');
+      const name = escapeHtml(resolveStudentDisplayName(s));
       const msg = DesempenoEngine.getStudentMessage(s.id, t);
       const cStatus = getStudentClosureStatus(s.id, t);
       const isLocked = Boolean(cStatus && cStatus.isClosed);
@@ -7417,7 +7989,7 @@
     lines.slice(0, 35).forEach((row, idx) => {
       const s = students[idx];
       const num = s ? resolveOfficialListNumber(s) : idx + 1;
-      const name = s ? (s.apellidos ? `${s.apellidos} ${s.nombres || ''}` : s.nombre) : '—';
+      const name = s ? escapeHtml(resolveStudentDisplayName(s)) : '—';
       const val = row[0];
 
       let status = '<span style="color: #1b7c4b;">Válido</span>';
@@ -7636,9 +8208,9 @@
       if (tab) switchEvalTab(tab);
     },
     'eval-refresh': () => {
-      if (typeof toast === 'function') toast('Actualizando datos académicos...');
-      renderTrackingPanel();
-      renderActivitiesTab();
+      if (typeof toast === 'function') toast('Actualizando datos académicos desde Google Sheets…');
+      ensureAcademicSourcesLoaded(true);
+      hydrateTrimesterBundleFromServer(evalState.trimester);
     },
     'eval-save-draft': () => {
       saveConfigDraft();
@@ -7778,12 +8350,13 @@
       const sub = btn?.dataset?.subtab;
       if (sub) {
         evalState.indSubtab = sub;
+        applyIndividualSubtabVisibility(sub);
         renderCapturaIndividual();
       }
     },
     'eval-authorize-subject': btn => {
-      const sId = btn?.dataset?.id;
-      const subj = btn?.dataset?.subject;
+      const sId = btn?.dataset?.id || btn?.dataset?.studentId;
+      const subj = btn?.dataset?.subject || btn?.dataset?.field;
       if (sId && subj) authorizeSubject(sId, subj);
     },
     'eval-authorize-student': btn => {
