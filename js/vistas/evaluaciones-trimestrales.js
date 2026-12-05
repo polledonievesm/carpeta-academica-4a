@@ -156,6 +156,19 @@
  *       campos están autorizados, bloqueo de autorización conjunta con motivo explícito cuando
  *       existen criterios obligatorios pendientes (manteniendo la autorización individual de campos
  *       completos) y actualización inmediata sin recargar la página ante cualquier modificación.
+ *   - 05/12/2026 (Modificación funcional — Etapa 7B Optimización de Captura Grupal, Resumen e Impresión):
+ *     * Reorganización de Captura Grupal en 4 vistas unificadas (Vista A. Calificaciones por campo con
+ *       selector de captura rápida incluyendo Examen escrito, Vista B. Resumen general compacto,
+ *       Vista C. Desempeño integral y Vista D. Mensajes familiares), eliminando duplicación de motores.
+ *     * Matriz rápida tipo hoja de cálculo en Vista A: edición directa de rubros activos (Manual/Mixta/Asistida),
+ *       cálculo en tiempo real a 3 decimales visuales conservando 6 internos, navegación estilo Excel
+ *       (Tab/Shift+Tab/Enter/Shift+Enter/Flechas/Escape), seguimiento visual de fila/columna/celda activa
+ *       estilo Pase de Lista Mensual, pegado masivo validado por ID oficial y modo ampliado.
+ *     * Resumen general compacto con selector Exactas/Oficiales/Ambas, medallas del Cuadro de Honor
+ *       reutilizando HonorRollEngine con precisión completa (consulta de precisión adicional ante empates
+ *       visuales a 3 decimales y respeto de empates reales) y acceso discreto al detalle.
+ *     * Ventana de configuración, vista previa interactiva e impresión institucional (Carta vertical/horizontal,
+ *       optimizada para 35 alumnos, uso interno docente, sin publicación en Portal Familiar).
  * ============================================================================
  */
 
@@ -364,12 +377,22 @@
     calcMode: 'mixta',
     manualAdjustments: {},
 
-    // Estado específico de la Etapa 5 (Captura individual y grupal)
-    grupalSubview: 'examenes', // 'examenes' | 'criterios' | 'resumen'
+    // Estado específico de la Etapa 5 y 7B (Captura individual y grupal optimizada en 4 vistas)
+    grupalSubview: 'criterios', // 'criterios' (Vista A) | 'resumen' (Vista B) | 'desempeno' (Vista C) | 'mensajes' (Vista D)
+    grupalQuickRubric: 'all', // 'all' | 'examen-4-campos' | id de rubro activo ('tareas' | 'examen' | 'conducta' | 'participacion' | ...)
     grupalSearch: '',
     grupalStatusFilter: 'all', // 'all' | 'pending' | 'calculated' | 'authorized' | 'adjusted'
     grupalSubject: 'Lenguajes',
-    grupalMode: 'mixta',
+    grupalMode: 'all', // Filtro visual no destructivo: 'all' | 'manual' | 'mixta' | 'asistida'
+    resumenDisplayMode: 'both', // 'both' | 'exact' | 'official'
+    resumenHighPrecision: false,
+    isExpandedMode: false,
+    printConfig: {
+      gradeType: 'both', // 'exact' | 'official' | 'both'
+      showTop3: true,
+      orientation: 'portrait', // 'portrait' | 'landscape'
+      paperSize: 'letter'
+    },
     indStudentId: null,
     indSubtab: 'academicas', // 'academicas' | 'desempeno' | 'mensaje' | 'resumen'
     capturaStore: {},
@@ -1272,11 +1295,14 @@
     evalState.selectedSubject = 'Lenguajes';
     evalState.calcMode = 'mixta';
     evalState.manualAdjustments = {};
-    evalState.grupalSubview = 'examenes';
+    evalState.grupalSubview = 'criterios';
+    evalState.grupalQuickRubric = 'all';
     evalState.grupalSearch = '';
     evalState.grupalStatusFilter = 'all';
     evalState.grupalSubject = 'Lenguajes';
-    evalState.grupalMode = 'mixta';
+    evalState.grupalMode = 'all';
+    evalState.resumenDisplayMode = 'both';
+    evalState.resumenHighPrecision = false;
     evalState.indStudentId = null;
     evalState.indSubtab = 'academicas';
     evalState.capturaStore = {};
@@ -2269,8 +2295,17 @@
       renderCapturaGrupal();
     });
     grupalMode?.addEventListener('change', e => {
-      evalState.grupalMode = e.target.value || 'asistida';
+      evalState.grupalMode = e.target.value || 'all';
       renderCapturaGrupal();
+    });
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape' && evalState.isExpandedMode) {
+        const activeTag = (document.activeElement?.tagName || '').toUpperCase();
+        const isEditingCell = document.activeElement?.classList?.contains('eval-cell-input') && document.activeElement?.dataset?.editing === 'true';
+        if (!isEditingCell && activeTag !== 'SELECT' && activeTag !== 'TEXTAREA') {
+          toggleEvalExpandedMode(false);
+        }
+      }
     });
     indStudentSelect?.addEventListener('change', e => {
       evalState.indStudentId = e.target.value || null;
@@ -2874,6 +2909,10 @@
       saveCapturaStore();
     }
 
+    if (evalState.isExpandedMode && targetTab !== 'captura-grupal') {
+      toggleEvalExpandedMode(false);
+    }
+
     evalState.activeTab = targetTab;
     syncEvalTopbarTitle();
 
@@ -3106,7 +3145,9 @@
           exactAverage,
           officialAverage,
           exactDisplay2: EvaluacionEngine.formatGrade(exactAverage, 2),
+          exactDisplay3: EvaluacionEngine.formatGrade(exactAverage, 3),
           exactDisplay4: EvaluacionEngine.formatGrade(exactAverage, 4),
+          exactDisplay6: EvaluacionEngine.formatGrade(exactAverage, 6),
           officialDisplay2: EvaluacionEngine.formatGrade(officialAverage, 2),
           isClosed: Boolean(cStatus?.isClosed),
           fieldGrades
@@ -3156,25 +3197,40 @@
         currentRank += grp.students.length;
       }
 
-      // Detectar empates visuales a 2 decimales entre puestos distintos (resueltos por precisión exacta)
+      // Detectar empates visuales a 2 o 3 decimales entre puestos distintos (resueltos por precisión exacta)
       const topStudentsFlat = [];
       places.forEach(p => p.students.forEach(st => topStudentsFlat.push({ rank: p.rank, st })));
-      // Incluir el siguiente alumno fuera del Top 3 si comparte promedio visible a 2 decimales con el 3.er lugar
+      let hasVisualTieAt3 = false;
+      // Incluir el siguiente alumno fuera del Top 3 si comparte promedio visible a 2 o 3 decimales con el 3.er lugar
       const firstOutside = eligible[topStudentsFlat.length] || null;
       if (firstOutside && topStudentsFlat.length > 0) {
         const lastTop = topStudentsFlat[topStudentsFlat.length - 1].st;
-        if (lastTop.exactDisplay2 === firstOutside.exactDisplay2 && Math.abs(lastTop.exactAverage - firstOutside.exactAverage) > this.TIE_TOLERANCE) {
-          hasVisualTieResolvedByPrecision = true;
-          lastTop.visualTieResolved = true;
+        if (Math.abs(lastTop.exactAverage - firstOutside.exactAverage) > this.TIE_TOLERANCE) {
+          if (lastTop.exactDisplay2 === firstOutside.exactDisplay2) {
+            hasVisualTieResolvedByPrecision = true;
+            lastTop.visualTieResolved = true;
+          }
+          if (lastTop.exactDisplay3 === firstOutside.exactDisplay3) {
+            hasVisualTieAt3 = true;
+            lastTop.visualTieAt3 = true;
+            firstOutside.visualTieAt3 = true;
+          }
         }
       }
       for (let i = 0; i < topStudentsFlat.length - 1; i++) {
         const a = topStudentsFlat[i];
         const b = topStudentsFlat[i + 1];
-        if (a.rank !== b.rank && a.st.exactDisplay2 === b.st.exactDisplay2 && Math.abs(a.st.exactAverage - b.st.exactAverage) > this.TIE_TOLERANCE) {
-          hasVisualTieResolvedByPrecision = true;
-          a.st.visualTieResolved = true;
-          b.st.visualTieResolved = true;
+        if (a.rank !== b.rank && Math.abs(a.st.exactAverage - b.st.exactAverage) > this.TIE_TOLERANCE) {
+          if (a.st.exactDisplay2 === b.st.exactDisplay2) {
+            hasVisualTieResolvedByPrecision = true;
+            a.st.visualTieResolved = true;
+            b.st.visualTieResolved = true;
+          }
+          if (a.st.exactDisplay3 === b.st.exactDisplay3) {
+            hasVisualTieAt3 = true;
+            a.st.visualTieAt3 = true;
+            b.st.visualTieAt3 = true;
+          }
         }
       }
 
@@ -3210,6 +3266,7 @@
         statusReason,
         hasUnresolvedTop3Tie,
         hasVisualTieResolvedByPrecision,
+        hasVisualTieAt3,
         places,
         eligible
       };
@@ -5778,7 +5835,7 @@
     const adj = adjMatch.value;
 
     const merged = Object.assign({
-      mode: evalState.grupalMode || 'mixta',
+      mode: 'mixta',
       manualExam: null,
       manualGrade: null,
       manualRubrics: {},
@@ -6178,13 +6235,212 @@
   }
 
   /**
-   * Renderiza la pestaña de Captura Grupal (Etapa 5)
+   * TÍTULO: Reorganización dinámica de la barra de Captura Grupal en 4 vistas unificadas
+   * NOMBRE TÉCNICO: ensureGrupalToolbarStructure
+   * FECHA DE CREACIÓN: 05/12/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+   *
+   * QUÉ HACE:
+   *   Reorganiza el selector de subvistas de Captura Grupal en 4 vistas oficiales (Vista A.
+   *   Calificaciones por campo, Vista B. Resumen general, Vista C. Desempeño integral y Vista D.
+   *   Mensajes familiares) e inyecta controles de captura rápida, visualización de resumen,
+   *   impresión y modo ampliado sin modificar index.html.
+   * PARÁMETROS: @param {number} [trimester]
+   * RESULTADO: @return {void}
+   * DEPENDENCIAS: evalState, CRITERIOS_CATALOGO, renderCapturaGrupal.
+   * HISTORIAL:
+   *   - 05/12/2026 (Modificación funcional — Etapa 7B): Creación inicial.
+   */
+  function ensureGrupalToolbarStructure(trimester = evalState.trimester) {
+    const tabEl = document.getElementById('evalTabCapturaGrupal');
+    if (!tabEl) return;
+
+    // 1. Reorganizar pestañas de subvista en 4 vistas exactas (Vista A..D)
+    const selector = tabEl.querySelector('.eval-subview-selector');
+    if (selector && !selector.dataset.v7b4Views) {
+      selector.dataset.v7b4Views = '1';
+      selector.innerHTML = `
+        <button class="btn small active" data-action="eval-set-grupal-subview" data-subview="criterios" title="Captura rápida por campo formativo (todos los rubros activos o rubro específico como Examen escrito)">
+          📊 Vista A. Calificaciones por campo
+        </button>
+        <button class="btn small" data-action="eval-set-grupal-subview" data-subview="resumen" title="Lista compacta de resultados trimestrales exactos, oficiales, medallas e impresión">
+          📋 Vista B. Resumen general
+        </button>
+        <button class="btn small" data-action="eval-set-grupal-subview" data-subview="desempeno" title="Evaluación grupal de los 23 indicadores de desempeño integral">
+          ⭐ Vista C. Desempeño integral
+        </button>
+        <button class="btn small" data-action="eval-set-grupal-subview" data-subview="mensajes" title="Captura y asignación grupal de mensajes personalizados">
+          💬 Vista D. Mensajes familiares
+        </button>
+      `;
+    }
+
+    // 2. Ajustar el selector de modalidad grupal para actuar únicamente como filtro visual no destructivo
+    const modeSel = document.getElementById('evalGrupalModeSelect');
+    if (modeSel && !modeSel.dataset.v7bNonDestructive) {
+      modeSel.dataset.v7bNonDestructive = '1';
+      const lbl = document.querySelector('label[for="evalGrupalModeSelect"]');
+      if (lbl) lbl.textContent = 'Filtrar modalidad:';
+      modeSel.innerHTML = `
+        <option value="all">Todas las modalidades</option>
+        <option value="manual">Solo Manual</option>
+        <option value="mixta">Solo Mixta</option>
+        <option value="asistida">Solo Asistida</option>
+      `;
+      modeSel.value = evalState.grupalMode || 'all';
+    }
+
+    // 3. Inyectar selector de captura rápida por rubro (Vista A) y selector de visualización (Vista B)
+    const bottomToolbar = tabEl.querySelector('.eval-grupal-toolbar-bottom');
+    const subjGroup = document.getElementById('evalGrupalSubjectFilterGroup');
+    if (bottomToolbar && !document.getElementById('evalGrupalQuickRubricGroup')) {
+      const quickDiv = document.createElement('div');
+      quickDiv.className = 'eval-filter-group';
+      quickDiv.id = 'evalGrupalQuickRubricGroup';
+      quickDiv.innerHTML = `
+        <label for="evalGrupalQuickRubricSelect">Captura rápida:</label>
+        <select id="evalGrupalQuickRubricSelect" class="input compact-input"></select>
+      `;
+      if (subjGroup && subjGroup.nextSibling) {
+        bottomToolbar.insertBefore(quickDiv, subjGroup.nextSibling);
+      } else {
+        bottomToolbar.prepend(quickDiv);
+      }
+      quickDiv.querySelector('select')?.addEventListener('change', e => {
+        evalState.grupalQuickRubric = e.target.value || 'all';
+        renderCapturaGrupal();
+      });
+    }
+
+    if (bottomToolbar && !document.getElementById('evalResumenDisplayModeGroup')) {
+      const resDiv = document.createElement('div');
+      resDiv.className = 'eval-filter-group';
+      resDiv.id = 'evalResumenDisplayModeGroup';
+      resDiv.style.display = 'none';
+      resDiv.innerHTML = `
+        <label for="evalResumenDisplayModeSelect">Visualización:</label>
+        <select id="evalResumenDisplayModeSelect" class="input compact-input">
+          <option value="both">Ambas (Exactas y Oficiales)</option>
+          <option value="exact">Calificaciones exactas (3 dec.)</option>
+          <option value="official">Calificaciones oficiales (5–10)</option>
+        </select>
+      `;
+      bottomToolbar.prepend(resDiv);
+      const sel = resDiv.querySelector('select');
+      if (sel) {
+        sel.value = evalState.resumenDisplayMode || 'both';
+        sel.addEventListener('change', e => {
+          evalState.resumenDisplayMode = e.target.value || 'both';
+          renderCapturaGrupal();
+        });
+      }
+    }
+
+    // Actualizar opciones dinámicas de captura rápida con las ponderaciones reales del trimestre
+    const quickSel = document.getElementById('evalGrupalQuickRubricSelect');
+    if (quickSel) {
+      const pcts = evalState.config?.porcentajes?.[trimester] || {};
+      const activeCriteria = CRITERIOS_CATALOGO.filter(c => (pcts[c.id] || 0) > 0);
+      const prevVal = evalState.grupalQuickRubric || 'all';
+      const opts = [
+        `<option value="all">Todos los rubros activos (${activeCriteria.length})</option>`,
+        `<option value="examen-4-campos">Examen escrito (4 campos formativos)</option>`
+      ];
+      activeCriteria.forEach(c => {
+        opts.push(`<option value="${escapeHtml(c.id)}">Solo ${escapeHtml(c.nombre)} (${pcts[c.id]}%)</option>`);
+      });
+      quickSel.innerHTML = opts.join('');
+      const validVals = ['all', 'examen-4-campos', ...activeCriteria.map(c => c.id)];
+      evalState.grupalQuickRubric = validVals.includes(prevVal) ? prevVal : 'all';
+      quickSel.value = evalState.grupalQuickRubric;
+    }
+
+    // 4. Inyectar botón «Imprimir lista» (Vista B) y botón «Ampliar» (estilo Pase de Lista Mensual)
+    const actionRow = tabEl.querySelector('.eval-grupal-toolbar-top .button-row');
+    if (actionRow && !document.getElementById('evalBtnGrupalPrint')) {
+      const printBtn = document.createElement('button');
+      printBtn.type = 'button';
+      printBtn.className = 'btn small';
+      printBtn.id = 'evalBtnGrupalPrint';
+      printBtn.dataset.action = 'eval-open-print-modal';
+      printBtn.title = 'Configurar vista previa e imprimir lista de calificaciones del grupo';
+      printBtn.style.display = 'none';
+      printBtn.textContent = '🖨️ Imprimir lista';
+      actionRow.insertBefore(printBtn, actionRow.firstChild);
+    }
+    if (actionRow && !document.getElementById('evalBtnGrupalExpand')) {
+      const expandBtn = document.createElement('button');
+      expandBtn.type = 'button';
+      expandBtn.className = 'btn small eval-btn-expand';
+      expandBtn.id = 'evalBtnGrupalExpand';
+      expandBtn.dataset.action = 'eval-toggle-expanded-mode';
+      expandBtn.title = 'Modo ampliado tipo hoja de cálculo';
+      expandBtn.textContent = evalState.isExpandedMode ? '🗗 Restaurar' : '⛶ Ampliar';
+      actionRow.appendChild(expandBtn);
+    }
+  }
+
+  /**
+   * TÍTULO: Alternancia de modo ampliado tipo hoja de cálculo para Captura Grupal
+   * NOMBRE TÉCNICO: toggleEvalExpandedMode
+   * FECHA DE CREACIÓN: 05/12/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+   *
+   * QUÉ HACE:
+   *   Activa o desactiva la clase body.eval-expanded-mode reutilizando el patrón de pantalla
+   *   completa del Pase de Lista Mensual para maximizar el área de captura de calificaciones.
+   * PARÁMETROS: @param {boolean} [forceState]
+   * RESULTADO: @return {boolean} Nuevo estado de modo ampliado.
+   * DEPENDENCIAS: evalState.
+   * HISTORIAL:
+   *   - 05/12/2026 (Modificación funcional — Etapa 7B): Creación inicial.
+   */
+  function toggleEvalExpandedMode(forceState) {
+    const next = (typeof forceState === 'boolean') ? forceState : !evalState.isExpandedMode;
+    evalState.isExpandedMode = next;
+    document.body.classList.toggle('eval-expanded-mode', next);
+    const btn = document.getElementById('evalBtnGrupalExpand');
+    if (btn) {
+      btn.classList.toggle('is-expanded', next);
+      btn.textContent = next ? '🗗 Restaurar' : '⛶ Ampliar';
+      btn.title = next ? 'Salir del modo ampliado (Esc)' : 'Modo ampliado tipo hoja de cálculo';
+    }
+    return next;
+  }
+
+  /**
+   * TÍTULO: Renderizado principal de la pestaña Captura Grupal (4 vistas unificadas)
+   * NOMBRE TÉCNICO: renderCapturaGrupal
+   * FECHA DE CREACIÓN: 27/11/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+   *
+   * QUÉ HACE:
+   *   Actualiza la barra reorganizada de 4 vistas, aplica filtros no destructivos respetando el
+   *   orden oficial de lista y renderiza la subvista activa (Calificaciones por campo, Resumen
+   *   general, Desempeño integral o Mensajes familiares).
+   * RESULTADO: @return {void}
+   * DEPENDENCIAS: ensureGrupalToolbarStructure, getStudentsList, updateGrupalAuthorizeButtonUI,
+   *   renderMatrizCriterios, renderMatrizResumen, renderMatrizDesempeno, renderMatrizMensajes.
+   * HISTORIAL:
+   *   - 27/11/2026: Creación inicial (5 vistas).
+   *   - 05/12/2026 (Modificación funcional — Etapa 7B): Reorganización a 4 vistas unificadas con
+   *     integración completa de Exámenes escritos en Vista A y nuevo Resumen general con impresión.
    */
   function renderCapturaGrupal() {
     const tableWrap = document.getElementById('evalGrupalTableWrap');
     if (!tableWrap) return;
 
-    const students = getStudentsList();
+    const t = evalState.trimester;
+    ensureGrupalToolbarStructure(t);
+
+    // Compatibilidad hacia atrás: redirigir cualquier referencia legacy 'examenes' a Vista A con Examen escrito
+    if (evalState.grupalSubview === 'examenes') {
+      evalState.grupalSubview = 'criterios';
+      evalState.grupalQuickRubric = 'examen-4-campos';
+    }
+    const subview = evalState.grupalSubview || 'criterios';
+
+    const students = [...getStudentsList()].sort((a, b) => resolveOfficialListNumber(a) - resolveOfficialListNumber(b));
     if (!students || students.length === 0) {
       let msg = 'No hay alumnos activos disponibles en el grupo.';
       if (evalState.sourcesState?.students === 'loading') msg = '⏳ Cargando padrón oficial desde Google Sheets…';
@@ -6193,27 +6449,30 @@
       return;
     }
 
-    const t = evalState.trimester;
-    const subview = evalState.grupalSubview || 'examenes';
     const searchQuery = (evalState.grupalSearch || '').trim().toLowerCase();
     const statusFilter = evalState.grupalStatusFilter || 'all';
+    const modeFilter = evalState.grupalMode || 'all';
+    const currentSubj = evalState.grupalSubject || 'Lenguajes';
 
-    // Filtrar alumnos
+    // Filtrar alumnos conservando estrictamente el orden oficial de lista
     const filteredStudents = students.filter(s => {
       const num = resolveOfficialListNumber(s);
-      const name = String(typeof fullName === 'function' ? fullName(s) : (s.apellidos ? `${s.apellidos} ${s.nombres || ''}` : s.nombre || '')).toLowerCase();
-      
-      // Búsqueda por texto o número
+      const name = String(resolveStudentDisplayName(s)).toLowerCase();
+
       if (searchQuery) {
         const matchesName = name.includes(searchQuery);
         const matchesNum = String(num) === searchQuery || `${num < 10 ? '0' + num : num}` === searchQuery;
         if (!matchesName && !matchesNum) return false;
       }
 
-      // Filtro de estado
+      if (subview === 'criterios' && modeFilter && modeFilter !== 'all') {
+        const fData = getStudentFieldData(s.id, currentSubj, t);
+        if ((fData.mode || 'mixta') !== modeFilter) return false;
+      }
+
       if (statusFilter !== 'all') {
         const evalData = calculateStudentFullEvaluation(s.id, t);
-        const anyPending = Object.values(evalData.subjects).some(sub => sub.hasPending || sub.status === 'INCOMPLETO' || sub.status === 'PRELIMINAR_CON_PENDIENTES');
+        const anyPending = Object.values(evalData.subjects).some(sub => sub.hasPending || !sub.isComplete);
         const anyAdjusted = Object.values(evalData.subjects).some(sub => sub.isAdjusted);
         const allAuth = evalData.isAllAuthorized;
 
@@ -6233,6 +6492,8 @@
 
     // Mostrar/ocultar controles de la barra de herramientas según la subvista
     const subjGroup = document.getElementById('evalGrupalSubjectFilterGroup');
+    const quickRubricGroup = document.getElementById('evalGrupalQuickRubricGroup');
+    const resDisplayGroup = document.getElementById('evalResumenDisplayModeGroup');
     const desempCatGroup = document.getElementById('evalGrupalDesempenoCategoryGroup');
     const desempIndGroup = document.getElementById('evalGrupalDesempenoIndicatorGroup');
     const desempLvlGroup = document.getElementById('evalGrupalDesempenoLevelGroup');
@@ -6240,152 +6501,529 @@
     const statusGroup = document.getElementById('evalGrupalStatusFilterGroup');
     const btnPaste = document.getElementById('evalBtnGrupalPaste');
     const btnAuth = document.getElementById('evalBtnGrupalAuth');
+    const btnPrint = document.getElementById('evalBtnGrupalPrint');
+    const btnExpand = document.getElementById('evalBtnGrupalExpand');
     const btnMsgBank = document.getElementById('evalBtnGrupalMsgBank');
     const btnMassDesemp = document.getElementById('evalBtnGrupalMassDesemp');
 
-    if (subjGroup) subjGroup.style.display = (subview === 'criterios') ? 'flex' : 'none';
+    const isFourExamsQuick = (subview === 'criterios' && evalState.grupalQuickRubric === 'examen-4-campos');
+    if (subjGroup) subjGroup.style.display = (subview === 'criterios' && !isFourExamsQuick) ? 'flex' : 'none';
+    if (quickRubricGroup) quickRubricGroup.style.display = (subview === 'criterios') ? 'flex' : 'none';
+    if (resDisplayGroup) resDisplayGroup.style.display = (subview === 'resumen') ? 'flex' : 'none';
     if (desempCatGroup) desempCatGroup.style.display = (subview === 'desempeno') ? 'flex' : 'none';
     if (desempIndGroup) desempIndGroup.style.display = (subview === 'desempeno') ? 'flex' : 'none';
     if (desempLvlGroup) desempLvlGroup.style.display = (subview === 'desempeno') ? 'flex' : 'none';
-    if (modeGroup) modeGroup.style.display = (subview === 'examenes' || subview === 'criterios' || subview === 'resumen') ? 'flex' : 'none';
-    if (statusGroup) statusGroup.style.display = (subview !== 'desempeno' && subview !== 'mensajes') ? 'flex' : 'none';
-    if (btnPaste) btnPaste.style.display = (subview === 'examenes' || subview === 'criterios' || subview === 'resumen') ? 'inline-flex' : 'none';
+    if (modeGroup) modeGroup.style.display = (subview === 'criterios' && !isFourExamsQuick) ? 'flex' : 'none';
+    if (statusGroup) statusGroup.style.display = (subview === 'criterios' || subview === 'resumen') ? 'flex' : 'none';
+    if (btnPaste) btnPaste.style.display = (subview === 'criterios') ? 'inline-flex' : 'none';
     if (btnAuth) {
-      btnAuth.style.display = (subview === 'examenes' || subview === 'criterios' || subview === 'resumen') ? 'inline-flex' : 'none';
+      btnAuth.style.display = (subview === 'criterios' || subview === 'resumen') ? 'inline-flex' : 'none';
       updateGrupalAuthorizeButtonUI(filteredStudents, t);
     }
+    if (btnPrint) btnPrint.style.display = (subview === 'resumen') ? 'inline-flex' : 'none';
+    if (btnExpand) btnExpand.style.display = (subview === 'criterios' || subview === 'resumen') ? 'inline-flex' : 'none';
     if (btnMsgBank) btnMsgBank.style.display = (subview === 'mensajes') ? 'inline-flex' : 'none';
     if (btnMassDesemp) btnMassDesemp.style.display = (subview === 'desempeno') ? 'inline-flex' : 'none';
 
-    // Actualizar título y badge de estadísticas
     const titleEl = document.getElementById('evalGrupalMatrixTitle');
+    const hintEl = document.querySelector('.eval-grupal-table-meta-bar .muted');
     const badgeEl = document.getElementById('evalGrupalStatsBadge');
     if (badgeEl) badgeEl.textContent = `${filteredStudents.length} de ${students.length} alumnos`;
 
-    if (subview === 'examenes') {
-      if (titleEl) titleEl.textContent = `Matriz de Exámenes Escritos · Trimestre ${t}`;
-      renderMatrizExamenes(tableWrap, filteredStudents, t);
-    } else if (subview === 'criterios') {
-      const subj = evalState.grupalSubject || 'Lenguajes';
-      if (titleEl) titleEl.textContent = `Calificaciones y Criterios: ${subj} · Trimestre ${t}`;
-      renderMatrizCriterios(tableWrap, filteredStudents, subj, t);
+    if (subview === 'criterios') {
+      if (isFourExamsQuick) {
+        if (titleEl) titleEl.textContent = `Captura rápida · Examen escrito (4 campos) · Trimestre ${t}`;
+      } else {
+        const rubricLabel = evalState.grupalQuickRubric === 'all'
+          ? 'Todos los rubros activos'
+          : (CRITERIOS_CATALOGO.find(c => c.id === evalState.grupalQuickRubric)?.nombre || evalState.grupalQuickRubric);
+        if (titleEl) titleEl.textContent = `Calificaciones por campo: ${currentSubj} (${rubricLabel}) · Trimestre ${t}`;
+      }
+      if (hintEl) hintEl.textContent = 'Tab / Shift+Tab: horizontal · Enter / Shift+Enter / Flechas: navegar · Esc: cancelar · Ctrl+V: pegar bloque.';
+      renderMatrizCriterios(tableWrap, filteredStudents, currentSubj, t);
     } else if (subview === 'resumen') {
       if (titleEl) titleEl.textContent = `Resumen General de Calificaciones · Trimestre ${t}`;
+      if (hintEl) hintEl.textContent = 'Lista oficial ordenada · Precisión exacta de 3 decimales y medallas del Cuadro de Honor.';
       renderMatrizResumen(tableWrap, filteredStudents, t);
     } else if (subview === 'desempeno') {
       if (titleEl) titleEl.textContent = `Matriz de Desempeño Integral (23 Indicadores) · Trimestre ${t}`;
+      if (hintEl) hintEl.textContent = 'Valoración grupal de indicadores socioemocionales, académicos y de convivencia.';
       renderMatrizDesempeno(tableWrap, filteredStudents, t);
     } else if (subview === 'mensajes') {
       if (titleEl) titleEl.textContent = `Captura Grupal de Mensajes para el Portal Familiar · Trimestre ${t}`;
+      if (hintEl) hintEl.textContent = 'Redacción y asignación de mensajes personalizados por alumno.';
       renderMatrizMensajes(tableWrap, filteredStudents, t);
     }
 
-    attachMatrixKeyboardNavigation(tableWrap);
+    if (subview === 'criterios') {
+      attachMatrixKeyboardNavigation(tableWrap);
+    }
   }
 
   /**
-   * Vista A: Matriz de Exámenes Escritos
+   * TÍTULO: Aplicación unificada de edición de rubro desde Captura Grupal
+   * NOMBRE TÉCNICO: applyGrupalRubricValue
+   * FECHA DE CREACIÓN: 05/12/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+   *
+   * QUÉ HACE:
+   *   Valida y persiste en borrador local la calificación (0–10 o vacío) de cualquier rubro
+   *   activo sin alterar los registros académicos originales y solicitando reautorización si el
+   *   campo estaba previamente autorizado.
+   * PARÁMETROS: @param {string} studentId @param {string} field @param {string} criterionId @param {string|number|null} rawVal @param {number} [trimester]
+   * RESULTADO: @return {{ ok: boolean, value: number|null, error?: string }}
+   * DEPENDENCIAS: getStudentAuthorizationLockState, getStudentFieldData, applyGradeEditWithReauthCheck.
+   * HISTORIAL:
+   *   - 05/12/2026 (Modificación funcional — Etapa 7B): Creación inicial.
    */
-  function renderMatrizExamenes(container, studentsList, trimester) {
-    const t = trimester;
+  function applyGrupalRubricValue(studentId, field, criterionId, rawVal, trimester = evalState.trimester) {
+    const lockState = getStudentAuthorizationLockState(studentId, trimester);
+    if (lockState.isLocked) {
+      return { ok: false, value: null, error: `${lockState.label} institucionalmente.` };
+    }
+    const str = rawVal === null || rawVal === undefined ? '' : String(rawVal).trim();
+    const numVal = str === '' ? null : Number(str);
+    if (numVal !== null && (isNaN(numVal) || !isFinite(numVal) || numVal < 0 || numVal > 10)) {
+      return { ok: false, value: null, error: 'La calificación debe ser un número entre 0 y 10.' };
+    }
 
-    let html = `
-      <table class="eval-tracking-table eval-matrix-table" id="evalMatrixTable">
-        <thead>
-          <tr>
-            <th class="eval-sticky-col" style="width: 50px; text-align: center;">No.</th>
-            <th class="eval-sticky-col" style="min-width: 200px;">Nombre del alumno</th>
-            <th style="text-align: center; width: 110px;">Lenguajes</th>
-            <th style="text-align: center; width: 110px;">Saberes</th>
-            <th style="text-align: center; width: 110px;">Ética</th>
-            <th style="text-align: center; width: 110px;">De lo Humano</th>
-            <th style="text-align: center; width: 120px;">Estado de captura</th>
-          </tr>
-        </thead>
-        <tbody id="evalGrupalTableBody">
-    `;
+    const existing = getStudentFieldData(studentId, field, trimester);
+    const nextRubrics = Object.assign({}, existing.manualRubrics || {});
+    if (numVal === null) {
+      delete nextRubrics[criterionId];
+    } else {
+      nextRubrics[criterionId] = numVal;
+    }
 
-    studentsList.forEach((s, rowIdx) => {
-      const num = resolveOfficialListNumber(s);
-      const name = escapeHtml(resolveStudentDisplayName(s));
-      const evalData = calculateStudentFullEvaluation(s.id, t);
-      const cStatus = getStudentClosureStatus(s.id, t);
-      const isLocked = Boolean(cStatus && cStatus.isClosed);
+    if (criterionId === 'examen') {
+      applyGradeEditWithReauthCheck(studentId, field, { manualExam: numVal, manualRubrics: nextRubrics }, trimester);
+    } else {
+      applyGradeEditWithReauthCheck(studentId, field, { manualRubrics: nextRubrics }, trimester);
+    }
+    return { ok: true, value: numVal };
+  }
 
-      let capturedCount = 0;
+  /**
+   * TÍTULO: Construcción de celda de rubro en la matriz de captura rápida (Vista A)
+   * NOMBRE TÉCNICO: renderGrupalRubricCellContent
+   * FECHA DE CREACIÓN: 05/12/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+   *
+   * QUÉ HACE:
+   *   Genera el contenido interno de una celda de rubro (input editable o valor de solo lectura,
+   *   porcentaje obtenido, aportación con 3 decimales e indicador de origen/botón restablecer en Mixta).
+   * PARÁMETROS: @param {Object} params
+   * RESULTADO: @return {{ html: string, editable: boolean }}
+   * DEPENDENCIAS: EvaluacionEngine.
+   * HISTORIAL:
+   *   - 05/12/2026 (Modificación funcional — Etapa 7B): Creación inicial.
+   */
+  function renderGrupalRubricCellContent({ studentId, subject, criterion, item, fieldData, mode, isLocked, rowIdx, colIdx }) {
+    const cId = criterion.id;
+    const isExam = (cId === 'examen');
+    const isEditable = !isLocked && (mode === 'manual' || mode === 'mixta' || (mode === 'asistida' && isExam));
 
-      const cellInputsHtml = EVAL_FIELDS.map((field, colIdx) => {
-        const fieldData = getStudentFieldData(s.id, field, t);
-        const val = fieldData.manualExam !== null && fieldData.manualExam !== undefined ? fieldData.manualExam : '';
-        if (val !== '') capturedCount++;
-        const isAuth = fieldData.isAuthorized;
+    const hasManualOverride = (
+      mode === 'mixta' &&
+      !isExam &&
+      fieldData.manualRubrics &&
+      fieldData.manualRubrics[cId] !== undefined &&
+      fieldData.manualRubrics[cId] !== null &&
+      fieldData.manualRubrics[cId] !== ''
+    );
 
-        let cellClass = 'eval-cell-input';
-        if (val === '') cellClass += ' cell-empty';
-        else if (Number(val) === 0) cellClass += ' cell-zero';
-        else if (isAuth) cellClass += ' cell-authorized';
-        if (isLocked) cellClass += ' eval-cell-locked';
+    const hasValue = item && item.grade10 !== null && item.grade10 !== undefined;
+    const pctTxt = item && item.percentObtained !== null ? EvaluacionEngine.formatPercent(item.percentObtained) : '—';
+    const contribTxt = item && item.contribution !== null ? EvaluacionEngine.formatGrade(item.contribution, 3) : '—';
 
-        return `
-          <td style="text-align: center;">
-            <input type="number" step="0.1" min="0" max="10" 
-                   class="${cellClass}" 
-                   value="${val}" 
-                   placeholder="—"
-                   data-student-id="${s.id}" 
-                   data-field="${field}"
-                   data-row="${rowIdx}" 
-                   data-col="${colIdx}"
-                   ${isLocked ? 'disabled readonly' : ''}
-                   title="${isLocked ? 'Evaluación cerrada institucionalmente 🔒' : (field + ': ' + (val !== '' ? val : 'Pendiente de examen'))}">
-          </td>
-        `;
-      }).join('');
-
-      let statusBadge = '<span class="eval-status-pill status-pending" style="font-size: 11px;">Pendiente</span>';
-      if (isLocked) {
-        statusBadge = '<span class="eval-status-pill status-completed" style="font-size: 11px;">🔒 Cerrada</span>';
-      } else if (capturedCount === 4) {
-        statusBadge = '<span class="eval-status-pill status-completed" style="font-size: 11px;">4 exámenes ✓</span>';
-      } else if (capturedCount > 0) {
-        statusBadge = `<span class="eval-status-pill status-review" style="font-size: 11px;">${capturedCount} de 4</span>`;
+    let rawInputVal = '';
+    if (isExam) {
+      rawInputVal = (fieldData.manualExam !== null && fieldData.manualExam !== undefined) ? String(fieldData.manualExam) : '';
+    } else if (mode === 'manual') {
+      const mVal = fieldData.manualRubrics?.[cId];
+      rawInputVal = (mVal !== null && mVal !== undefined && mVal !== '') ? String(mVal) : '';
+    } else if (mode === 'mixta') {
+      if (hasManualOverride) {
+        rawInputVal = String(fieldData.manualRubrics[cId]);
+      } else if (hasValue) {
+        rawInputVal = String(Number(Number(item.grade10).toFixed(3)));
       }
+    }
 
-      html += `
-        <tr>
-          <td class="eval-sticky-col" style="text-align: center; font-weight: 800; color: var(--navy);">${num < 10 ? '0' + num : num}</td>
-          <td class="eval-sticky-col" style="font-weight: 700; color: var(--navy);">${name}${isLocked ? ' <span title="Cerrada">🔒</span>' : ''}</td>
-          ${cellInputsHtml}
-          <td style="text-align: center;">${statusBadge}</td>
-        </tr>
-      `;
+    if (isEditable) {
+      let cellClass = 'eval-cell-input eval-fast-input';
+      if (rawInputVal === '') cellClass += ' cell-empty';
+      else if (Number(rawInputVal) === 0) cellClass += ' cell-zero';
+      else if (hasManualOverride) cellClass += ' cell-override';
+      else if (mode === 'mixta' && !isExam && hasValue) cellClass += ' cell-origin-auto';
+
+      const originBadge = (mode === 'mixta' && !isExam)
+        ? (hasManualOverride
+          ? `<button type="button" class="eval-grupal-reset-btn" data-action="eval-grupal-rubric-reset" data-student-id="${escapeHtml(String(studentId))}" data-field="${escapeHtml(subject)}" data-criterion="${escapeHtml(cId)}" title="Restablecer al registro original (${item?.autoGrade10 !== null && item?.autoGrade10 !== undefined ? EvaluacionEngine.formatGrade(item.autoGrade10, 2) : 'sin registro'})">↺</button>`
+          : (hasValue ? '<span class="eval-grupal-origin-dot is-auto" title="Valor recuperado de registros originales">Orig.</span>' : ''))
+        : '';
+
+      const microLine = hasValue
+        ? `<div class="eval-grupal-micro" data-role="cell-micro">${pctTxt} · <b>${contribTxt}</b></div>`
+        : `<div class="eval-grupal-micro is-pending-micro" data-role="cell-micro">Pendiente</div>`;
+
+      return {
+        editable: true,
+        html: `
+          <div class="eval-grupal-input-wrap">
+            <input type="text"
+                   inputmode="decimal"
+                   class="${cellClass}"
+                   value="${escapeHtml(rawInputVal)}"
+                   placeholder="—"
+                   data-student-id="${escapeHtml(String(studentId))}"
+                   data-field="${escapeHtml(subject)}"
+                   data-criterion="${escapeHtml(cId)}"
+                   data-row="${rowIdx}"
+                   data-col="${colIdx}"
+                   data-prev-value="${escapeHtml(rawInputVal)}"
+                   data-origin-auto="${(!isExam && mode === 'mixta' && !hasManualOverride && hasValue) ? '1' : '0'}"
+                   title="${escapeHtml(criterion.nombre)} (${item?.weightPct || 0}%): ${hasValue ? `${EvaluacionEngine.formatGrade(item.grade10, 3)} → ${pctTxt} · aport. ${contribTxt} (${item.originLabel})` : 'Pendiente (no equivale a cero)'}">
+            ${originBadge}
+          </div>
+          ${microLine}
+        `
+      };
+    }
+
+    // Celda de solo lectura (modalidad Asistida para rubros automáticos o evaluación cerrada/publicada)
+    if (hasValue) {
+      const gTxt = EvaluacionEngine.formatGrade(item.grade10, 2);
+      return {
+        editable: false,
+        html: `
+          <div class="eval-grupal-readonly-val ${isLocked ? 'is-locked' : ''}" title="${escapeHtml(criterion.nombre)} (${item.weightPct}%): ${gTxt} → ${pctTxt} · aport. ${contribTxt} (${item.originLabel})">
+            <span>${gTxt}</span>
+            ${!isLocked ? '<span class="eval-grupal-origin-dot is-auto" title="Registro académico original (solo lectura en Asistida)">Orig.</span>' : ''}
+          </div>
+          <div class="eval-grupal-micro" data-role="cell-micro">${pctTxt} · <b>${contribTxt}</b></div>
+        `
+      };
+    }
+
+    return {
+      editable: false,
+      html: `
+        <div class="eval-grupal-readonly-val is-pending" title="${isLocked ? 'Evaluación bloqueada institucionalmente' : 'Pendiente / Sin registro original (no equivale a cero)'}">Pend.</div>
+        <div class="eval-grupal-micro is-pending-micro" data-role="cell-micro">Sin registro</div>
+      `
+    };
+  }
+
+  /**
+   * TÍTULO: Actualización en sitio de una fila de Captura Grupal en tiempo real (sin perder foco)
+   * NOMBRE TÉCNICO: refreshGrupalRowInPlace
+   * FECHA DE CREACIÓN: 05/12/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+   *
+   * QUÉ HACE:
+   *   Recalcula inmediatamente con EvaluacionEngine las aportaciones (3 decimales), calificación
+   *   final exacta (3 decimales), calificación oficial sugerida/autorizada, botón de autorización
+   *   de la fila y botón grupal sin reconstruir toda la tabla ni interrumpir la navegación por teclado.
+   * PARÁMETROS: @param {HTMLElement} tr @param {string} studentId @param {string} subject @param {number} [trimester]
+   * RESULTADO: @return {void}
+   * DEPENDENCIAS: calculateStudentFullEvaluation, getStudentAuthorizationLockState,
+   *   getSubjectAuthorizationButtonState, updateGrupalAuthorizeButtonUI.
+   * HISTORIAL:
+   *   - 05/12/2026 (Modificación funcional — Etapa 7B): Creación inicial.
+   */
+  function refreshGrupalRowInPlace(tr, studentId, subject, trimester = evalState.trimester) {
+    if (!tr) return;
+    const t = trimester;
+    const evalData = calculateStudentFullEvaluation(studentId, t);
+    const lockState = getStudentAuthorizationLockState(studentId, t);
+
+    // Caso 1: Modo rápido 'examen-4-campos'
+    if (evalState.grupalQuickRubric === 'examen-4-campos') {
+      let capturedCount = 0;
+      EVAL_FIELDS.forEach(f => {
+        const sub = evalData.subjects[f];
+        const fd = sub.fieldData;
+        const hasEx = fd.manualExam !== null && fd.manualExam !== undefined;
+        if (hasEx) capturedCount++;
+        const cell = tr.querySelector(`td[data-field="${CSS.escape(f)}"]`);
+        if (cell) {
+          const item = sub.breakdown?.examen;
+          const micro = cell.querySelector('[data-role="cell-micro"]');
+          if (micro) {
+            if (item && item.contribution !== null) {
+              micro.className = 'eval-grupal-micro';
+              micro.innerHTML = `${EvaluacionEngine.formatPercent(item.percentObtained)} · <b>${EvaluacionEngine.formatGrade(item.contribution, 3)}</b>`;
+            } else {
+              micro.className = 'eval-grupal-micro is-pending-micro';
+              micro.textContent = 'Pendiente';
+            }
+          }
+        }
+      });
+      const statusTd = tr.querySelector('[data-role="row-status-cell"]');
+      if (statusTd) {
+        if (lockState.isLocked) {
+          statusTd.innerHTML = `<span class="eval-status-pill status-completed" style="font-size: 11px;">${lockState.isPublished ? '🔒 Publicada' : '🔒 Cerrada'}</span>`;
+        } else if (capturedCount === 4) {
+          statusTd.innerHTML = '<span class="eval-status-pill status-completed" style="font-size: 11px;">4 exámenes ✓</span>';
+        } else if (capturedCount > 0) {
+          statusTd.innerHTML = `<span class="eval-status-pill status-review" style="font-size: 11px;">${capturedCount} de 4</span>`;
+        } else {
+          statusTd.innerHTML = '<span class="eval-status-pill status-pending" style="font-size: 11px;">Pendiente</span>';
+        }
+      }
+      updateGrupalAuthorizeButtonUI(getStudentsList(), t);
+      if (String(evalState.indStudentId || '') === String(studentId)) renderCapturaIndividual();
+      renderTrackingPanel();
+      return;
+    }
+
+    // Caso 2: Vista A por campo formativo (todos los rubros o rubro único)
+    const sub = evalData.subjects[subject];
+    if (!sub) return;
+    const fieldData = sub.fieldData;
+
+    tr.querySelectorAll('td[data-criterion]').forEach(td => {
+      const cId = td.dataset.criterion;
+      const item = sub.breakdown?.[cId];
+      const micro = td.querySelector('[data-role="cell-micro"]');
+      const inp = td.querySelector('.eval-cell-input');
+      const hasVal = item && item.grade10 !== null && item.grade10 !== undefined;
+      if (micro) {
+        if (hasVal) {
+          micro.className = 'eval-grupal-micro';
+          micro.innerHTML = `${EvaluacionEngine.formatPercent(item.percentObtained)} · <b>${EvaluacionEngine.formatGrade(item.contribution, 3)}</b>`;
+        } else {
+          micro.className = 'eval-grupal-micro is-pending-micro';
+          micro.textContent = 'Pendiente';
+        }
+      }
+      if (inp) {
+        const isOverride = (
+          fieldData.mode === 'mixta' &&
+          cId !== 'examen' &&
+          fieldData.manualRubrics?.[cId] !== undefined &&
+          fieldData.manualRubrics?.[cId] !== null &&
+          fieldData.manualRubrics?.[cId] !== ''
+        );
+        inp.classList.toggle('cell-empty', inp.value.trim() === '');
+        inp.classList.toggle('cell-zero', inp.value.trim() !== '' && Number(inp.value.trim()) === 0);
+        inp.classList.toggle('cell-override', isOverride);
+        inp.classList.toggle('cell-origin-auto', fieldData.mode === 'mixta' && cId !== 'examen' && !isOverride && hasVal);
+        const wrap = td.querySelector('.eval-grupal-input-wrap');
+        if (wrap && fieldData.mode === 'mixta' && cId !== 'examen') {
+          const oldBtn = wrap.querySelector('.eval-grupal-reset-btn');
+          const oldDot = wrap.querySelector('.eval-grupal-origin-dot');
+          if (isOverride) {
+            if (oldDot) oldDot.remove();
+            if (!oldBtn) {
+              const btn = document.createElement('button');
+              btn.type = 'button';
+              btn.className = 'eval-grupal-reset-btn';
+              btn.dataset.action = 'eval-grupal-rubric-reset';
+              btn.dataset.studentId = String(studentId);
+              btn.dataset.field = subject;
+              btn.dataset.criterion = cId;
+              btn.title = 'Restablecer al registro original';
+              btn.textContent = '↺';
+              wrap.appendChild(btn);
+            }
+          } else {
+            if (oldBtn) oldBtn.remove();
+            if (hasVal && !oldDot) {
+              const dot = document.createElement('span');
+              dot.className = 'eval-grupal-origin-dot is-auto';
+              dot.title = 'Valor recuperado de registros originales';
+              dot.textContent = 'Orig.';
+              wrap.appendChild(dot);
+            }
+          }
+        }
+      }
     });
 
-    html += `</tbody></table>`;
-    container.innerHTML = html;
+    const exactTd = tr.querySelector('[data-role="row-exact-cell"]');
+    if (exactTd) {
+      const exactVal = sub.isComplete
+        ? EvaluacionEngine.formatGrade(sub.isAdjusted ? sub.manualAdjustment.adjustedGrade : sub.calculatedGrade, 3)
+        : 'Pendiente';
+      const exactSub = sub.isAdjusted
+        ? `<div class="eval-grupal-micro" style="color:#a46d00;">Calc: ${EvaluacionEngine.formatGrade(sub.calculatedGrade, 3)}</div>`
+        : (sub.isPartial
+          ? `<div class="eval-grupal-micro is-pending-micro">${EvaluacionEngine.formatGrade(sub.partialContribution, 3)} pts (${sub.evaluatedWeightPct}%)</div>`
+          : (sub.isComplete ? `<div class="eval-grupal-micro">${EvaluacionEngine.formatPercent(sub.totalPercentObtained)} · Sug: ${sub.suggestedOfficialGrade}</div>` : ''));
+      exactTd.innerHTML = `<div class="${!sub.isComplete ? 'is-pending-text' : ''}">${exactVal}</div>${exactSub}`;
+    }
+
+    const officialTd = tr.querySelector('[data-role="row-official-cell"]');
+    if (officialTd) {
+      const authTxt = sub.isAuthorized ? sub.displayGrade : (sub.suggestedOfficialGrade !== null ? `Sug. ${sub.suggestedOfficialGrade}` : '—');
+      const authSub = sub.isAuthorized && sub.exactAuthorizedGrade !== null
+        ? `<div class="eval-grupal-micro">Exacta: ${EvaluacionEngine.formatGrade(sub.exactAuthorizedGrade, 3)}</div>`
+        : (sub.suggestedOfficialGrade !== null ? '<div class="eval-grupal-micro">Sin autorizar</div>' : '');
+      officialTd.style.color = sub.scaleReview?.requiresReview ? '#b45309' : (sub.isAuthorized ? '#15803d' : 'var(--teal)');
+      officialTd.innerHTML = `<div>${authTxt}${sub.scaleReview?.requiresReview ? ' ⚠️' : ''}</div>${authSub}`;
+    }
+
+    const statusTd = tr.querySelector('[data-role="row-status-cell"]');
+    if (statusTd) {
+      const subjBtnState = getSubjectAuthorizationButtonState(sub, lockState);
+      statusTd.innerHTML = `
+        <button type="button"
+                class="${escapeHtml(subjBtnState.cssClass)} eval-grupal-row-auth-btn"
+                data-action="eval-authorize-subject"
+                data-student-id="${escapeHtml(String(studentId))}"
+                data-field="${escapeHtml(subject)}"
+                data-auth-state="${escapeHtml(subjBtnState.state)}"
+                ${subjBtnState.disabled ? 'disabled aria-disabled="true"' : ''}
+                title="${escapeHtml(subjBtnState.title)}">
+          ${escapeHtml(subjBtnState.label)}
+        </button>
+      `;
+    }
+
+    updateGrupalAuthorizeButtonUI(getStudentsList(), t);
+    if (String(evalState.indStudentId || '') === String(studentId)) {
+      renderCapturaIndividual();
+    }
+    renderTrackingPanel();
   }
 
   /**
-   * Vista B: Matriz de Calificaciones y Criterios por Campo Formativo
+   * TÍTULO: Renderizado unificado de Vista A — Calificaciones por campo (hoja de cálculo rápida)
+   * NOMBRE TÉCNICO: renderMatrizCriterios
+   * FECHA DE CREACIÓN: 27/11/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+   *
+   * QUÉ HACE:
+   *   Renderiza la tabla de captura rápida tipo hoja de cálculo para todos los rubros activos,
+   *   un rubro específico (ej. Examen escrito) o los 4 exámenes escritos en un único motor
+   *   unificado, con ponderaciones reales del trimestre, 3 decimales visuales y control individual
+   *   de modalidad y autorización por fila.
+   * PARÁMETROS: @param {HTMLElement} container @param {Array} studentsList @param {string} subject @param {number} trimester
+   * RESULTADO: @return {void}
+   * DEPENDENCIAS: EvaluacionEngine, CRITERIOS_CATALOGO, renderGrupalRubricCellContent,
+   *   getStudentAuthorizationLockState, getSubjectAuthorizationButtonState.
+   * HISTORIAL:
+   *   - 27/11/2026: Creación inicial (solo examen editable).
+   *   - 05/12/2026 (Modificación funcional — Etapa 7B): Conversión completa a matriz editable por
+   *     rubro activo (Manual/Mixta/Asistida), integración de Exámenes escritos (4 campos),
+   *     presentación exacta con 3 decimales y actualización en tiempo real.
    */
   function renderMatrizCriterios(container, studentsList, subject, trimester) {
     const t = trimester;
     const cfg = evalState.config;
     const pcts = cfg.porcentajes?.[t] || {};
+    const quickRubric = evalState.grupalQuickRubric || 'all';
 
-    const activeCriteria = CRITERIOS_CATALOGO.filter(c => (pcts[c.id] || 0) > 0);
+    // Modo rápido integrado: Examen escrito en los 4 campos formativos (sin duplicar motor)
+    if (quickRubric === 'examen-4-campos') {
+      const exWeight = pcts.examen || 0;
+      let html = `
+        <table class="eval-tracking-table eval-matrix-table eval-spreadsheet-table" id="evalMatrixTable" data-matrix-mode="examen-4-campos">
+          <thead>
+            <tr>
+              <th class="eval-sticky-col eval-sticky-no" style="width: 52px; text-align: center;">No.</th>
+              <th class="eval-sticky-col eval-sticky-name" style="min-width: 210px;">Nombre del alumno</th>
+              ${EVAL_FIELDS.map((f, cIdx) => {
+                const shortLabel = f === 'Saberes y Pensamiento Científico' ? 'Saberes' : (f === 'Ética, Naturaleza y Sociedades' ? 'Ética' : (f === 'De lo Humano y lo Comunitario' ? 'De lo Humano' : f));
+                return `<th class="eval-th-col" data-col-idx="${cIdx}" style="text-align: center; min-width: 118px;" title="Examen escrito · ${escapeHtml(f)} (${exWeight}%)">${escapeHtml(shortLabel)}<div class="eval-th-sub">Examen (${exWeight}%)</div></th>`;
+              }).join('')}
+              <th style="text-align: center; width: 125px;">Estado de captura</th>
+            </tr>
+          </thead>
+          <tbody id="evalGrupalTableBody">
+      `;
+
+      studentsList.forEach((s, rowIdx) => {
+        const num = resolveOfficialListNumber(s);
+        const name = escapeHtml(resolveStudentDisplayName(s));
+        const evalData = calculateStudentFullEvaluation(s.id, t);
+        const lockState = getStudentAuthorizationLockState(s.id, t);
+        const isLocked = lockState.isLocked;
+        let capturedCount = 0;
+
+        const fieldCells = EVAL_FIELDS.map((field, colIdx) => {
+          const sub = evalData.subjects[field];
+          const fieldData = sub.fieldData;
+          const val = fieldData.manualExam !== null && fieldData.manualExam !== undefined ? String(fieldData.manualExam) : '';
+          if (val !== '') capturedCount++;
+          const item = sub.breakdown?.examen;
+          const pctTxt = item && item.percentObtained !== null ? EvaluacionEngine.formatPercent(item.percentObtained) : '—';
+          const contribTxt = item && item.contribution !== null ? EvaluacionEngine.formatGrade(item.contribution, 3) : '—';
+
+          let cellClass = 'eval-cell-input eval-fast-input';
+          if (val === '') cellClass += ' cell-empty';
+          else if (Number(val) === 0) cellClass += ' cell-zero';
+          else if (fieldData.isAuthorized) cellClass += ' cell-authorized';
+          if (isLocked) cellClass += ' eval-cell-locked';
+
+          return `
+            <td class="eval-td-cell ${isLocked ? 'is-locked-cell' : 'is-editable-cell'}" data-row-idx="${rowIdx}" data-col-idx="${colIdx}" data-field="${escapeHtml(field)}" data-criterion="examen" style="text-align: center;">
+              <input type="text" inputmode="decimal"
+                     class="${cellClass}"
+                     value="${escapeHtml(val)}"
+                     placeholder="—"
+                     data-student-id="${escapeHtml(String(s.id))}"
+                     data-field="${escapeHtml(field)}"
+                     data-criterion="examen"
+                     data-row="${rowIdx}"
+                     data-col="${colIdx}"
+                     data-prev-value="${escapeHtml(val)}"
+                     ${isLocked ? 'disabled readonly' : ''}
+                     title="${isLocked ? `${lockState.label} institucionalmente 🔒` : `Examen · ${field}`}">
+              <div class="eval-grupal-micro ${val === '' ? 'is-pending-micro' : ''}" data-role="cell-micro">${val !== '' && item?.contribution !== null ? `${pctTxt} · <b>${contribTxt}</b>` : 'Pendiente'}</div>
+            </td>
+          `;
+        }).join('');
+
+        let statusBadge = '<span class="eval-status-pill status-pending" style="font-size: 11px;">Pendiente</span>';
+        if (isLocked) {
+          statusBadge = `<span class="eval-status-pill status-completed" style="font-size: 11px;">${lockState.isPublished ? '🔒 Publicada' : '🔒 Cerrada'}</span>`;
+        } else if (capturedCount === 4) {
+          statusBadge = '<span class="eval-status-pill status-completed" style="font-size: 11px;">4 exámenes ✓</span>';
+        } else if (capturedCount > 0) {
+          statusBadge = `<span class="eval-status-pill status-review" style="font-size: 11px;">${capturedCount} de 4</span>`;
+        }
+
+        html += `
+          <tr class="eval-tr-student" data-row-idx="${rowIdx}" data-student-id="${escapeHtml(String(s.id))}">
+            <td class="eval-sticky-col eval-sticky-no" style="text-align: center; font-weight: 800; color: var(--navy);"><span class="eval-col-num-pill">${num < 10 ? '0' + num : num}</span></td>
+            <td class="eval-sticky-col eval-sticky-name" style="font-weight: 700; color: var(--navy);">${name}${isLocked ? ' <span title="Bloqueada">🔒</span>' : ''}</td>
+            ${fieldCells}
+            <td style="text-align: center;" data-role="row-status-cell">${statusBadge}</td>
+          </tr>
+        `;
+      });
+
+      html += `</tbody></table>`;
+      container.innerHTML = html;
+      return;
+    }
+
+    // Modo estándar Vista A: todos los rubros activos (> 0%) o un rubro específico del campo seleccionado
+    const allActiveCriteria = CRITERIOS_CATALOGO.filter(c => (pcts[c.id] || 0) > 0);
+    const displayedCriteria = (quickRubric !== 'all' && allActiveCriteria.some(c => c.id === quickRubric))
+      ? allActiveCriteria.filter(c => c.id === quickRubric)
+      : allActiveCriteria;
 
     let html = `
-      <table class="eval-tracking-table eval-matrix-table" id="evalMatrixTable">
+      <table class="eval-tracking-table eval-matrix-table eval-spreadsheet-table" id="evalMatrixTable" data-matrix-mode="field-rubrics" data-subject="${escapeHtml(subject)}">
         <thead>
           <tr>
-            <th class="eval-sticky-col" style="width: 50px; text-align: center;">No.</th>
-            <th class="eval-sticky-col" style="min-width: 200px;">Nombre del alumno</th>
-            <th style="text-align: center; width: 90px;">Modalidad</th>
-            ${activeCriteria.map(c => `<th style="text-align: center; min-width: 90px;" title="${c.desc}">${c.nombre} (${pcts[c.id]}%)</th>`).join('')}
-            <th style="text-align: center; width: 95px;">Calculada</th>
-            <th style="text-align: center; width: 95px;">Autorizada</th>
-            <th style="text-align: center; width: 100px;">Estado</th>
+            <th class="eval-sticky-col eval-sticky-no" style="width: 46px; text-align: center;">No.</th>
+            <th class="eval-sticky-col eval-sticky-name" style="min-width: 162px;">Nombre del alumno</th>
+            <th style="text-align: center; width: 88px;">Modalidad</th>
+            ${displayedCriteria.map((c, cIdx) => `
+              <th class="eval-th-col" data-col-idx="${cIdx}" style="text-align: center; min-width: 96px;" title="${escapeHtml(c.desc)}">
+                ${escapeHtml(c.nombre)}
+                <div class="eval-th-sub">${pcts[c.id]}%</div>
+              </th>
+            `).join('')}
+            <th style="text-align: center; min-width: 90px;">Final exacta<div class="eval-th-sub">3 decimales</div></th>
+            <th style="text-align: center; min-width: 82px;">Oficial<div class="eval-th-sub">Escala 5–10</div></th>
+            <th style="text-align: center; min-width: 112px;">Autorización</th>
           </tr>
         </thead>
         <tbody id="evalGrupalTableBody">
@@ -6397,111 +7035,252 @@
       const evalData = calculateStudentFullEvaluation(s.id, t);
       const sub = evalData.subjects[subject];
       const fieldData = sub.fieldData;
-      const cStatus = getStudentClosureStatus(s.id, t);
-      const isLocked = Boolean(cStatus && cStatus.isClosed);
+      const lockState = getStudentAuthorizationLockState(s.id, t);
+      const isLocked = lockState.isLocked;
+      const mode = fieldData.mode || 'mixta';
 
-      const criteriaCells = activeCriteria.map((c, colIdx) => {
+      const criteriaCells = displayedCriteria.map((c, colIdx) => {
         const item = sub.breakdown?.[c.id];
-        if (c.id === 'examen') {
-          const exVal = fieldData.manualExam !== null && fieldData.manualExam !== undefined ? fieldData.manualExam : '';
-          const exPct = item && item.percentObtained !== null ? EvaluacionEngine.formatPercent(item.percentObtained) : '—';
-          const exContrib = item && item.contribution !== null ? EvaluacionEngine.formatGrade(item.contribution) : '—';
-          return `
-            <td style="text-align: center;">
-              <input type="number" step="0.1" min="0" max="10"
-                     class="eval-cell-input ${exVal === '' ? 'cell-empty' : (Number(exVal) === 0 ? 'cell-zero' : '')} ${isLocked ? 'eval-cell-locked' : ''}"
-                     value="${exVal}"
-                     placeholder="—"
-                     data-student-id="${s.id}"
-                     data-field="${subject}"
-                     data-row="${rowIdx}"
-                     data-col="${colIdx}"
-                     ${isLocked ? 'disabled readonly' : ''}
-                     title="${isLocked ? 'Evaluación cerrada institucionalmente 🔒' : ('Examen: ' + (exVal !== '' ? `${exVal} (${exPct} · aport. ${exContrib})` : 'Pendiente'))}">
-              ${exVal !== '' ? `<div class="eval-grupal-micro">${exPct} · ${exContrib}</div>` : ''}
-            </td>
-          `;
-        }
-        if (item && item.grade10 !== null && item.grade10 !== undefined) {
-          const gTxt = EvaluacionEngine.formatGrade(item.grade10);
-          const pTxt = EvaluacionEngine.formatPercent(item.percentObtained);
-          const cTxt = EvaluacionEngine.formatGrade(item.contribution);
-          return `
-            <td style="text-align: center; font-size: 13px; font-weight: 700;" title="${c.nombre} (${item.weightPct}%): Calificación ${gTxt} → ${pTxt} obtenido · Aportación ${cTxt} (${item.originLabel})">
-              <div>${gTxt}</div>
-              <div class="eval-grupal-micro">${pTxt} · ${cTxt}</div>
-            </td>
-          `;
-        }
-        return `<td style="text-align: center; font-size: 11px; color: #b45309; font-weight: 600;" title="Pendiente / Sin registro (no equivale a cero)">Pend.</td>`;
+        const cellRendered = renderGrupalRubricCellContent({
+          studentId: s.id,
+          subject,
+          criterion: c,
+          item,
+          fieldData,
+          mode,
+          isLocked,
+          rowIdx,
+          colIdx
+        });
+        return `
+          <td class="eval-td-cell ${cellRendered.editable ? 'is-editable-cell' : 'is-readonly-cell'}"
+              data-row-idx="${rowIdx}"
+              data-col-idx="${colIdx}"
+              data-field="${escapeHtml(subject)}"
+              data-criterion="${escapeHtml(c.id)}"
+              style="text-align: center;">
+            ${cellRendered.html}
+          </td>
+        `;
       }).join('');
 
-      let statusPill = '<span class="eval-status-pill status-pending" style="font-size: 11px;">Pendiente</span>';
-      if (isLocked) {
-        statusPill = '<span class="eval-status-pill status-completed" style="font-size: 11px;">🔒 Cerrado</span>';
-      } else if (sub.isAuthorized && sub.scaleReview?.requiresReview) {
-        statusPill = `<span class="eval-status-pill status-review" style="font-size: 11px;" title="${escapeHtml(sub.scaleReview.reason)}">⚠️ Revisar</span>`;
-      } else if (sub.isAuthorized) {
-        statusPill = '<span class="eval-status-pill status-completed" style="font-size: 11px;">Autorizada ✓</span>';
-      } else if (fieldData.needsReauthorization) {
-        statusPill = '<span class="eval-status-pill status-review" style="font-size: 11px;">Reautorizar</span>';
-      } else if (sub.isComplete) {
-        statusPill = '<span class="eval-status-pill status-review" style="font-size: 11px;">Calculada</span>';
-      } else if (sub.isPartial) {
-        statusPill = `<span class="eval-status-pill status-pending" style="font-size: 11px;">Parcial (${sub.evaluatedWeightPct}%)</span>`;
-      }
-
-      const calcTxt = sub.isComplete
-        ? EvaluacionEngine.formatGrade(sub.calculatedGrade)
+      const exactVal = sub.isComplete
+        ? EvaluacionEngine.formatGrade(sub.isAdjusted ? sub.manualAdjustment.adjustedGrade : sub.calculatedGrade, 3)
         : 'Pendiente';
-      const calcSub = sub.isAdjusted
-        ? `<div class="eval-grupal-micro" style="color:#a46d00;">Ajust.: ${EvaluacionEngine.formatGrade(sub.manualAdjustment?.adjustedGrade)}</div>`
+      const exactSub = sub.isAdjusted
+        ? `<div class="eval-grupal-micro" style="color:#a46d00;">Calc: ${EvaluacionEngine.formatGrade(sub.calculatedGrade, 3)}</div>`
         : (sub.isPartial
-          ? `<div class="eval-grupal-micro">${EvaluacionEngine.formatGrade(sub.partialContribution)} pts (${sub.evaluatedWeightPct}% eval.)</div>`
-          : (sub.suggestedOfficialGrade !== null ? `<div class="eval-grupal-micro">Ofic. sug.: ${sub.suggestedOfficialGrade}</div>` : ''));
+          ? `<div class="eval-grupal-micro is-pending-micro">${EvaluacionEngine.formatGrade(sub.partialContribution, 3)} pts (${sub.evaluatedWeightPct}%)</div>`
+          : (sub.isComplete ? `<div class="eval-grupal-micro">${EvaluacionEngine.formatPercent(sub.totalPercentObtained)} · Sug: ${sub.suggestedOfficialGrade}</div>` : ''));
+
       const authTxt = sub.isAuthorized ? sub.displayGrade : (sub.suggestedOfficialGrade !== null ? `Sug. ${sub.suggestedOfficialGrade}` : '—');
       const authSub = sub.isAuthorized && sub.exactAuthorizedGrade !== null
-        ? `<div class="eval-grupal-micro">Exacta: ${EvaluacionEngine.formatGrade(sub.exactAuthorizedGrade)}</div>`
-        : '';
+        ? `<div class="eval-grupal-micro">Exacta: ${EvaluacionEngine.formatGrade(sub.exactAuthorizedGrade, 3)}</div>`
+        : (sub.suggestedOfficialGrade !== null ? '<div class="eval-grupal-micro">Sin autorizar</div>' : '');
+
+      const subjBtnState = getSubjectAuthorizationButtonState(sub, lockState);
 
       html += `
-        <tr>
-          <td class="eval-sticky-col" style="text-align: center; font-weight: 800; color: var(--navy);">${num < 10 ? '0' + num : num}</td>
-          <td class="eval-sticky-col" style="font-weight: 700; color: var(--navy);">${name}${isLocked ? ' <span title="Cerrada">🔒</span>' : ''}</td>
+        <tr class="eval-tr-student" data-row-idx="${rowIdx}" data-student-id="${escapeHtml(String(s.id))}">
+          <td class="eval-sticky-col eval-sticky-no" style="text-align: center; font-weight: 800; color: var(--navy);"><span class="eval-col-num-pill">${num < 10 ? '0' + num : num}</span></td>
+          <td class="eval-sticky-col eval-sticky-name" style="font-weight: 700; color: var(--navy);">${name}${isLocked ? ' <span title="Bloqueada">🔒</span>' : ''}</td>
           <td style="text-align: center;">
-            <span class="badge" style="font-size: 10px; text-transform: uppercase;">${fieldData.mode}</span>
+            <select class="eval-row-mode-select"
+                    data-action="eval-grupal-row-mode-change"
+                    data-student-id="${escapeHtml(String(s.id))}"
+                    data-field="${escapeHtml(subject)}"
+                    ${isLocked ? 'disabled' : ''}
+                    title="Modalidad individual de este alumno para ${escapeHtml(subject)}">
+              <option value="manual" ${mode === 'manual' ? 'selected' : ''}>Manual</option>
+              <option value="mixta" ${mode === 'mixta' ? 'selected' : ''}>Mixta</option>
+              <option value="asistida" ${mode === 'asistida' ? 'selected' : ''}>Asistida</option>
+            </select>
           </td>
           ${criteriaCells}
-          <td style="text-align: center; font-weight: 800; color: var(--navy);">${calcTxt}${calcSub}</td>
-          <td style="text-align: center; font-weight: 800; color: ${sub.scaleReview?.requiresReview ? '#b45309' : (sub.isAuthorized ? '#166534' : 'var(--teal)')};">${authTxt}${sub.scaleReview?.requiresReview ? ' ⚠️' : ''}${authSub}</td>
-          <td style="text-align: center;">${statusPill}</td>
+          <td style="text-align: center; font-weight: 800; color: var(--navy);" data-role="row-exact-cell">
+            <div class="${!sub.isComplete ? 'is-pending-text' : ''}">${exactVal}</div>
+            ${exactSub}
+          </td>
+          <td style="text-align: center; font-weight: 800; color: ${sub.scaleReview?.requiresReview ? '#b45309' : (sub.isAuthorized ? '#15803d' : 'var(--teal)')};" data-role="row-official-cell">
+            <div>${authTxt}${sub.scaleReview?.requiresReview ? ' ⚠️' : ''}</div>
+            ${authSub}
+          </td>
+          <td style="text-align: center;" data-role="row-status-cell">
+            <button type="button"
+                    class="${escapeHtml(subjBtnState.cssClass)} eval-grupal-row-auth-btn"
+                    data-action="eval-authorize-subject"
+                    data-student-id="${escapeHtml(String(s.id))}"
+                    data-field="${escapeHtml(subject)}"
+                    data-auth-state="${escapeHtml(subjBtnState.state)}"
+                    ${subjBtnState.disabled ? 'disabled aria-disabled="true"' : ''}
+                    title="${escapeHtml(subjBtnState.title)}">
+              ${escapeHtml(subjBtnState.label)}
+            </button>
+          </td>
         </tr>
       `;
     });
 
     html += `</tbody></table>`;
     container.innerHTML = html;
+
+    // Escuchar cambio individual de modalidad directamente desde cada fila (sin sobrescribir a otros alumnos)
+    container.querySelectorAll('[data-action="eval-grupal-row-mode-change"]').forEach(sel => {
+      sel.addEventListener('change', () => {
+        const sId = sel.dataset.studentId;
+        const f = sel.dataset.field;
+        applyGradeEditWithReauthCheck(sId, f, { mode: sel.value }, t);
+        renderCapturaGrupal();
+        if (String(evalState.indStudentId || '') === String(sId)) renderCapturaIndividual();
+        renderTrackingPanel();
+      });
+    });
   }
 
   /**
-   * Vista C: Matriz de Resumen General
+   * TÍTULO: Seguimiento visual de fila, columna y celda activa en la tabla grupal
+   * NOMBRE TÉCNICO: highlightMatrixCell
+   * FECHA DE CREACIÓN: 05/12/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+   *
+   * QUÉ HACE:
+   *   Aplica resaltado suave institucional (inspirado en Pase de Lista Mensual) a toda la fila
+   *   del alumno, la columna del rubro, el encabezado de columna y la celda activa en intersección,
+   *   desplazando automáticamente la tabla si la celda queda fuera del área visible.
+   * PARÁMETROS: @param {HTMLElement} table @param {number} rowIdx @param {number} colIdx
+   * RESULTADO: @return {void}
+   * HISTORIAL:
+   *   - 05/12/2026 (Modificación funcional — Etapa 7B): Creación inicial.
+   */
+  function highlightMatrixCell(table, rowIdx, colIdx) {
+    if (!table) return;
+    table.querySelectorAll('.is-row-highlighted').forEach(el => el.classList.remove('is-row-highlighted'));
+    table.querySelectorAll('.is-col-highlighted').forEach(el => el.classList.remove('is-col-highlighted'));
+    table.querySelectorAll('.is-header-highlighted').forEach(el => el.classList.remove('is-header-highlighted'));
+    table.querySelectorAll('.is-cell-active').forEach(el => el.classList.remove('is-cell-active'));
+
+    if (rowIdx === null || colIdx === null || isNaN(rowIdx) || isNaN(colIdx)) return;
+
+    const row = table.querySelector(`tbody tr[data-row-idx="${rowIdx}"]`);
+    if (row) row.classList.add('is-row-highlighted');
+
+    const header = table.querySelector(`thead th[data-col-idx="${colIdx}"]`);
+    if (header) header.classList.add('is-header-highlighted');
+
+    table.querySelectorAll(`tbody td[data-col-idx="${colIdx}"]`).forEach(td => td.classList.add('is-col-highlighted'));
+
+    const activeCell = table.querySelector(`tbody td[data-row-idx="${rowIdx}"][data-col-idx="${colIdx}"]`);
+    if (activeCell) {
+      activeCell.classList.add('is-cell-active');
+      if (typeof activeCell.scrollIntoView === 'function') {
+        activeCell.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      }
+    }
+  }
+
+  /**
+   * TÍTULO: Construcción del mapa de posiciones del Cuadro de Honor por alumno
+   * NOMBRE TÉCNICO: buildHonorRollLookupMap
+   * FECHA DE CREACIÓN: 05/12/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+   *
+   * QUÉ HACE:
+   *   Reutiliza HonorRollEngine.calculate(trimester) y devuelve un diccionario indexado por
+   *   studentId con medalla (🥇/🥈/🥉), lugar, empate real y precisión completa (6 decimales).
+   * PARÁMETROS: @param {number} trimester
+   * RESULTADO: @return {{ report: Object, byStudentId: Object }}
+   * DEPENDENCIAS: HonorRollEngine.
+   * HISTORIAL:
+   *   - 05/12/2026 (Modificación funcional — Etapa 7B): Creación inicial.
+   */
+  function buildHonorRollLookupMap(trimester) {
+    const report = HonorRollEngine.calculate(trimester);
+    const byStudentId = {};
+    (report.places || []).forEach(place => {
+      (place.students || []).forEach(st => {
+        byStudentId[String(st.studentId)] = {
+          rank: place.rank,
+          medal: place.medal,
+          label: place.label,
+          tierClass: place.tierClass,
+          isRealTie: Boolean(place.isRealTie),
+          visualTieResolved: Boolean(st.visualTieResolved),
+          visualTieAt3: Boolean(st.visualTieAt3),
+          exactAverage: st.exactAverage,
+          exactDisplay3: st.exactDisplay3 || EvaluacionEngine.formatGrade(st.exactAverage, 3),
+          exactDisplay6: st.exactDisplay6 || EvaluacionEngine.formatGrade(st.exactAverage, 6)
+        };
+      });
+    });
+    return { report, byStudentId };
+  }
+
+  /**
+   * TÍTULO: Renderizado de Vista B — Resumen General simplificado con medallas del Cuadro de Honor
+   * NOMBRE TÉCNICO: renderMatrizResumen
+   * FECHA DE CREACIÓN: 27/11/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+   *
+   * QUÉ HACE:
+   *   Muestra la lista compacta de alumnos en orden oficial de lista con los 4 campos formativos,
+   *   promedio exacto (3 decimales), promedio oficial, medallas del Cuadro de Honor reutilizando
+   *   HonorRollEngine (con consulta de precisión adicional ante empates visuales a 3 decimales y
+   *   tratamiento intacto de empates reales) y acceso discreto al detalle individual.
+   * PARÁMETROS: @param {HTMLElement} container @param {Array} studentsList @param {number} trimester
+   * RESULTADO: @return {void}
+   * DEPENDENCIAS: calculateStudentFullEvaluation, buildHonorRollLookupMap, getStudentAuthorizationLockState.
+   * HISTORIAL:
+   *   - 27/11/2026: Creación inicial.
+   *   - 05/12/2026 (Modificación funcional — Etapa 7B): Simplificación compacta, selector
+   *     Exactas/Oficiales/Ambas, 3 decimales visuales e integración de medallas HonorRollEngine.
    */
   function renderMatrizResumen(container, studentsList, trimester) {
     const t = trimester;
+    const displayMode = evalState.resumenDisplayMode || 'both';
+    const highPrec = Boolean(evalState.resumenHighPrecision);
+    const { report: hrReport, byStudentId: honorMap } = buildHonorRollLookupMap(t);
+
+    const statusBadgeClass = hrReport.status === 'definitivo' ? 'status-completed' : 'status-review';
+    const showPrecBtn = Boolean(hrReport.hasVisualTieAt3 || hrReport.hasVisualTieResolvedByPrecision || highPrec);
+
+    const hrBannerHtml = `
+      <div class="eval-resumen-honor-strip">
+        <div class="eval-resumen-honor-left">
+          <span class="eval-status-pill ${statusBadgeClass}" style="font-size: 11px;">
+            🏆 Cuadro de Honor: ${hrReport.statusLabel}
+          </span>
+          <span class="muted" style="font-size: 12px;">
+            ${escapeHtml(hrReport.statusReason)}
+          </span>
+          ${hrReport.hasUnresolvedTop3Tie ? '<span class="eval-honor-tie-badge" style="margin-left: 4px;">⚠️ Empate real en Top 3</span>' : ''}
+        </div>
+        <div class="eval-resumen-honor-right">
+          ${showPrecBtn ? `
+            <button type="button" class="btn small" data-action="eval-toggle-resumen-precision" title="Consultar precisión interna completa (6 decimales) que determina los lugares">
+              ${highPrec ? 'Mostrar 3 decimales' : 'Consultar precisión completa (6 dec.)'}
+            </button>
+          ` : ''}
+        </div>
+      </div>
+    `;
+
+    const showExactCol = (displayMode === 'both' || displayMode === 'exact');
+    const showOfficialCol = (displayMode === 'both' || displayMode === 'official');
 
     let html = `
-      <table class="eval-tracking-table eval-matrix-table" id="evalMatrixTable">
+      ${hrBannerHtml}
+      <table class="eval-tracking-table eval-matrix-table eval-resumen-compact-table" id="evalMatrixTable">
         <thead>
           <tr>
-            <th class="eval-sticky-col" style="width: 50px; text-align: center;">No.</th>
-            <th class="eval-sticky-col" style="min-width: 200px;">Nombre del alumno</th>
-            <th style="text-align: center; width: 95px;">Lenguajes</th>
-            <th style="text-align: center; width: 95px;">Saberes</th>
-            <th style="text-align: center; width: 95px;">Ética</th>
-            <th style="text-align: center; width: 95px;">De lo Humano</th>
-            <th style="text-align: center; width: 110px;">Promedio Trim.</th>
-            <th style="text-align: center; width: 110px;">Estado</th>
-            <th style="text-align: center; width: 90px;">Acción</th>
+            <th class="eval-sticky-col eval-sticky-no" style="width: 46px; text-align: center;">No.</th>
+            <th class="eval-sticky-col eval-sticky-name" style="min-width: 162px;">Nombre del alumno</th>
+            <th style="text-align: center; min-width: 80px;">Lenguajes</th>
+            <th style="text-align: center; min-width: 96px;">Saberes y Pensamiento Científico</th>
+            <th style="text-align: center; min-width: 96px;">Ética, Naturaleza y Sociedades</th>
+            <th style="text-align: center; min-width: 96px;">De lo Humano y lo Comunitario</th>
+            ${showExactCol ? `<th style="text-align: center; min-width: 104px;">Promedio exacto<div class="eval-th-sub">${highPrec ? '6 dec. internas' : '3 decimales'}</div></th>` : ''}
+            ${showOfficialCol ? '<th style="text-align: center; min-width: 86px;">Promedio oficial</th>' : ''}
+            <th style="text-align: center; min-width: 112px;">Estado</th>
           </tr>
         </thead>
         <tbody id="evalGrupalTableBody">
@@ -6511,91 +7290,103 @@
       const num = resolveOfficialListNumber(s);
       const name = escapeHtml(resolveStudentDisplayName(s));
       const evalData = calculateStudentFullEvaluation(s.id, t);
-      const avg = evalData.trimesterAverage;
+      const lockState = getStudentAuthorizationLockState(s.id, t);
+      const honor = honorMap[String(s.id)] || null;
+
+      let exactSum = 0;
+      let officialSum = 0;
+      let all4AuthorizedValid = true;
+      let all4Complete = true;
+      let anyReviewNeeded = false;
 
       const subCells = EVAL_FIELDS.map(f => {
         const sub = evalData.subjects[f];
         const needsRev = Boolean(sub.scaleReview?.requiresReview);
-        const mainText = sub.isAuthorized
-          ? sub.displayGrade
-          : (sub.isComplete ? `${EvaluacionEngine.formatGrade(sub.finalGrade)} → ${sub.suggestedOfficialGrade}` : 'Pendiente');
-        const color = needsRev ? '#b45309' : (sub.isAuthorized ? '#1b7c4b' : (sub.isComplete ? 'var(--navy)' : 'var(--muted)'));
-        const tag = sub.isAuthorized
-          ? (needsRev ? '⚠️ Revisar' : `Exacta ${EvaluacionEngine.formatGrade(sub.exactAuthorizedGrade)}`)
-          : (sub.isComplete
-            ? (sub.isAdjusted ? 'Ajustada' : 'Ofic. sug.')
-            : (sub.isPartial ? `${EvaluacionEngine.formatGrade(sub.partialContribution)} pts (${sub.evaluatedWeightPct}%)` : 'Sin datos'));
+        if (needsRev) anyReviewNeeded = true;
+        if (!sub.isComplete) all4Complete = false;
+
+        const hasAuthValid = Boolean(sub.isAuthorized && !needsRev && sub.exactAuthorizedGrade !== null && sub.officialGrade !== null);
+        if (hasAuthValid) {
+          exactSum += Number(sub.exactAuthorizedGrade);
+          officialSum += Number(sub.officialGrade);
+        } else {
+          all4AuthorizedValid = false;
+        }
+
+        const exactNum = sub.isAuthorized && sub.exactAuthorizedGrade !== null
+          ? sub.exactAuthorizedGrade
+          : (sub.isComplete ? (sub.isAdjusted ? sub.manualAdjustment.adjustedGrade : sub.calculatedGrade) : null);
+        const exactTxt = exactNum !== null ? EvaluacionEngine.formatGrade(exactNum, 3) : 'Pend.';
+        const officialTxt = sub.isAuthorized ? sub.displayGrade : (sub.suggestedOfficialGrade !== null ? `Sug. ${sub.suggestedOfficialGrade}` : 'Pend.');
+        const color = needsRev ? '#b45309' : (sub.isAuthorized ? '#15803d' : (sub.isComplete ? 'var(--navy)' : 'var(--muted)'));
+
+        let cellInner = '';
+        if (displayMode === 'exact') {
+          cellInner = `<div>${exactTxt}${needsRev ? ' ⚠️' : ''}</div>` + (!sub.isAuthorized && sub.isComplete ? '<div class="eval-grupal-micro">Provisional</div>' : '');
+        } else if (displayMode === 'official') {
+          cellInner = `<div>${officialTxt}${needsRev ? ' ⚠️' : ''}</div>`;
+        } else {
+          cellInner = `<div>${officialTxt}${needsRev ? ' ⚠️' : ''}</div><div class="eval-grupal-micro">${exactTxt}</div>`;
+        }
+
         return `
-          <td style="text-align: center; font-weight: 800; color: ${color};" title="${escapeHtml(f)} · Exacta: ${sub.isComplete ? EvaluacionEngine.formatGrade(sub.calculatedGrade) : 'Pendiente'} · Oficial: ${sub.isAuthorized ? sub.displayGrade : (sub.suggestedOfficialGrade ?? 'Pendiente')}">
-            <div>${mainText}${needsRev ? ' ⚠️' : ''}</div>
-            <div class="eval-grupal-micro">${tag}</div>
+          <td style="text-align: center; font-weight: 800; color: ${color};" title="${escapeHtml(f)} · Exacta: ${exactTxt} · Oficial: ${officialTxt}">
+            ${cellInner}
           </td>
         `;
       }).join('');
 
-      const anyReviewNeeded = EVAL_FIELDS.some(f => evalData.subjects[f]?.scaleReview?.requiresReview);
-      let statusBadge = '<span class="eval-status-pill status-pending" style="font-size: 11px;">Pendiente</span>';
-      if (anyReviewNeeded) {
-        statusBadge = '<span class="eval-status-pill status-review" style="font-size: 11px;">⚠️ Requiere revisión</span>';
-      } else if (evalData.isAllAuthorized) {
-        statusBadge = '<span class="eval-status-pill status-completed" style="font-size: 11px;">Autorizado ✓</span>';
-      } else if (avg.isComplete) {
-        statusBadge = '<span class="eval-status-pill status-review" style="font-size: 11px;">Completo</span>';
+      const exactAvgVal = all4AuthorizedValid ? (exactSum / 4) : null;
+      const officialAvgVal = all4AuthorizedValid ? (officialSum / 4) : null;
+
+      let exactAvgHtml = '<span class="muted">Pendiente</span>';
+      if (exactAvgVal !== null) {
+        const displayExact = EvaluacionEngine.formatGrade(exactAvgVal, highPrec ? 6 : 3);
+        const fullExactTitle = `Precisión interna completa: ${EvaluacionEngine.formatGrade(exactAvgVal, 6)}`;
+        const medalHtml = honor
+          ? `<span class="eval-resumen-medal eval-medal-${honor.tierClass}" title="${escapeHtml(honor.label)} (${hrReport.statusLabel})${honor.isRealTie ? ' · Empate real pendiente de resolución docente' : ''} · ${fullExactTitle}">${honor.medal}</span>`
+          : '';
+        const tieTag = honor?.isRealTie
+          ? '<div class="eval-grupal-micro" style="color:#9a3412; font-weight:700;">Empate real</div>'
+          : (honor?.visualTieAt3 || honor?.visualTieResolved
+            ? `<div class="eval-grupal-micro" style="color:#0d8389;" title="${fullExactTitle}">${highPrec ? 'Precisión 6 dec.' : `6 dec: ${EvaluacionEngine.formatGrade(exactAvgVal, 6)}`}</div>`
+            : '');
+        exactAvgHtml = `<div class="eval-resumen-avg-wrap" title="${fullExactTitle}">${medalHtml}<b>${displayExact}</b></div>${tieTag}`;
+      } else if (all4Complete && !anyReviewNeeded) {
+        exactAvgHtml = '<span class="muted" style="font-size: 11px;" title="Los 4 campos deben estar autorizados para emitir promedio definitivo">Provisional</span>';
       }
 
-      const isExpanded = String(evalState.grupalExpandedStudentId || '') === String(s.id);
-      const percentages = evalState.config?.porcentajes?.[t] || { tareas: 50, examen: 30, conducta: 10, participacion: 10 };
+      const officialAvgHtml = officialAvgVal !== null
+        ? `<b>${EvaluacionEngine.formatGrade(officialAvgVal, 2)}</b>`
+        : (all4Complete && !anyReviewNeeded ? '<span class="muted" style="font-size: 11px;">Provisional</span>' : '<span class="muted">Pendiente</span>');
+
+      let statusBadge = '<span class="eval-status-pill status-pending" style="font-size: 11px;">Pendiente</span>';
+      if (lockState.isLocked) {
+        statusBadge = `<span class="eval-status-pill status-completed" style="font-size: 11px;">${lockState.isPublished ? '🔒 Publicada' : '🔒 Cerrada'}</span>`;
+      } else if (anyReviewNeeded) {
+        statusBadge = '<span class="eval-status-pill status-review" style="font-size: 11px;">⚠️ Revisar</span>';
+      } else if (all4AuthorizedValid) {
+        statusBadge = '<span class="eval-status-pill status-completed" style="font-size: 11px;">Autorizado ✓</span>';
+      } else if (all4Complete) {
+        statusBadge = '<span class="eval-status-pill status-review" style="font-size: 11px;">Provisional</span>';
+      }
 
       html += `
-        <tr>
-          <td class="eval-sticky-col" style="text-align: center; font-weight: 800; color: var(--navy);">${num < 10 ? '0' + num : num}</td>
-          <td class="eval-sticky-col" style="font-weight: 700; color: var(--navy);">${name}</td>
+        <tr class="eval-tr-student ${honor ? 'eval-tr-honor-' + honor.tierClass : ''}" data-student-id="${escapeHtml(String(s.id))}">
+          <td class="eval-sticky-col eval-sticky-no" style="text-align: center; font-weight: 800; color: var(--navy);">${num < 10 ? '0' + num : num}</td>
+          <td class="eval-sticky-col eval-sticky-name" style="font-weight: 700; color: var(--navy);">${name}</td>
           ${subCells}
-          <td style="text-align: center; font-weight: 900; color: var(--teal); font-size: 15px;">${avg.displayAverage}</td>
-          <td style="text-align: center;">${statusBadge}</td>
+          ${showExactCol ? `<td style="text-align: center; color: var(--navy); font-size: 14px;">${exactAvgHtml}</td>` : ''}
+          ${showOfficialCol ? `<td style="text-align: center; color: var(--teal); font-size: 14px;">${officialAvgHtml}</td>` : ''}
           <td style="text-align: center; white-space: nowrap;">
-            <button class="btn small" data-action="eval-toggle-grupal-breakdown" data-student-id="${s.id}" title="Ver desglose ponderado de los 4 campos">
-              ${isExpanded ? 'Ocultar' : 'Desglose'}
-            </button>
-            <button class="btn small" data-action="eval-open-individual" data-student-id="${s.id}" title="Abrir captura individual de este alumno">
-              Abrir
-            </button>
+            <div class="eval-resumen-status-cell">
+              ${statusBadge}
+              <button type="button" class="eval-discrete-detail-btn" data-action="eval-open-individual" data-student-id="${escapeHtml(String(s.id))}" title="Ver detalle y desglose completo de ${name}" aria-label="Ver detalle de ${name}">
+                🔎
+              </button>
+            </div>
           </td>
         </tr>
-        ${isExpanded ? `
-          <tr class="eval-grupal-detail-row">
-            <td colspan="9">
-              <div class="eval-grupal-breakdown-grid">
-                ${EVAL_FIELDS.map(f => {
-                  const sub = evalData.subjects[f];
-                  return `
-                    <div class="eval-grupal-breakdown-card">
-                      <div class="eval-grupal-breakdown-head">
-                        <b>${escapeHtml(f)}</b>
-                        <span class="badge">${(sub.mode || 'mixta').toUpperCase()}</span>
-                      </div>
-                      <div class="eval-breakdown-scroll">
-                        <table class="eval-weighted-table compact">
-                          <thead>
-                            <tr>
-                              <th>Rubro</th>
-                              <th class="eval-col-num">Ponderación</th>
-                              <th class="eval-col-num">Calif. obtenida</th>
-                              <th class="eval-col-num">% obtenido</th>
-                              <th class="eval-col-num">Aportación</th>
-                              <th>Origen / Estado</th>
-                            </tr>
-                          </thead>
-                          <tbody>${renderWeightedBreakdownRowsHtml(sub, percentages, { interactive: false, showZeroWeight: false })}</tbody>
-                        </table>
-                      </div>
-                    </div>
-                  `;
-                }).join('')}
-              </div>
-            </td>
-          </tr>
-        ` : ''}
       `;
     });
 
@@ -6604,74 +7395,234 @@
   }
 
   /**
-   * Conecta eventos de teclado en la matriz de captura rápida
+   * TÍTULO: Navegación tipo Excel, seguimiento de celda activa y pegado directo en la matriz grupal
+   * NOMBRE TÉCNICO: attachMatrixKeyboardNavigation
+   * FECHA DE CREACIÓN: 27/11/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+   *
+   * QUÉ HACE:
+   *   Conecta navegación rápida por teclado (Tab, Shift+Tab, Enter, Shift+Enter, Flechas,
+   *   Escape para cancelar edición sin borrar valor anterior), selección automática al enfocar,
+   *   resaltado de fila/columna/celda activa, salto automático de celdas bloqueadas o de solo
+   *   lectura, actualización en tiempo real en sitio y pegado directo de bloques desde Excel/Sheets
+   *   respetando estrictamente los IDs oficiales de las filas visibles.
+   * PARÁMETROS: @param {HTMLElement} container
+   * RESULTADO: @return {void}
+   * DEPENDENCIAS: highlightMatrixCell, applyGrupalRubricValue, refreshGrupalRowInPlace.
+   * HISTORIAL:
+   *   - 27/11/2026: Creación inicial básica.
+   *   - 05/12/2026 (Modificación funcional — Etapa 7B): Navegación Excel completa, distinción
+   *     navegación vs edición, Escape, crosshair visual, salto de bloqueadas y pegado directo seguro.
    */
   function attachMatrixKeyboardNavigation(container) {
-    const inputs = container.querySelectorAll('.eval-cell-input');
-    inputs.forEach(input => {
-      // Selección instantánea de texto al enfocar
-      input.addEventListener('focus', () => input.select());
+    const table = container.querySelector('#evalMatrixTable');
+    if (!table) return;
+    const allInputs = [...table.querySelectorAll('.eval-cell-input:not(:disabled)')];
 
-      // Navegación por teclado
+    const findEditableInput = (row, col) => {
+      return table.querySelector(`.eval-cell-input:not(:disabled)[data-row="${row}"][data-col="${col}"]`);
+    };
+
+    const moveFocus = (startRow, startCol, dRow, dCol, wrapHorizontal = false) => {
+      const rows = [...table.querySelectorAll('tbody tr.eval-tr-student')].length;
+      const cols = [...table.querySelectorAll('thead th.eval-th-col')].length || 4;
+      if (rows === 0 || cols === 0) return;
+
+      if (wrapHorizontal) {
+        const idx = allInputs.findIndex(el => parseInt(el.dataset.row, 10) === startRow && parseInt(el.dataset.col, 10) === startCol);
+        if (idx >= 0) {
+          const nextIdx = idx + (dCol > 0 ? 1 : -1);
+          if (nextIdx >= 0 && nextIdx < allInputs.length) {
+            allInputs[nextIdx].focus();
+          }
+        }
+        return;
+      }
+
+      let r = startRow + dRow;
+      let c = startCol + dCol;
+      while (r >= 0 && r < rows && c >= 0 && c < cols) {
+        const candidate = findEditableInput(r, c);
+        if (candidate) {
+          candidate.focus();
+          return;
+        }
+        r += dRow;
+        c += dCol;
+      }
+    };
+
+    const commitInputValue = (input) => {
+      if (input.dataset.cancelled === '1') {
+        input.dataset.cancelled = '0';
+        return;
+      }
+      const prevVal = input.dataset.prevValue ?? '';
+      const curVal = input.value.trim();
+      if (curVal === prevVal) return;
+
+      const studentId = input.dataset.studentId;
+      const field = input.dataset.field;
+      const criterion = input.dataset.criterion || 'examen';
+      const res = applyGrupalRubricValue(studentId, field, criterion, curVal, evalState.trimester);
+      if (!res.ok) {
+        if (typeof toast === 'function') toast(res.error, true);
+        input.value = prevVal;
+        return;
+      }
+      input.dataset.prevValue = curVal;
+      input.dataset.editing = 'false';
+      const tr = input.closest('tr');
+      refreshGrupalRowInPlace(tr, studentId, field, evalState.trimester);
+    };
+
+    allInputs.forEach(input => {
+      input.addEventListener('focus', () => {
+        input.dataset.prevValue = input.value.trim();
+        input.dataset.editing = 'false';
+        input.dataset.cancelled = '0';
+        const r = parseInt(input.dataset.row, 10);
+        const c = parseInt(input.dataset.col, 10);
+        highlightMatrixCell(table, r, c);
+        requestAnimationFrame(() => {
+          try { input.select(); } catch (_) {}
+        });
+      });
+
+      input.addEventListener('input', () => {
+        input.dataset.editing = 'true';
+      });
+
+      input.addEventListener('blur', () => {
+        commitInputValue(input);
+      });
+
       input.addEventListener('keydown', e => {
         const r = parseInt(input.dataset.row, 10);
         const c = parseInt(input.dataset.col, 10);
 
-        let targetR = r;
-        let targetC = c;
-
-        if (e.key === 'Enter' || e.key === 'ArrowDown') {
+        if (e.key === 'Escape') {
           e.preventDefault();
-          targetR = e.shiftKey ? r - 1 : r + 1;
-        } else if (e.key === 'ArrowUp') {
-          e.preventDefault();
-          targetR = r - 1;
-        } else if (e.key === 'Tab' || e.key === 'ArrowRight') {
-          if (e.key === 'Tab') e.preventDefault();
-          targetC = e.shiftKey ? c - 1 : c + 1;
-        } else if (e.key === 'ArrowLeft') {
-          e.preventDefault();
-          targetC = c - 1;
-        } else {
+          e.stopPropagation();
+          input.dataset.cancelled = '1';
+          input.value = input.dataset.prevValue ?? '';
+          input.dataset.editing = 'false';
+          try { input.select(); } catch (_) {}
           return;
         }
 
-        const nextInput = container.querySelector(`[data-row="${targetR}"][data-col="${targetC}"]`);
-        if (nextInput) {
-          nextInput.focus();
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          commitInputValue(input);
+          moveFocus(r, c, e.shiftKey ? -1 : 1, 0, false);
+          return;
+        }
+
+        if (e.key === 'Tab') {
+          e.preventDefault();
+          commitInputValue(input);
+          moveFocus(r, c, 0, e.shiftKey ? -1 : 1, true);
+          return;
+        }
+
+        if (e.key === 'ArrowDown') {
+          e.preventDefault();
+          commitInputValue(input);
+          moveFocus(r, c, 1, 0, false);
+          return;
+        }
+
+        if (e.key === 'ArrowUp') {
+          e.preventDefault();
+          commitInputValue(input);
+          moveFocus(r, c, -1, 0, false);
+          return;
+        }
+
+        if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+          const isEditing = input.dataset.editing === 'true';
+          const selStart = input.selectionStart;
+          const selEnd = input.selectionEnd;
+          const allSelected = (selStart === 0 && selEnd === input.value.length);
+          const atEdge = e.key === 'ArrowRight' ? (selEnd === input.value.length) : (selStart === 0);
+          if (!isEditing || allSelected || atEdge) {
+            e.preventDefault();
+            commitInputValue(input);
+            moveFocus(r, c, 0, e.key === 'ArrowRight' ? 1 : -1, false);
+          }
         }
       });
 
-      // Guardar cambio en celda (solicitando nueva autorización si el campo estaba autorizado)
-      input.addEventListener('change', () => {
-        const studentId = input.dataset.studentId;
-        const field = input.dataset.field;
-        const val = input.value.trim();
+      // Pegado directo de bloques desde Excel o Google Sheets respetando estrictamente las filas visibles
+      input.addEventListener('paste', e => {
+        const rawText = (e.clipboardData || window.clipboardData)?.getData('text') || '';
+        if (!rawText || (!rawText.includes('\n') && !rawText.includes('\t'))) return;
 
-        if (val === '') {
-          applyGradeEditWithReauthCheck(studentId, field, { manualExam: null });
-          input.className = 'eval-cell-input cell-empty';
-        } else {
-          const num = Number(val);
-          if (isNaN(num) || num < 0 || num > 10) {
-            if (typeof toast === 'function') toast('La calificación debe ser un número entre 0 y 10.');
-            input.value = '';
-            applyGradeEditWithReauthCheck(studentId, field, { manualExam: null });
-            input.className = 'eval-cell-input cell-empty';
-          } else {
-            applyGradeEditWithReauthCheck(studentId, field, { manualExam: num });
-            input.className = 'eval-cell-input' + (num === 0 ? ' cell-zero' : '');
-          }
+        e.preventDefault();
+        const startRow = parseInt(input.dataset.row, 10);
+        const startCol = parseInt(input.dataset.col, 10);
+        const lines = rawText.replace(/\r/g, '').split('\n').filter((line, idx, arr) => !(idx === arr.length - 1 && line === ''));
+        if (!lines.length) return;
+
+        let applied = 0;
+        let skippedInvalid = 0;
+        let skippedBlocked = 0;
+        const touchedRows = new Map();
+
+        lines.forEach((line, rOffset) => {
+          const cells = line.split('\t');
+          const targetRowIdx = startRow + rOffset;
+          const targetTr = table.querySelector(`tbody tr.eval-tr-student[data-row-idx="${targetRowIdx}"]`);
+          if (!targetTr) return;
+
+          cells.forEach((rawCell, cOffset) => {
+            const valStr = rawCell.trim().replace(',', '.');
+            if (valStr === '') return; // Las celdas vacías no se convierten en cero
+            const num = Number(valStr);
+            if (isNaN(num) || !isFinite(num) || num < 0 || num > 10) {
+              skippedInvalid++;
+              return;
+            }
+            const targetColIdx = startCol + cOffset;
+            const targetInput = findEditableInput(targetRowIdx, targetColIdx);
+            if (!targetInput) {
+              skippedBlocked++;
+              return;
+            }
+            const sId = targetInput.dataset.studentId;
+            const f = targetInput.dataset.field;
+            const crit = targetInput.dataset.criterion || 'examen';
+            const res = applyGrupalRubricValue(sId, f, crit, num, evalState.trimester);
+            if (res.ok) {
+              targetInput.value = String(num);
+              targetInput.dataset.prevValue = String(num);
+              applied++;
+              touchedRows.set(`${sId}|${f}`, { tr: targetTr, studentId: sId, field: f });
+            } else {
+              skippedBlocked++;
+            }
+          });
+        });
+
+        touchedRows.forEach(({ tr, studentId, field }) => {
+          refreshGrupalRowInPlace(tr, studentId, field, evalState.trimester);
+        });
+
+        if (typeof toast === 'function') {
+          let msg = `✓ ${applied} calificación(es) pegada(s) correctamente.`;
+          if (skippedInvalid > 0) msg += ` (${skippedInvalid} valor(es) fuera de 0–10 omitidos)`;
+          if (skippedBlocked > 0) msg += ` (${skippedBlocked} celda(s) bloqueadas o de solo lectura omitidas)`;
+          toast(msg, skippedInvalid > 0 && applied === 0);
         }
-        if (evalState.grupalSubview === 'criterios') {
-          renderCapturaGrupal();
-        } else {
-          updateGrupalAuthorizeButtonUI(getStudentsList(), evalState.trimester);
-        }
-        if (String(evalState.indStudentId || '') === String(studentId || '')) {
-          renderCapturaIndividual();
-        }
-        renderTrackingPanel();
+      });
+    });
+
+    // Permitir resaltar fila/columna también al hacer clic en cualquier celda de datos (aunque sea solo lectura)
+    table.querySelectorAll('tbody td.eval-td-cell').forEach(td => {
+      td.addEventListener('click', () => {
+        const r = parseInt(td.dataset.rowIdx, 10);
+        const c = parseInt(td.dataset.colIdx, 10);
+        highlightMatrixCell(table, r, c);
       });
     });
   }
@@ -9717,13 +10668,70 @@
   }
 
   /**
-   * Modal de Pegado Masivo: Apertura, previsualización y aplicación
+   * TÍTULO: Construcción de destinos dinámicos para Pegado Masivo validado
+   * NOMBRE TÉCNICO: openPasteModal
+   * FECHA DE CREACIÓN: 27/11/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+   *
+   * QUÉ HACE:
+   *   Abre el modal de pegado masivo poblando dinámicamente los rubros activos del campo
+   *   seleccionado, el bloque completo de rubros y la matriz de 4 exámenes, advirtiendo si
+   *   existen filtros activos para evitar desplazamientos de alumnos.
+   * RESULTADO: @return {void}
+   * DEPENDENCIAS: evalState, CRITERIOS_CATALOGO, EVAL_FIELDS.
+   * HISTORIAL:
+   *   - 27/11/2026: Creación inicial.
+   *   - 05/12/2026 (Modificación funcional — Etapa 7B): Soporte para todos los rubros activos,
+   *     identificación estricta por número oficial de lista e ID y advertencia ante filtros activos.
    */
   function openPasteModal() {
     const modal = document.getElementById('evalPasteModal');
+    const targetSelect = document.getElementById('evalPasteFieldSelect');
+    const previewBox = document.getElementById('evalPastePreviewBox');
+    const applyBtn = document.getElementById('evalBtnApplyPaste');
+    if (previewBox) { previewBox.innerHTML = ''; previewBox.style.display = 'none'; }
+    if (applyBtn) applyBtn.disabled = true;
+
+    if (targetSelect) {
+      const t = evalState.trimester;
+      const subj = evalState.grupalSubject || 'Lenguajes';
+      const pcts = evalState.config?.porcentajes?.[t] || {};
+      const activeCriteria = CRITERIOS_CATALOGO.filter(c => (pcts[c.id] || 0) > 0);
+      const opts = [
+        `<option value="field-all-rubrics">Todos los rubros activos de ${escapeHtml(subj)} (${activeCriteria.map(c => c.nombre).join(' / ')})</option>`,
+        ...activeCriteria.map(c => `<option value="rubric::${escapeHtml(subj)}::${escapeHtml(c.id)}">${escapeHtml(c.nombre)} (${pcts[c.id]}%) · ${escapeHtml(subj)}</option>`),
+        `<option value="all-exams">Examen escrito de los 4 campos (4 columnas)</option>`,
+        ...EVAL_FIELDS.map(f => `<option value="${escapeHtml(f)}">Examen escrito · ${escapeHtml(f)}</option>`)
+      ];
+      targetSelect.innerHTML = opts.join('');
+      if (evalState.grupalQuickRubric === 'examen-4-campos') {
+        targetSelect.value = 'all-exams';
+      } else if (evalState.grupalQuickRubric && evalState.grupalQuickRubric !== 'all') {
+        const wanted = `rubric::${subj}::${evalState.grupalQuickRubric}`;
+        if ([...targetSelect.options].some(o => o.value === wanted)) targetSelect.value = wanted;
+      } else {
+        targetSelect.value = 'field-all-rubrics';
+      }
+    }
+
     if (modal) {
       modal.style.display = 'flex';
       modal.classList.remove('hidden-control');
+      const body = modal.querySelector('.eval-modal-body');
+      let warn = document.getElementById('evalPasteFilterWarning');
+      const hasFilters = Boolean((evalState.grupalSearch || '').trim() || (evalState.grupalStatusFilter && evalState.grupalStatusFilter !== 'all') || (evalState.grupalMode && evalState.grupalMode !== 'all'));
+      if (body && hasFilters) {
+        if (!warn) {
+          warn = document.createElement('div');
+          warn.id = 'evalPasteFilterWarning';
+          warn.className = 'eval-pending-criteria-banner';
+          body.insertBefore(warn, body.firstChild);
+        }
+        warn.innerHTML = '⚠️ <b>Filtros activos detectados:</b> El pegado masivo siempre asigna las calificaciones según el <b>padrón oficial completo (No. de lista 01 al último)</b> o mediante columna explícita <code>No.Lista[TAB]Calificación</code> para evitar desplazar calificaciones a alumnos incorrectos.';
+        warn.style.display = 'block';
+      } else if (warn) {
+        warn.style.display = 'none';
+      }
     }
   }
 
@@ -9735,8 +10743,114 @@
     }
   }
 
+  /**
+   * TÍTULO: Análisis y validación previa de bloque pegado por número oficial de lista e ID
+   * NOMBRE TÉCNICO: parseValidatedPasteRows
+   * FECHA DE CREACIÓN: 05/12/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+   *
+   * QUÉ HACE:
+   *   Analiza filas pegadas desde Excel/Google Sheets, soporta mapeo explícito por columna
+   *   inicial de No. Lista (cuando existe) o por orden oficial completo, y valida cada valor 0–10.
+   * PARÁMETROS: @param {string} rawText @param {string} targetSpec @param {number} trimester
+   * RESULTADO: @return {{ rows: Array, validCells: number, invalidCells: number, targets: Array, matchedByListNum: boolean }}
+   * DEPENDENCIAS: getStudentsList, resolveOfficialListNumber, CRITERIOS_CATALOGO, EVAL_FIELDS.
+   * HISTORIAL:
+   *   - 05/12/2026 (Modificación funcional — Etapa 7B): Creación inicial.
+   */
+  function parseValidatedPasteRows(rawText, targetSpec, trimester = evalState.trimester) {
+    const t = trimester;
+    const subj = evalState.grupalSubject || 'Lenguajes';
+    const pcts = evalState.config?.porcentajes?.[t] || {};
+    const activeCriteria = CRITERIOS_CATALOGO.filter(c => (pcts[c.id] || 0) > 0);
+
+    let targets = [];
+    if (targetSpec === 'all-exams') {
+      targets = EVAL_FIELDS.map(f => ({ field: f, criterion: 'examen', label: `Examen ${f}` }));
+    } else if (targetSpec === 'field-all-rubrics') {
+      targets = activeCriteria.map(c => ({ field: subj, criterion: c.id, label: c.nombre }));
+    } else if (String(targetSpec || '').startsWith('rubric::')) {
+      const parts = String(targetSpec).split('::');
+      const f = parts[1] || subj;
+      const cId = parts[2] || 'examen';
+      const cObj = CRITERIOS_CATALOGO.find(c => c.id === cId);
+      targets = [{ field: f, criterion: cId, label: cObj ? cObj.nombre : cId }];
+    } else {
+      targets = [{ field: targetSpec || subj, criterion: 'examen', label: `Examen ${targetSpec || subj}` }];
+    }
+
+    const students = [...getStudentsList()].sort((a, b) => resolveOfficialListNumber(a) - resolveOfficialListNumber(b));
+    const byListNum = new Map();
+    students.forEach(s => byListNum.set(resolveOfficialListNumber(s), s));
+
+    const rawLines = String(rawText || '').replace(/\r/g, '').split('\n').filter((l, idx, arr) => !(idx === arr.length - 1 && l.trim() === ''));
+    const splitLines = rawLines.map(l => l.split('\t').map(c => c.trim()));
+
+    // Detectar si la primera columna contiene números oficiales de lista explícitos (cuando hay exactamente targets.length + 1 columnas)
+    const matchedByListNum = splitLines.length > 0 && splitLines.every(cols => {
+      if (cols.length !== targets.length + 1) return false;
+      const firstClean = cols[0].replace(/^#/, '').replace(/\.$/, '').trim();
+      if (!/^\d{1,2}$/.test(firstClean)) return false;
+      return byListNum.has(parseInt(firstClean, 10));
+    });
+
+    let validCells = 0;
+    let invalidCells = 0;
+    const rows = [];
+
+    splitLines.forEach((cols, idx) => {
+      let student = null;
+      let valCols = cols;
+      if (matchedByListNum) {
+        const listNum = parseInt(cols[0].replace(/^#/, '').replace(/\.$/, '').trim(), 10);
+        student = byListNum.get(listNum) || null;
+        valCols = cols.slice(1);
+      } else {
+        student = students[idx] || null;
+      }
+
+      if (!student) {
+        rows.push({ student: null, listNum: idx + 1, cells: [], status: 'Sin alumno correspondiente' });
+        return;
+      }
+
+      const lockState = getStudentAuthorizationLockState(student.id, t);
+      const parsedCells = targets.map((tgt, cIdx) => {
+        const raw = (valCols[cIdx] ?? '').trim().replace(',', '.');
+        if (raw === '') return { target: tgt, raw: '', value: null, status: 'empty' };
+        const num = Number(raw);
+        if (isNaN(num) || !isFinite(num) || num < 0 || num > 10) {
+          invalidCells++;
+          return { target: tgt, raw, value: null, status: 'invalid' };
+        }
+        const fData = getStudentFieldData(student.id, tgt.field, t);
+        const mode = fData.mode || 'mixta';
+        if (lockState.isLocked) {
+          return { target: tgt, raw, value: num, status: 'locked' };
+        }
+        if (mode === 'asistida' && tgt.criterion !== 'examen') {
+          return { target: tgt, raw, value: num, status: 'readonly_asistida' };
+        }
+        validCells++;
+        return { target: tgt, raw, value: num, status: 'valid' };
+      });
+
+      rows.push({
+        student,
+        studentId: String(student.id),
+        listNum: resolveOfficialListNumber(student),
+        name: resolveStudentDisplayName(student),
+        isLocked: lockState.isLocked,
+        cells: parsedCells
+      });
+    });
+
+    return { rows, validCells, invalidCells, targets, matchedByListNum };
+  }
+
   function previewPaste() {
     const textarea = document.getElementById('evalPasteTextarea');
+    const targetSelect = document.getElementById('evalPasteFieldSelect');
     const previewBox = document.getElementById('evalPastePreviewBox');
     const applyBtn = document.getElementById('evalBtnApplyPaste');
     if (!textarea || !previewBox) return;
@@ -9747,37 +10861,46 @@
       return;
     }
 
-    const lines = text.split(/\r?\n/).map(l => l.split('\t').map(c => c.trim()));
-    const rawStudents = getStudentsList();
-    const students = [...rawStudents].sort((a, b) => resolveOfficialListNumber(a) - resolveOfficialListNumber(b));
+    const parsed = parseValidatedPasteRows(text, targetSelect?.value || 'field-all-rubrics', evalState.trimester);
 
-    let validCount = 0;
-    let previewHtml = `<table style="width: 100%; border-collapse: collapse; font-size: 11px;">
-      <thead><tr style="border-bottom: 1px solid var(--line);"><th style="text-align: left;">No. Alumno</th><th>Valores detectados</th><th>Estado</th></tr></thead><tbody>`;
+    let previewHtml = `
+      <div style="font-size: 11px; margin-bottom: 6px; color: var(--navy);">
+        <b>Identificación:</b> ${parsed.matchedByListNum ? 'Por número oficial de lista explícito + ID' : 'Por orden oficial de lista completo (01 en adelante) + ID'} ·
+        <span style="color:#15803d;"><b>${parsed.validCells}</b> válidas</span>${parsed.invalidCells > 0 ? ` · <span style="color:#b91c1c;"><b>${parsed.invalidCells}</b> inválidas</span>` : ''}
+      </div>
+      <table style="width: 100%; border-collapse: collapse; font-size: 11px;">
+        <thead>
+          <tr style="border-bottom: 1px solid var(--line);">
+            <th style="text-align: left;">No. / Alumno</th>
+            ${parsed.targets.map(tgt => `<th style="text-align: center;">${escapeHtml(tgt.label)}</th>`).join('')}
+            <th style="text-align: right;">Validación</th>
+          </tr>
+        </thead>
+        <tbody>
+    `;
 
-    lines.slice(0, 35).forEach((row, idx) => {
-      const s = students[idx];
-      const num = s ? resolveOfficialListNumber(s) : idx + 1;
-      const name = s ? escapeHtml(resolveStudentDisplayName(s)) : '—';
-      const val = row[0];
-
-      let status = '<span style="color: #1b7c4b;">Válido</span>';
-      if (val === '' || val === undefined) {
-        status = '<span style="color: var(--muted);">Vacío (sin cambio)</span>';
-      } else {
-        const numVal = Number(val);
-        if (isNaN(numVal) || numVal < 0 || numVal > 10) {
-          status = '<span style="color: #a32929;">Inválido (no numérico / fuera de rango)</span>';
-        } else {
-          validCount++;
-        }
+    parsed.rows.forEach(r => {
+      if (!r.student) {
+        previewHtml += `<tr style="border-bottom: 1px solid #f1f5f8;"><td>#${r.listNum}</td><td colspan="${parsed.targets.length}" style="text-align:center;">—</td><td style="text-align:right; color:#b91c1c;">Sin alumno</td></tr>`;
+        return;
       }
+      const hasInvalid = r.cells.some(c => c.status === 'invalid');
+      const hasValid = r.cells.some(c => c.status === 'valid');
+      const hasReadonly = r.cells.some(c => c.status === 'readonly_asistida');
+      let stHtml = '<span style="color: var(--muted);">Sin cambios</span>';
+      if (r.isLocked) stHtml = '<span style="color:#64748b;">🔒 Bloqueada</span>';
+      else if (hasInvalid) stHtml = '<span style="color:#b91c1c;">Valor fuera de 0–10</span>';
+      else if (hasValid && hasReadonly) stHtml = '<span style="color:#b45309;">Parcial (Asistida omite auto)</span>';
+      else if (hasValid) stHtml = '<span style="color:#15803d;">Válido ✓</span>';
+      else if (hasReadonly) stHtml = '<span style="color:#b45309;">Omitido (Asistida)</span>';
 
-      previewHtml += `<tr style="border-bottom: 1px solid #f1f5f8;">
-        <td><b>${num < 10 ? '0' + num : num}.</b> ${name}</td>
-        <td style="text-align: center; font-weight: 700;">${val !== '' ? val : '—'}</td>
-        <td style="text-align: right;">${status}</td>
-      </tr>`;
+      previewHtml += `
+        <tr style="border-bottom: 1px solid #f1f5f8;">
+          <td><b>${r.listNum < 10 ? '0' + r.listNum : r.listNum}.</b> ${escapeHtml(r.name)}</td>
+          ${r.cells.map(c => `<td style="text-align: center; font-weight: 700; color: ${c.status === 'invalid' ? '#b91c1c' : (c.status === 'valid' ? 'var(--navy)' : 'var(--muted)')};">${c.raw !== '' ? escapeHtml(c.raw) : '—'}</td>`).join('')}
+          <td style="text-align: right;">${stHtml}</td>
+        </tr>
+      `;
     });
 
     previewHtml += '</tbody></table>';
@@ -9785,7 +10908,7 @@
     previewBox.style.display = 'block';
 
     if (applyBtn) {
-      applyBtn.disabled = validCount === 0;
+      applyBtn.disabled = parsed.validCells === 0;
     }
   }
 
@@ -9794,56 +10917,360 @@
     const targetSelect = document.getElementById('evalPasteFieldSelect');
     if (!textarea || !targetSelect) return;
 
-    const lines = textarea.value.trim().split(/\r?\n/).map(l => l.split('\t').map(c => c.trim()));
-    const rawStudents = getStudentsList();
-    const students = [...rawStudents].sort((a, b) => resolveOfficialListNumber(a) - resolveOfficialListNumber(b));
-    const targetField = targetSelect.value;
     const t = evalState.trimester;
+    const parsed = parseValidatedPasteRows(textarea.value.trim(), targetSelect.value, t);
 
     let appliedCount = 0;
     let skippedClosedCount = 0;
+    let skippedReadonlyCount = 0;
 
-    lines.slice(0, 35).forEach((row, idx) => {
-      const s = students[idx];
-      if (!s) return;
-
-      const cStatus = getStudentClosureStatus(s.id, t);
-      if (cStatus && cStatus.isClosed) {
+    parsed.rows.forEach(r => {
+      if (!r.student) return;
+      if (r.isLocked) {
         skippedClosedCount++;
         return;
       }
-
-      if (targetField === 'all-exams') {
-        EVAL_FIELDS.forEach((f, cIdx) => {
-          const val = row[cIdx];
-          if (val !== undefined && val !== '') {
-            const num = Number(val);
-            if (!isNaN(num) && num >= 0 && num <= 10) {
-              setStudentFieldData(s.id, f, { manualExam: num }, t);
-              appliedCount++;
-            }
-          }
-        });
-      } else {
-        const val = row[0];
-        if (val !== undefined && val !== '') {
-          const num = Number(val);
-          if (!isNaN(num) && num >= 0 && num <= 10) {
-            setStudentFieldData(s.id, targetField, { manualExam: num }, t);
-            appliedCount++;
-          }
+      r.cells.forEach(c => {
+        if (c.status === 'readonly_asistida') {
+          skippedReadonlyCount++;
+          return;
         }
-      }
+        if (c.status !== 'valid') return;
+        const res = applyGrupalRubricValue(r.studentId, c.target.field, c.target.criterion, c.value, t);
+        if (res.ok) appliedCount++;
+      });
     });
 
     closePasteModal();
     renderCapturaGrupal();
-    let msg = `${appliedCount} calificaciones aplicadas correctamente.`;
-    if (skippedClosedCount > 0) {
-      msg += ` (${skippedClosedCount} alumno(s) omitido(s) por tener evaluación cerrada 🔒)`;
-    }
+    renderCapturaIndividual();
+    renderCalculoPreliminar();
+    renderTrackingPanel();
+
+    let msg = `✓ ${appliedCount} calificación(es) aplicadas correctamente por ID oficial.`;
+    if (skippedReadonlyCount > 0) msg += ` (${skippedReadonlyCount} omitida(s) en modalidad Asistida)`;
+    if (skippedClosedCount > 0) msg += ` (${skippedClosedCount} alumno(s) con evaluación bloqueada omitidos 🔒)`;
     if (typeof toast === 'function') {
       toast(msg);
+    }
+  }
+
+  /**
+   * TÍTULO: Obtención de metadatos institucionales reales para impresión docente
+   * NOMBRE TÉCNICO: getPrintInstitutionalMetadata
+   * FECHA DE CREACIÓN: 05/12/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+   *
+   * QUÉ HACE:
+   *   Recupera escuela, ciclo escolar, grado/grupo, trimestre, docente y fecha de impresión
+   *   desde la configuración institucional y sesión activa sin duplicar ni fijar valores rígidos.
+   * PARÁMETROS: @param {number} [trimester]
+   * RESULTADO: @return {Object}
+   * DEPENDENCIAS: window.state, evalState, getNormalizedAcademicScope, getTodayCancunDate.
+   * HISTORIAL:
+   *   - 05/12/2026 (Modificación funcional — Etapa 7B): Creación inicial.
+   */
+  function getPrintInstitutionalMetadata(trimester = evalState.trimester) {
+    const appCfg = (typeof window !== 'undefined' && window.state && window.state.config) ? window.state.config : {};
+    const appUser = (typeof window !== 'undefined' && window.state && window.state.user) ? window.state.user : {};
+    const scope = getNormalizedAcademicScope();
+
+    const schoolName = String(appCfg.escuela || appCfg.nombreEscuela || appCfg.schoolName || evalState.config?.escuela || 'Institución Educativa').trim();
+    const cicloEscolar = String(appCfg.cicloEscolar || evalState.config?.cicloEscolar || scope.cicloEscolar || '').trim();
+    const gradoGrupo = String(appCfg.gradoGrupo || evalState.config?.grupo || scope.grupo || '').trim();
+    const docenteName = String(appCfg.docente || appCfg.nombreDocente || appUser.nombre || appUser.name || appUser.username || 'Docente titular').trim();
+    const printDate = getTodayCancunDate();
+    const tLabel = trimester === 1 ? 'Primer Trimestre' : (trimester === 2 ? 'Segundo Trimestre' : 'Tercer Trimestre');
+
+    return {
+      schoolName,
+      cicloEscolar,
+      gradoGrupo,
+      docenteName,
+      trimester,
+      trimesterLabel: tLabel,
+      printDate
+    };
+  }
+
+  /**
+   * TÍTULO: Generación del documento HTML imprimible de lista de calificaciones (Carta)
+   * NOMBRE TÉCNICO: renderPrintSheetHtml
+   * FECHA DE CREACIÓN: 05/12/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+   *
+   * QUÉ HACE:
+   *   Construye el reporte oficial de uso interno docente con encabezado institucional, lista
+   *   ordenada de alumnos, calificaciones exactas (3 decimales), oficiales o ambas, medallas
+   *   del Cuadro de Honor (respetando empates reales), indicador provisional/definitivo y leyenda
+   *   de uso interno docente optimizado para 35 alumnos en tamaño carta vertical u horizontal.
+   * PARÁMETROS: @param {number} [trimester] @param {Object} [cfgOverride]
+   * RESULTADO: @return {string} HTML del documento imprimible.
+   * DEPENDENCIAS: getPrintInstitutionalMetadata, getStudentsList, calculateStudentFullEvaluation, buildHonorRollLookupMap.
+   * HISTORIAL:
+   *   - 05/12/2026 (Modificación funcional — Etapa 7B): Creación inicial.
+   */
+  function renderPrintSheetHtml(trimester = evalState.trimester, cfgOverride = null) {
+    const t = trimester;
+    const pCfg = Object.assign({}, evalState.printConfig, cfgOverride || {});
+    const meta = getPrintInstitutionalMetadata(t);
+    const students = [...getStudentsList()].sort((a, b) => resolveOfficialListNumber(a) - resolveOfficialListNumber(b));
+    const { report: hrReport, byStudentId: honorMap } = buildHonorRollLookupMap(t);
+
+    const gradeType = pCfg.gradeType || 'both'; // 'exact' | 'official' | 'both'
+    const showTop3 = pCfg.showTop3 !== false;
+    const orientation = pCfg.orientation === 'landscape' ? 'landscape' : 'portrait';
+
+    const allClosed = students.length > 0 && students.every(s => getStudentAuthorizationLockState(s.id, t).isLocked);
+    const reportStatusLabel = allClosed ? 'RESULTADOS DEFINITIVOS' : 'RESULTADOS PROVISIONALES';
+    const isDense = students.length >= 28;
+
+    const showExact = gradeType === 'exact' || gradeType === 'both';
+    const showOfficial = gradeType === 'official' || gradeType === 'both';
+
+    const rowsHtml = students.map(s => {
+      const num = resolveOfficialListNumber(s);
+      const name = escapeHtml(resolveStudentDisplayName(s));
+      const evalData = calculateStudentFullEvaluation(s.id, t);
+      const honor = showTop3 ? (honorMap[String(s.id)] || null) : null;
+
+      let exactSum = 0;
+      let officialSum = 0;
+      let all4Valid = true;
+
+      const fieldTds = EVAL_FIELDS.map(f => {
+        const sub = evalData.subjects[f];
+        const needsRev = Boolean(sub.scaleReview?.requiresReview);
+        const valid = Boolean(sub.isAuthorized && !needsRev && sub.exactAuthorizedGrade !== null && sub.officialGrade !== null);
+        if (valid) {
+          exactSum += Number(sub.exactAuthorizedGrade);
+          officialSum += Number(sub.officialGrade);
+        } else {
+          all4Valid = false;
+        }
+        const exVal = sub.isAuthorized && sub.exactAuthorizedGrade !== null
+          ? EvaluacionEngine.formatGrade(sub.exactAuthorizedGrade, 3)
+          : (sub.isComplete ? EvaluacionEngine.formatGrade(sub.isAdjusted ? sub.manualAdjustment.adjustedGrade : sub.calculatedGrade, 3) : 'Pend.');
+        const ofVal = sub.isAuthorized ? sub.displayGrade : (sub.suggestedOfficialGrade !== null ? `${sub.suggestedOfficialGrade}*` : 'Pend.');
+
+        if (gradeType === 'exact') {
+          return `<td class="p-num">${exVal}</td>`;
+        }
+        if (gradeType === 'official') {
+          return `<td class="p-num"><b>${ofVal}</b></td>`;
+        }
+        return `<td class="p-num"><b>${ofVal}</b> <span class="p-sub">(${exVal})</span></td>`;
+      }).join('');
+
+      const exactAvgStr = all4Valid ? EvaluacionEngine.formatGrade(exactSum / 4, 3) : 'Pend.';
+      const officialAvgStr = all4Valid ? EvaluacionEngine.formatGrade(officialSum / 4, 2) : 'Pend.';
+      const medalHtml = honor
+        ? `<span class="p-medal" title="${escapeHtml(honor.label)}${honor.isRealTie ? ' (Empate real)' : ''}">${honor.medal}</span> `
+        : '';
+      const tieTag = honor?.isRealTie ? ' <span class="p-tie-note">(Empate)</span>' : '';
+
+      return `
+        <tr class="${honor ? 'p-row-honor' : ''}">
+          <td class="p-no">${num < 10 ? '0' + num : num}</td>
+          <td class="p-name">${name}</td>
+          ${fieldTds}
+          ${showExact ? `<td class="p-num p-avg">${medalHtml}<b>${exactAvgStr}</b>${tieTag}</td>` : ''}
+          ${showOfficial ? `<td class="p-num p-avg-off">${!showExact ? medalHtml : ''}<b>${officialAvgStr}</b>${!showExact ? tieTag : ''}</td>` : ''}
+        </tr>
+      `;
+    }).join('');
+
+    return `
+      <div class="eval-print-sheet is-${orientation} ${isDense ? 'is-dense-35' : ''}" data-orientation="${orientation}" data-grade-type="${escapeHtml(gradeType)}">
+        <header class="eval-print-header">
+          <div class="eval-print-header-main">
+            <div class="eval-print-school">${escapeHtml(meta.schoolName)}</div>
+            <div class="eval-print-title">Lista de Calificaciones · ${escapeHtml(meta.trimesterLabel)}</div>
+          </div>
+          <div class="eval-print-status-tag ${allClosed ? 'is-definitive' : 'is-provisional'}">
+            ${reportStatusLabel}
+          </div>
+        </header>
+
+        <div class="eval-print-meta-grid">
+          <div><b>Ciclo escolar:</b> ${escapeHtml(meta.cicloEscolar)}</div>
+          <div><b>Grado y grupo:</b> ${escapeHtml(meta.gradoGrupo)}</div>
+          <div><b>Docente:</b> ${escapeHtml(meta.docenteName)}</div>
+          <div><b>Fecha de impresión:</b> ${escapeHtml(meta.printDate)}</div>
+          <div><b>Alumnos en lista:</b> ${students.length}</div>
+          <div><b>Cuadro de Honor:</b> ${escapeHtml(hrReport.statusLabel)}${hrReport.hasUnresolvedTop3Tie ? ' (con empate real)' : ''}</div>
+        </div>
+
+        <table class="eval-print-table">
+          <thead>
+            <tr>
+              <th class="p-no">No.</th>
+              <th class="p-name">Nombre del alumno</th>
+              <th class="p-num">Lenguajes</th>
+              <th class="p-num">Saberes y P. C.</th>
+              <th class="p-num">Ética, Nat. y Soc.</th>
+              <th class="p-num">De lo Hum. y Com.</th>
+              ${showExact ? '<th class="p-num">Prom. exacto</th>' : ''}
+              ${showOfficial ? '<th class="p-num">Prom. oficial</th>' : ''}
+            </tr>
+          </thead>
+          <tbody>
+            ${rowsHtml}
+          </tbody>
+        </table>
+
+        <footer class="eval-print-footer">
+          <span>Uso interno docente · Carpeta Académica · No publicado en Portal Familiar.</span>
+          <span>${gradeType === 'both' ? 'Formato: Oficial (Exacta a 3 dec.) · *Sugerida sin autorizar' : (gradeType === 'exact' ? 'Calificaciones exactas a 3 decimales (clasificación interna con precisión completa)' : 'Calificaciones oficiales escala 5–10 · *Sugerida sin autorizar')}</span>
+        </footer>
+      </div>
+    `;
+  }
+
+  /**
+   * TÍTULO: Creación y apertura de ventana de configuración y vista previa de impresión
+   * NOMBRE TÉCNICO: openPrintListModal
+   * FECHA DE CREACIÓN: 05/12/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+   *
+   * QUÉ HACE:
+   *   Monta (si no existe) y abre la ventana de configuración de impresión en Resumen general,
+   *   ofreciendo selección de tipo de calificaciones (exactas 3 dec., oficiales, ambas), medallas
+   *   del Top 3, orientación vertical/horizontal, tamaño carta y vista previa interactiva.
+   * RESULTADO: @return {void}
+   * DEPENDENCIAS: evalState, updatePrintModalPreview.
+   * HISTORIAL:
+   *   - 05/12/2026 (Modificación funcional — Etapa 7B): Creación inicial.
+   */
+  function openPrintListModal() {
+    let modal = document.getElementById('evalPrintListModal');
+    if (!modal) {
+      modal = document.createElement('div');
+      modal.id = 'evalPrintListModal';
+      modal.className = 'eval-modal-backdrop';
+      modal.style.display = 'none';
+      modal.innerHTML = `
+        <div class="eval-modal-dialog eval-print-modal-dialog">
+          <div class="eval-modal-header">
+            <h3>🖨️ Imprimir lista de calificaciones</h3>
+            <button type="button" class="eval-modal-close" data-action="eval-close-print-modal" aria-label="Cerrar">&times;</button>
+          </div>
+          <div class="eval-modal-body eval-print-modal-body">
+            <div class="eval-print-controls-panel">
+              <div class="eval-print-control-group">
+                <label for="evalPrintGradeType">Tipo de calificaciones:</label>
+                <select id="evalPrintGradeType" class="input compact-input">
+                  <option value="both">Ambas (Oficiales y Exactas 3 dec.)</option>
+                  <option value="exact">Exactas con tres decimales</option>
+                  <option value="official">Oficiales (escala 5–10)</option>
+                </select>
+              </div>
+              <div class="eval-print-control-group">
+                <label for="evalPrintOrientation">Orientación (Tamaño Carta):</label>
+                <select id="evalPrintOrientation" class="input compact-input">
+                  <option value="portrait">Vertical (Carta · 21.6 × 27.9 cm)</option>
+                  <option value="landscape">Horizontal (Carta · 27.9 × 21.6 cm)</option>
+                </select>
+              </div>
+              <div class="eval-print-control-group eval-print-check-group">
+                <label class="eval-print-checkbox-label">
+                  <input type="checkbox" id="evalPrintShowTop3" checked>
+                  <span>Identificar los primeros tres lugares (🥇 🥈 🥉)</span>
+                </label>
+                <span class="muted" style="font-size: 11px;">Papel: Tamaño Carta · Uso interno docente (no se publica en Portal Familiar).</span>
+              </div>
+            </div>
+            <div class="eval-print-preview-stage" id="evalPrintPreviewStage">
+              <!-- Vista previa en vivo de la hoja tamaño carta -->
+            </div>
+          </div>
+          <div class="eval-modal-footer">
+            <button type="button" class="btn" data-action="eval-close-print-modal">Cerrar</button>
+            <button type="button" class="btn primary" data-action="eval-execute-print-list">🖨️ Imprimir / Guardar PDF</button>
+          </div>
+        </div>
+      `;
+      document.body.appendChild(modal);
+
+      modal.querySelector('#evalPrintGradeType')?.addEventListener('change', e => {
+        evalState.printConfig.gradeType = e.target.value || 'both';
+        updatePrintModalPreview();
+      });
+      modal.querySelector('#evalPrintOrientation')?.addEventListener('change', e => {
+        evalState.printConfig.orientation = e.target.value === 'landscape' ? 'landscape' : 'portrait';
+        updatePrintModalPreview();
+      });
+      modal.querySelector('#evalPrintShowTop3')?.addEventListener('change', e => {
+        evalState.printConfig.showTop3 = Boolean(e.target.checked);
+        updatePrintModalPreview();
+      });
+    }
+
+    const gradeSel = document.getElementById('evalPrintGradeType');
+    const oriSel = document.getElementById('evalPrintOrientation');
+    const top3Chk = document.getElementById('evalPrintShowTop3');
+    if (gradeSel) gradeSel.value = evalState.printConfig.gradeType || 'both';
+    if (oriSel) oriSel.value = evalState.printConfig.orientation || 'portrait';
+    if (top3Chk) top3Chk.checked = evalState.printConfig.showTop3 !== false;
+
+    updatePrintModalPreview();
+    modal.style.display = 'flex';
+  }
+
+  function closePrintListModal() {
+    const modal = document.getElementById('evalPrintListModal');
+    if (modal) modal.style.display = 'none';
+  }
+
+  function updatePrintModalPreview() {
+    const stage = document.getElementById('evalPrintPreviewStage');
+    if (!stage) return;
+    stage.innerHTML = renderPrintSheetHtml(evalState.trimester, evalState.printConfig);
+  }
+
+  /**
+   * TÍTULO: Ejecución de impresión limpia / exportación PDF desde el navegador
+   * NOMBRE TÉCNICO: executePrintList
+   * FECHA DE CREACIÓN: 05/12/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+   *
+   * QUÉ HACE:
+   *   Inyecta la hoja institucional configurada y la regla @page Carta (vertical/horizontal) en un
+   *   contenedor exclusivo de impresión, abre el diálogo de impresión del navegador y limpia el DOM
+   *   al finalizar, evitando imprimir menús laterales, filtros o botones de la aplicación.
+   * RESULTADO: @return {void}
+   * DEPENDENCIAS: renderPrintSheetHtml, evalState.
+   * HISTORIAL:
+   *   - 05/12/2026 (Modificación funcional — Etapa 7B): Creación inicial.
+   */
+  function executePrintList() {
+    const orientation = evalState.printConfig.orientation === 'landscape' ? 'landscape' : 'portrait';
+    let container = document.getElementById('evalPrintSheetContainer');
+    if (!container) {
+      container = document.createElement('div');
+      container.id = 'evalPrintSheetContainer';
+      document.body.appendChild(container);
+    }
+    container.innerHTML = renderPrintSheetHtml(evalState.trimester, evalState.printConfig);
+
+    let pageStyle = document.getElementById('evalDynamicPrintPageStyle');
+    if (!pageStyle) {
+      pageStyle = document.createElement('style');
+      pageStyle.id = 'evalDynamicPrintPageStyle';
+      document.head.appendChild(pageStyle);
+    }
+    pageStyle.textContent = `@page { size: letter ${orientation}; margin: 9mm; }`;
+
+    document.body.classList.add('eval-printing-list');
+    const cleanup = () => {
+      document.body.classList.remove('eval-printing-list');
+      window.removeEventListener('afterprint', cleanup);
+    };
+    window.addEventListener('afterprint', cleanup);
+    try {
+      window.print();
+    } finally {
+      setTimeout(cleanup, 1200);
     }
   }
 
@@ -10723,6 +12150,31 @@
       evalState.honorRollHighPrecision = !evalState.honorRollHighPrecision;
       renderHonorRollSection();
     },
+    'eval-toggle-resumen-precision': () => {
+      evalState.resumenHighPrecision = !evalState.resumenHighPrecision;
+      renderCapturaGrupal();
+    },
+    'eval-toggle-expanded-mode': () => {
+      toggleEvalExpandedMode();
+    },
+    'eval-open-print-modal': () => openPrintListModal(),
+    'eval-close-print-modal': () => closePrintListModal(),
+    'eval-execute-print-list': () => executePrintList(),
+    'eval-grupal-rubric-reset': btn => {
+      const sId = btn?.dataset?.studentId;
+      const f = btn?.dataset?.field;
+      const crit = btn?.dataset?.criterion;
+      if (!sId || !f || !crit) return;
+      const res = applyGrupalRubricValue(sId, f, crit, null, evalState.trimester);
+      if (res.ok) {
+        renderCapturaGrupal();
+        if (String(evalState.indStudentId || '') === String(sId)) renderCapturaIndividual();
+        renderTrackingPanel();
+        if (typeof toast === 'function') toast('Valor restablecido al registro académico original.');
+      } else if (typeof toast === 'function') {
+        toast(res.error, true);
+      }
+    },
     'eval-ind-rubric-reset': btn => {
       const sId = btn?.dataset?.studentId;
       const f = btn?.dataset?.field;
@@ -10997,6 +12449,10 @@
   window.authorizeGroup = authorizeGroup;
   window.getStudentJointAuthorizationState = getStudentJointAuthorizationState;
   window.getGroupAuthorizationState = getGroupAuthorizationState;
+  window.openPrintListModal = openPrintListModal;
+  window.closePrintListModal = closePrintListModal;
+  window.renderPrintSheetHtml = renderPrintSheetHtml;
+  window.toggleEvalExpandedMode = toggleEvalExpandedMode;
   window.calculateStudentFullEvaluation = calculateStudentFullEvaluation;
   window.getStudentFieldData = getStudentFieldData;
   window.setStudentFieldData = setStudentFieldData;
