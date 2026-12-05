@@ -9,7 +9,7 @@
  *   ejecutarAccionApi_ y las operaciones históricas de pase de lista y asistencia.
  * 
  * FECHA DE CREACIÓN: Fecha de creación no registrada (Código base del proyecto).
- * FECHA DE ÚLTIMA MODIFICACIÓN: 27/11/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 04/12/2026
  * 
  * ÍNDICE DE SECCIONES:
  *   1. Configuración Base y Catálogo Semilla (const APP, const STUDENTS).
@@ -35,6 +35,10 @@
  *       * Integración formal de 'getTrimesterEvaluationBundle' y 'syncTrimesterEvaluationBatch' en ejecutarAccionApi_.
  *       * Validación estricta Zero-Trust previa mediante validarSesion_(sessionToken) en doPost.
  *       * Incorporación de encabezado y JSDoc estructurado conforme a la Sección 6 de GEMINI.md.
+ *   - 04/12/2026 (Modificación funcional y documental - Etapa 7B Integración Final del Backend):
+ *       * Incorporación en 'ejecutarAccionApi_' de las cuatro rutas autenticadas:
+ *         'closeStudentEvaluation', 'closeTrimesterBatch', 'reopenStudentEvaluation' y 'getEvaluationHistory',
+ *         transmitiendo payload y sessionToken a sus puentes correspondientes en Api.gs.
  * ============================================================================
  */
 
@@ -156,7 +160,7 @@ function doPost(event) {
  * TÍTULO: Despachador central de acciones API autenticadas
  * NOMBRE TÉCNICO: ejecutarAccionApi_
  * FECHA DE CREACIÓN: Fecha de creación no registrada
- * FECHA DE ÚLTIMA MODIFICACIÓN: 27/11/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 04/12/2026
  * 
  * QUÉ HACE:
  *   Recibe la acción solicitada por el cliente web y sus argumentos deserializados,
@@ -183,11 +187,18 @@ function doPost(event) {
  * HISTORIAL DE MODIFICACIONES:
  *   - 27/11/2026 (Modificación funcional - Etapa 7A.3): Integración de 'getTrimesterEvaluationBundle'
  *     y 'syncTrimesterEvaluationBatch' para canalizar el módulo de Evaluaciones Trimestrales.
+ *   - 04/12/2026 (Modificación funcional - Etapa 7B Integración Final del Backend): Integración de
+ *     'closeStudentEvaluation', 'closeTrimesterBatch', 'reopenStudentEvaluation' y 'getEvaluationHistory'
+ *     bajo validación previa obligatoria de sesión docente.
  */
 function ejecutarAccionApi_(action, args, sessionToken) {
   switch (action) {
     case 'getTrimesterEvaluationBundle': return getTrimesterEvaluationBundle_(args[0], sessionToken);
     case 'syncTrimesterEvaluationBatch': return syncTrimesterEvaluationBatch_(args[0], sessionToken);
+    case 'closeStudentEvaluation': return closeStudentEvaluation_(args[0], sessionToken);
+    case 'closeTrimesterBatch': return closeTrimesterBatch_(args[0], sessionToken);
+    case 'reopenStudentEvaluation': return reopenStudentEvaluation_(args[0], sessionToken);
+    case 'getEvaluationHistory': return getEvaluationHistory_(args[0], sessionToken);
     case 'getBootstrapData': return getBootstrapData_();
     case 'getBootstrapDataLite': return getBootstrapDataLite_();
     case 'saveStudent': return saveStudent_(args[0]);
