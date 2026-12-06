@@ -11,7 +11,7 @@
  *   cierre individual/grupal, bloqueo bidireccional, reapertura justificada e historial.
  * 
  * FECHA DE CREACIÓN: 27/11/2026
- * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 06/12/2026
  * 
  * ÍNDICE DE SECCIONES:
  *   1. Catálogos Institucionales y Constantes Canónicas.
@@ -236,6 +236,18 @@
  *       (sustitución de llamada inexistente 'renderIndividualStudentView' por 'renderCapturaIndividual'),
  *       registro del usuario autenticado real en 'historyStore' y actualización inmediata de Resumen general,
  *       Captura grupal y Captura individual tras cierre o reapertura.
+ *   - 06/12/2026 (Modificación funcional — Etapa 7B Corrección de Estados y Avance en Resumen general):
+ *     * Separación estricta de los 4 estados generales del alumno en 'evaluateStudentReportReadiness':
+ *       INCOMPLETO (gris, solo requisitos académicos pendientes sin usar cierre ni sincronización como motivo),
+ *       COMPLETO (verde, «Listo para cierre grupal»), CERRADO (azul, tras confirmación real del servidor) y
+ *       PUBLICADO (verde, reservado para Etapa 7C).
+ *     * Corrección del contador superior de avance en 'evaluateGroupDeliveryReadiness' y 'renderResumenGeneralTab':
+ *       contabiliza alumnos completos, cerrados y publicados sin duplicidades sobre el padrón completo con
+ *       porcentaje a 2 decimales (p. ej. 1 de 35 = 2.86%) separado del estado de sincronización.
+ *     * Actualización del filtro de Resumen general (Todos, Incompletos, Completos, Cerrados, Publicados) sin
+ *       alterar contadores globales; eliminación de botones de cierre individual y bloqueo del cierre parcial en UI,
+ *       restringiendo el cierre a modalidad grupal 'trimestre_completo' habilitada únicamente con 100% completos y
+ *       sincronizados; botón «Enviar calificaciones a tutores» mantenido bloqueado en Etapa 7B.
  * ============================================================================
  */
 
@@ -5027,11 +5039,7 @@
                 ? `<button class="btn small eval-btn-tactile" data-action="eval-open-reopen-modal" data-student-id="${s.id}" title="Reabrir evaluación para corrección" style="color: #dc2626; border-color: #fca5a5;">
                      🔓 Reabrir
                    </button>` 
-                : (overall.isReadyToClose 
-                    ? `<button class="btn small eval-btn-tactile" data-action="eval-close-individual-student" data-student-id="${s.id}" title="Cerrar evaluación ahora" style="background: #166534; color: #fff;">
-                         🔒 Cerrar
-                       </button>` 
-                    : '')}
+                : ''}
             </div>
           </td>
         </tr>
@@ -9368,27 +9376,35 @@
   }
 
   /**
-   * TÍTULO: Evaluación integral de preparación de informe por alumno (7 requisitos obligatorios)
+   * TÍTULO: Evaluación integral de estado académico y de cierre por alumno (4 estados diferenciados)
    * NOMBRE TÉCNICO: evaluateStudentReportReadiness
    * FECHA DE CREACIÓN: 05/12/2026
-   * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 06/12/2026
    * QUÉ HACE:
-   *   Valida las 7 condiciones obligatorias para determinar si el informe del alumno está «Completo»
-   *   o «Incompleto»: 4 campos completos, sin criterios obligatorios pendientes, 4 campos autorizados
-   *   en escala oficial, 23 indicadores de desempeño valorados y revisados, 3 mensajes familiares
-   *   completos (<= 245 c/u), evaluación cerrada y sincronización confirmada con Google Sheets.
+   *   Separa estrictamente la completitud académica del cierre trimestral y de la sincronización,
+   *   clasificando al alumno en uno de cuatro estados excluyentes:
+   *   - INCOMPLETO (gris): falta algún requisito académico (4 campos completos y autorizados en escala
+   *     oficial, 23 indicadores valorados y revisados, o 3 mensajes familiares completos <=245 y revisados).
+   *   - COMPLETO (verde, «Listo para cierre grupal»): cumple el 100% de los requisitos académicos.
+   *   - CERRADO (azul): evaluación cerrada grupalmente con confirmación del servidor.
+   *   - PUBLICADO (verde, reservado Etapa 7C): evaluación entregada a tutores con confirmación del servidor.
    * PARA QUÉ SIRVE:
-   *   Unificar el estado general en Resumen general y la elegibilidad de entrega exclusivamente grupal.
+   *   Reflejar el avance académico real en Resumen general sin clasificar como incompleto a un alumno
+   *   únicamente por no haberse ejecutado aún el cierre trimestral ni por cambios pendientes de sincronizar.
    * POR QUÉ SE CREÓ:
-   *   Evitar que un alumno parezca listo solo por tener 4 calificaciones capturadas sin validar todo lo demás.
+   *   Corregir el contador de avance (p. ej. 1 de 35 = 2.86%) y los 4 estados institucionales en Etapa 7B.
    * PARÁMETROS:
    *   @param {string} studentId Identificador oficial del alumno.
    *   @param {number} [trimester=evalState.trimester] Trimestre escolar.
    *   @param {boolean} [trimesterSyncedOverride] Bandera precalculada de sincronización del trimestre.
-   * RESULTADO: @return {Object} Estado detallado y lista explícita de motivos pendientes.
+   * RESULTADO: @return {Object} Estado general (generalState), requisitos académicos pendientes y metadatos.
    * DEPENDENCIAS: calculateStudentFullEvaluation, DesempenoEngine, getStudentClosureStatus,
    *   getStudentAuthorizationLockState, getStudentJointAuthorizationState, isTrimesterSyncedWithGoogleSheets.
-   * HISTORIAL: - 05/12/2026 (Modificación funcional — Etapa 7B): Creación inicial.
+   * HISTORIAL:
+   *   - 05/12/2026 (Modificación funcional — Etapa 7B): Creación inicial.
+   *   - 06/12/2026 (Modificación funcional — Etapa 7B): Separación de 4 estados (INCOMPLETO, COMPLETO,
+   *     CERRADO, PUBLICADO), retiro de «Pendiente de cierre trimestral» y sincronización de los motivos
+   *     académicos y validación de revisión de los 3 mensajes familiares.
    */
   function evaluateStudentReportReadiness(studentId, trimester = evalState.trimester, trimesterSyncedOverride = null) {
     const t = Number(trimester) || 1;
@@ -9426,44 +9442,83 @@
       }
     });
 
+    // Motivos estrictamente académicos (jamás incluir cierre trimestral ni estado de sincronización)
     const missingReasons = [];
     if (missingFields.length > 0) {
-      missingReasons.push(missingFields.length === 1 ? `Falta campo ${missingFields[0]}` : `Faltan ${missingFields.length} campos formativos`);
+      missingReasons.push(
+        missingFields.length === 1
+          ? 'Falta 1 campo formativo'
+          : `Faltan ${missingFields.length} campos formativos`
+      );
     }
     if (pendingCriteriaFields.length > 0) {
       missingReasons.push('Criterios obligatorios pendientes');
     }
     if (anyReviewNeeded) {
-      missingReasons.push('Calificación requiere revisión de escala oficial');
+      missingReasons.push('Pendiente de revisión');
     } else if (unauthorizedFields.length > 0) {
-      missingReasons.push(`Falta autorizar ${unauthorizedFields.length} campo(s)`);
+      missingReasons.push('Calificaciones pendientes de autorización');
     }
     if (!desemp.isComplete) {
-      missingReasons.push(`Faltan ${23 - desemp.completedCount} indicadores de desempeño`);
+      const faltanInd = 23 - desemp.completedCount;
+      missingReasons.push(
+        faltanInd === 1
+          ? 'Falta 1 indicador de desempeño'
+          : `Faltan ${faltanInd} indicadores de desempeño`
+      );
     } else if (desemp.isReviewed === false) {
-      missingReasons.push('Desempeño integral pendiente de revisión');
+      missingReasons.push('Pendiente de revisión');
     }
     if (msg.anyOverLimit) {
       missingReasons.push('Mensaje familiar excede 245 caracteres');
     } else if (!msg.isAllThreeComplete) {
       const faltanMsg = 3 - msg.filledCount;
-      missingReasons.push(faltanMsg === 1 ? 'Falta 1 mensaje familiar' : `Faltan ${faltanMsg} mensajes familiares`);
-    }
-    if (cStatus?.isCorrection) {
-      missingReasons.push('En corrección (pendiente de nuevo cierre)');
-    } else if (!cStatus?.isClosed) {
-      missingReasons.push('Pendiente de cierre trimestral');
-    }
-    if (!isSynced) {
-      missingReasons.push('Pendiente de sincronizar con Google Sheets');
+      missingReasons.push(
+        faltanMsg === 1
+          ? 'Falta 1 mensaje familiar'
+          : `Faltan ${faltanMsg} mensajes familiares`
+      );
+    } else if (!msg.isReviewed) {
+      missingReasons.push('Pendiente de revisión');
     }
 
-    const isComplete = missingReasons.length === 0;
+    const isPublished = Boolean(lockState?.isPublished);
+    const isClosed = Boolean(!isPublished && cStatus?.isClosed && !cStatus?.isCorrection);
+    const isAcademicallyComplete = (missingReasons.length === 0) || isClosed || isPublished;
+
+    let generalState = 'incomplete';
+    let statusLabel = 'INCOMPLETO';
+    let statusSubtitle = missingReasons[0] || '';
+    let statusBadgeClass = 'status-pending';
+
+    if (isPublished) {
+      generalState = 'published';
+      statusLabel = 'PUBLICADO';
+      statusSubtitle = 'Entregado a tutores';
+      statusBadgeClass = 'status-published-green';
+    } else if (isClosed) {
+      generalState = 'closed';
+      statusLabel = 'CERRADO';
+      statusSubtitle = 'Cerrado grupalmente';
+      statusBadgeClass = 'status-closed-blue';
+    } else if (missingReasons.length === 0) {
+      generalState = 'complete';
+      statusLabel = 'COMPLETO';
+      statusSubtitle = 'Listo para cierre grupal';
+      statusBadgeClass = 'status-completed';
+    }
 
     return {
       studentId: String(studentId),
-      isComplete,
-      statusLabel: isComplete ? 'Completo' : 'Incompleto',
+      generalState,
+      isComplete: isAcademicallyComplete,
+      isAcademicallyComplete,
+      isReadyForGroupClose: Boolean(missingReasons.length === 0 && !isClosed && !isPublished),
+      isClosed,
+      isPublished,
+      statusLabel,
+      statusSubtitle,
+      statusBadgeClass,
       missingReasons,
       primaryReason: missingReasons[0] || '',
       evalData,
@@ -9483,22 +9538,29 @@
   }
 
   /**
-   * TÍTULO: Evaluación de preparación para entrega exclusivamente grupal a tutores
+   * TÍTULO: Evaluación de avance académico, cierre grupal y preparación de entrega a tutores
    * NOMBRE TÉCNICO: evaluateGroupDeliveryReadiness
    * FECHA DE CREACIÓN: 05/12/2026
-   * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 06/12/2026
    * QUÉ HACE:
    *   Evalúa al 100% del padrón autorizado (sin alteración por filtros visuales ni constantes fijas)
-   *   para calcular alumnos completos, incompletos, porcentaje de avance y estado del botón único
-   *   «Enviar calificaciones a tutores» (bloqueado gris vs preparado verde protegido en Etapa 7B).
+   *   calculando:
+   *   - Avance académico real (alumnos en estado COMPLETO + CERRADO + PUBLICADO, sin duplicidades)
+   *     y porcentaje formateado hasta 2 decimales (p. ej. 1 de 35 = 2.86%).
+   *   - Habilitación exclusiva de «Cierre grupal» (100% completos y sincronizados con servidor).
+   *   - Bloqueo estricto de «Enviar calificaciones a tutores» mientras existan incompletos, cambios
+   *     sin sincronizar, falta de cierre grupal o por corresponder la publicación real a la Etapa 7C.
    * PARA QUÉ SIRVE:
-   *   Garantizar que nunca existan entregas parciales ni individuales y exigir integridad total del grupo.
+   *   Garantizar transparencia del avance real, cierre exclusivamente grupal y protección de Etapa 7B.
    * POR QUÉ SE CREÓ:
-   *   Implementar la regla obligatoria de entrega exclusivamente grupal de la Sección 8.
+   *   Corregir el cálculo de avance y desacoplar el estado académico del cierre y de la sincronización.
    * PARÁMETROS: @param {number} [trimester=evalState.trimester] Trimestre escolar.
    * RESULTADO: @return {Object}
-   * DEPENDENCIAS: getStudentsList, isTrimesterSyncedWithGoogleSheets, evaluateStudentReportReadiness.
-   * HISTORIAL: - 05/12/2026 (Modificación funcional — Etapa 7B): Creación inicial.
+   * DEPENDENCIAS: getStudentsList, isTrimesterSyncedWithGoogleSheets, evaluateStudentReportReadiness, EvaluacionEngine.
+   * HISTORIAL:
+   *   - 05/12/2026 (Modificación funcional — Etapa 7B): Creación inicial.
+   *   - 06/12/2026 (Modificación funcional — Etapa 7B): Conteo acumulado sin duplicidades (completo/cerrado/publicado),
+   *     porcentaje con 2 decimales (2.86%), habilitación de cierre grupal y bloqueo de publicación Etapa 7B.
    */
   function evaluateGroupDeliveryReadiness(trimester = evalState.trimester) {
     const t = Number(trimester) || 1;
@@ -9507,57 +9569,103 @@
     const isSynced = isTrimesterSyncedWithGoogleSheets(t);
     const byStudentId = {};
 
-    let completeCount = 0;
+    let completeOnlyCount = 0;
+    let closedCount = 0;
+    let publishedCount = 0;
     let incompleteCount = 0;
     let missingGradesCount = 0;
     let pendingAuthCount = 0;
     let pendingDesempCount = 0;
     let pendingMsgCount = 0;
-    let pendingCloseCount = 0;
 
     allStudents.forEach(s => {
       const r = evaluateStudentReportReadiness(s.id, t, isSynced);
       byStudentId[String(s.id)] = r;
-      if (r.isComplete) {
-        completeCount++;
+      if (r.generalState === 'published') {
+        publishedCount++;
+      } else if (r.generalState === 'closed') {
+        closedCount++;
+      } else if (r.generalState === 'complete') {
+        completeOnlyCount++;
       } else {
         incompleteCount++;
         if (r.missingFields.length > 0) missingGradesCount++;
         if (r.unauthorizedFields.length > 0 || r.anyReviewNeeded) pendingAuthCount++;
         if (!r.desemp.isComplete || r.desemp.isReviewed === false) pendingDesempCount++;
-        if (!r.msg.isAllThreeComplete) pendingMsgCount++;
-        if (!r.cStatus?.isClosed || r.cStatus?.isCorrection) pendingCloseCount++;
+        if (!r.msg.isAllThreeComplete || !r.msg.isReviewed) pendingMsgCount++;
       }
     });
 
-    const progressPct = totalStudents > 0 ? Math.round((completeCount / totalStudents) * 100) : 0;
-    const isReadyForDelivery = Boolean(totalStudents > 0 && completeCount === totalStudents && isSynced);
+    // Avance académico acumulado: completos + cerrados + publicados (sin duplicidades)
+    const completeCount = completeOnlyCount + closedCount + publishedCount;
+    const rawPct = totalStudents > 0 ? (completeCount / totalStudents) * 100 : 0;
+    const progressPctNumeric = totalStudents > 0 ? Number(rawPct.toFixed(2)) : 0;
+    const progressPctDisplay = EvaluacionEngine.formatGradeTrim(progressPctNumeric, 2);
 
-    let blockReason = '';
+    const allAcademicComplete = Boolean(totalStudents > 0 && incompleteCount === 0);
+    const allClosedOrPublished = Boolean(totalStudents > 0 && (closedCount + publishedCount) === totalStudents);
+    const canExecuteGroupClose = Boolean(allAcademicComplete && isSynced && !allClosedOrPublished);
+
+    // Requisitos cumplidos para Etapa 7C (cerrados grupalmente + sincronizados), pero bloqueado en Etapa 7B
+    const isClosedAndSyncedFor7C = Boolean(totalStudents > 0 && allClosedOrPublished && isSynced);
+    const isReadyForDelivery = false; // Etapa 7B: publicación real bloqueada hasta autorizar Etapa 7C
+
+    let groupCloseBlockReason = '';
     if (totalStudents === 0) {
-      blockReason = 'Sin padrón autorizado cargado.';
-    } else if (!isReadyForDelivery) {
-      const details = [];
-      if (missingGradesCount > 0) details.push(`${missingGradesCount} con calif. pendientes`);
-      if (pendingAuthCount > 0) details.push(`${pendingAuthCount} sin autorizar`);
-      if (pendingDesempCount > 0) details.push(`${pendingDesempCount} con desempeño pendiente`);
-      if (pendingMsgCount > 0) details.push(`${pendingMsgCount} con mensajes pendientes`);
-      if (pendingCloseCount > 0) details.push(`${pendingCloseCount} sin cierre`);
-      if (!isSynced) details.push('pendiente sincronizar con Google Sheets');
-      blockReason = incompleteCount > 0
-        ? `Faltan ${incompleteCount} de ${totalStudents} alumnos por completar (${details.join(', ')}).`
-        : 'Pendiente de sincronización confirmada con Google Sheets.';
+      groupCloseBlockReason = 'Sin padrón autorizado cargado.';
+    } else if (allClosedOrPublished) {
+      groupCloseBlockReason = 'El trimestre ya fue cerrado grupalmente para todo el padrón.';
+    } else if (incompleteCount > 0) {
+      groupCloseBlockReason = `Faltan ${incompleteCount} de ${totalStudents} alumnos por completar para habilitar el cierre grupal.`;
+    } else if (!isSynced) {
+      groupCloseBlockReason = 'Hay cambios pendientes de sincronizar con Google Sheets. Sincroniza antes de ejecutar el cierre grupal.';
+    }
+
+    let progressSummaryNote = '';
+    if (totalStudents === 0) {
+      progressSummaryNote = 'Sin padrón autorizado cargado.';
+    } else if (incompleteCount > 0) {
+      progressSummaryNote = `Faltan ${incompleteCount} de ${totalStudents} alumnos por completar.`;
+    } else if (!isSynced) {
+      progressSummaryNote = 'Todos los alumnos están completos; sincroniza con Google Sheets para habilitar el cierre grupal.';
+    } else if (!allClosedOrPublished) {
+      progressSummaryNote = 'Todos los alumnos están completos y sincronizados. Ya puedes ejecutar el cierre grupal.';
+    } else {
+      progressSummaryNote = 'Todos los informes del grupo están cerrados y sincronizados (publicación a tutores reservada para Etapa 7C).';
+    }
+
+    let deliveryBlockReason = '';
+    if (totalStudents === 0) {
+      deliveryBlockReason = 'Sin padrón autorizado cargado.';
+    } else if (incompleteCount > 0) {
+      deliveryBlockReason = `Bloqueado: faltan ${incompleteCount} de ${totalStudents} alumnos por completar.`;
+    } else if (!isSynced) {
+      deliveryBlockReason = 'Bloqueado: existen cambios pendientes de sincronizar con Google Sheets.';
+    } else if (!allClosedOrPublished) {
+      deliveryBlockReason = 'Bloqueado: ejecuta primero el Cierre grupal del trimestre.';
+    } else {
+      deliveryBlockReason = 'Bloqueado en Etapa 7B: todos los informes están cerrados y sincronizados; el envío real a tutores se habilitará en la Etapa 7C.';
     }
 
     return {
       trimester: t,
       totalStudents,
       completeCount,
+      completeOnlyCount,
+      closedCount,
+      publishedCount,
       incompleteCount,
-      progressPct,
+      progressPct: progressPctDisplay,
+      progressPctNumeric,
       isSynced,
+      allAcademicComplete,
+      allClosedOrPublished,
+      canExecuteGroupClose,
+      groupCloseBlockReason,
+      progressSummaryNote,
+      isClosedAndSyncedFor7C,
       isReadyForDelivery,
-      blockReason,
+      blockReason: deliveryBlockReason,
       byStudentId
     };
   }
@@ -9708,15 +9816,28 @@
    * RESULTADO: @return {void}
    * HISTORIAL: - 05/12/2026 (Modificación funcional — Etapa 7B): Creación inicial.
    */
+  /**
+   * TÍTULO: Aviso de etapa para entrega grupal protegida en Etapa 7B
+   * NOMBRE TÉCNICO: openGroupDeliveryStageNotice
+   * FECHA DE CREACIÓN: 05/12/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 06/12/2026
+   * QUÉ HACE:
+   *   Informa el motivo de bloqueo del botón único «Enviar calificaciones a tutores» y protege
+   *   la publicación real hasta la Etapa 7C, sin publicar informes ni modificar el Portal Familiar.
+   * RESULTADO: @return {void}
+   * HISTORIAL:
+   *   - 05/12/2026 (Modificación funcional — Etapa 7B): Creación inicial.
+   *   - 06/12/2026 (Modificación funcional — Etapa 7B): Mantenimiento estricto de bloqueo en Etapa 7B.
+   */
   function openGroupDeliveryStageNotice() {
     const readiness = evaluateGroupDeliveryReadiness(evalState.trimester);
-    if (!readiness.isReadyForDelivery) {
+    if (!readiness.isClosedAndSyncedFor7C) {
       if (typeof toast === 'function') toast(readiness.blockReason, true);
       return;
     }
     openSectionConfirmModal({
-      title: `Entrega grupal preparada · Trimestre ${readiness.trimester} (Etapa 7C)`,
-      message: `Los ${readiness.completeCount} de ${readiness.totalStudents} alumnos del padrón autorizado están completos, autorizados, cerrados y sincronizados con Google Sheets. Durante la Etapa 7B la entrega real a cuentas de tutores permanece protegida y no se ha publicado ningún informe ni modificado el Portal Familiar. La publicación grupal simultánea se habilitará al autorizar la Etapa 7C.`,
+      title: `Entrega grupal reservada para Etapa 7C · Trimestre ${readiness.trimester}`,
+      message: `Los ${readiness.closedCount + readiness.publishedCount} de ${readiness.totalStudents} alumnos del padrón autorizado están cerrados y sincronizados con Google Sheets. Durante la Etapa 7B la publicación a tutores permanece bloqueada y no se ha publicado ningún informe ni modificado el Portal Familiar. La entrega grupal simultánea se habilitará al autorizar la Etapa 7C.`,
       primaryLabel: 'Entendido',
       secondaryLabel: 'Cerrar',
       onPrimary: () => {}
@@ -9727,20 +9848,24 @@
    * TÍTULO: Renderizado de la pestaña principal independiente Resumen general
    * NOMBRE TÉCNICO: renderResumenGeneralTab
    * FECHA DE CREACIÓN: 05/12/2026
-   * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 06/12/2026
    * QUÉ HACE:
    *   Construye la única interfaz de Resumen general del módulo: barra de filtros en línea (Vista,
-   *   Estado, Búsqueda), indicador de avance grupal calculado sobre todo el padrón autorizado,
-   *   botón único de entrega exclusivamente grupal («Enviar calificaciones a tutores»), acciones de
-   *   revisión (autorización grupal, cierre grupal, impresión, historial) y tabla de 10 columnas.
+   *   Estado con los 4 estados institucionales, Búsqueda por nombre/No.), indicador de avance académico
+   *   real calculado sobre el 100% del padrón autorizado (sin alterarse por filtros), botón único de
+   *   entrega grupal bloqueado en Etapa 7B («Enviar calificaciones a tutores»), cierre exclusivamente
+   *   grupal y tabla de 10 columnas.
    * PARA QUÉ SIRVE:
-   *   Centralizar revisión, autorización, cierre, impresión y preparación de entrega grupal.
+   *   Centralizar revisión, autorización, cierre grupal, impresión y preparación de entrega grupal.
    * POR QUÉ SE CREÓ:
    *   Retirar Resumen general de Captura grupal/individual y promoverlo como pestaña principal.
    * PARÁMETROS: Ninguno.
    * RESULTADO: @return {void}
    * DEPENDENCIAS: getStudentsList, evaluateGroupDeliveryReadiness, renderMatrizResumen, ensureReorganizedModuleNavigation.
-   * HISTORIAL: - 05/12/2026 (Modificación funcional — Etapa 7B): Creación inicial.
+   * HISTORIAL:
+   *   - 05/12/2026 (Modificación funcional — Etapa 7B): Creación inicial.
+   *   - 06/12/2026 (Modificación funcional — Etapa 7B): Avance académico con 2 decimales (2.86%),
+   *     filtro de 4 estados (Incompletos, Completos, Cerrados, Publicados) y bloqueo de entrega en Etapa 7B.
    */
   function renderResumenGeneralTab() {
     ensureReorganizedModuleNavigation();
@@ -9769,10 +9894,10 @@
                 <span class="eval-inline-prefix">Estado:</span>
                 <select id="evalResumenTabStatusSelect" class="input compact-input" aria-label="Filtrar estado de alumno">
                   <option value="all">Todos los estados</option>
-                  <option value="complete">Solo Completos</option>
-                  <option value="incomplete">Solo Incompletos</option>
-                  <option value="pending_auth">Pendientes de autorización</option>
-                  <option value="closed">Cerradas</option>
+                  <option value="incomplete">Incompletos</option>
+                  <option value="complete">Completos</option>
+                  <option value="closed">Cerrados</option>
+                  <option value="published">Publicados</option>
                 </select>
               </div>
               <div class="eval-filter-group eval-inline-control eval-inline-search">
@@ -9810,11 +9935,22 @@
       qInp.value = evalState.resumenSearch || '';
     }
 
-    // Banner de avance grupal y botón único de entrega exclusivamente grupal (calculado siempre sobre TODO el padrón)
+    // Banner de avance académico grupal y botón único de entrega (siempre sobre 100% del padrón; bloqueado en Etapa 7B)
     const bannerEl = document.getElementById('evalResumenDeliveryBanner');
     if (bannerEl) {
-      const ready = deliveryReadiness.isReadyForDelivery;
+      const closedAndSynced = deliveryReadiness.isClosedAndSyncedFor7C;
       const syncLabel = deliveryReadiness.isSynced ? '✓ Sincronizado con Google Sheets' : '● Pendiente de sincronizar con Google Sheets';
+      const extraStatusCounters =
+        (deliveryReadiness.closedCount > 0 ? ` · Cerrados: <b style="color:#1d4ed8;">${deliveryReadiness.closedCount}</b>` : '') +
+        (deliveryReadiness.publishedCount > 0 ? ` · Publicados: <b style="color:#15803d;">${deliveryReadiness.publishedCount}</b>` : '');
+      const stagePillText = deliveryReadiness.incompleteCount > 0
+        ? `Bloqueado · Faltan ${deliveryReadiness.incompleteCount}`
+        : (!deliveryReadiness.isSynced
+          ? 'Bloqueado · Sin sincronizar'
+          : (!deliveryReadiness.allClosedOrPublished
+            ? 'Bloqueado · Falta cierre grupal'
+            : 'Bloqueado · Etapa 7C'));
+
       bannerEl.innerHTML = `
         <div class="eval-delivery-progress-col">
           <div class="eval-delivery-headline">
@@ -9822,23 +9958,24 @@
             <span class="eval-delivery-sync-chip ${deliveryReadiness.isSynced ? 'is-synced' : 'is-pending'}">${syncLabel}</span>
           </div>
           <div class="eval-progress-bar-bg" style="height: 8px; margin: 6px 0 4px;">
-            <div class="eval-progress-bar-fill ${ready ? 'is-ready-green' : ''}" style="width: ${deliveryReadiness.progressPct}%;"></div>
+            <div class="eval-progress-bar-fill ${deliveryReadiness.allAcademicComplete ? 'is-ready-green' : ''}" style="width: ${deliveryReadiness.progressPctNumeric}%;"></div>
           </div>
           <div class="eval-delivery-meta">
-            <span>Total: <b>${deliveryReadiness.totalStudents}</b> · Completos: <b style="color:#15803d;">${deliveryReadiness.completeCount}</b> · Incompletos: <b style="color:#b45309;">${deliveryReadiness.incompleteCount}</b></span>
-            ${!ready ? `<span class="eval-delivery-block-note">${escapeHtml(deliveryReadiness.blockReason)}</span>` : '<span class="eval-delivery-ready-note">✓ Todos los informes del padrón autorizado están listos para entrega grupal simultánea.</span>'}
+            <span>Total: <b>${deliveryReadiness.totalStudents}</b> · Completos: <b style="color:#15803d;">${deliveryReadiness.completeCount}</b> · Incompletos: <b style="color:#b45309;">${deliveryReadiness.incompleteCount}</b>${extraStatusCounters}</span>
+            <span class="${deliveryReadiness.incompleteCount === 0 && deliveryReadiness.isSynced ? 'eval-delivery-ready-note' : 'eval-delivery-block-note'}" id="evalGroupProgressNote">${escapeHtml(deliveryReadiness.progressSummaryNote)}</span>
           </div>
         </div>
         <div class="eval-delivery-cta-col">
           <button type="button"
                   id="evalBtnDeliverToTutors"
-                  class="btn ${ready ? 'eval-btn-deliver-ready' : 'eval-btn-deliver-blocked'}"
-                  data-delivery-state="${ready ? 'ready' : 'blocked'}"
+                  class="btn eval-btn-deliver-blocked"
+                  data-delivery-state="${closedAndSynced ? 'blocked_stage_7b' : 'blocked'}"
+                  data-delivery-ready-7c="${closedAndSynced ? '1' : '0'}"
                   data-action="eval-group-delivery-notice"
-                  ${ready ? '' : 'disabled aria-disabled="true"'}
-                  title="${escapeHtml(ready ? 'Todos los informes del grupo están completos, autorizados, cerrados y sincronizados (publicación grupal activa en Etapa 7C)' : deliveryReadiness.blockReason)}">
-            ${ready ? '✓ Enviar calificaciones a tutores' : '🔒 Enviar calificaciones a tutores'}
-            <span class="eval-stage-pill ${ready ? 'is-ready' : ''}">${ready ? 'Listo · Etapa 7C' : 'Bloqueado'}</span>
+                  disabled aria-disabled="true"
+                  title="${escapeHtml(deliveryReadiness.blockReason)}">
+            🔒 Enviar calificaciones a tutores
+            <span class="eval-stage-pill">${escapeHtml(stagePillText)}</span>
           </button>
         </div>
       `;
@@ -9856,10 +9993,10 @@
         if (!matchesName && !matchesNum) return false;
       }
       const r = deliveryReadiness.byStudentId[String(s.id)];
-      if (stFilter === 'complete' && !r?.isComplete) return false;
-      if (stFilter === 'incomplete' && r?.isComplete) return false;
-      if (stFilter === 'pending_auth' && !(r && r.unauthorizedFields.length > 0)) return false;
-      if (stFilter === 'closed' && !r?.cStatus?.isClosed) return false;
+      if (stFilter === 'incomplete' && r?.generalState !== 'incomplete') return false;
+      if (stFilter === 'complete' && r?.generalState !== 'complete') return false;
+      if (stFilter === 'closed' && r?.generalState !== 'closed') return false;
+      if (stFilter === 'published' && r?.generalState !== 'published') return false;
       return true;
     });
 
@@ -9952,10 +10089,19 @@
             ${escapeHtml(grpAuthState.label)}
           </button>
           <button type="button"
-                  class="btn small secondary"
+                  id="evalBtnResumenGroupClose"
+                  class="btn small ${delivery.allClosedOrPublished ? 'eval-btn-group-close-done' : (delivery.canExecuteGroupClose ? 'eval-btn-group-close-ready' : 'secondary')}"
                   data-action="eval-open-group-close-modal"
-                  title="Cerrar evaluaciones listas del grupo en este trimestre">
-            🔒 Cierre grupal
+                  data-group-close-state="${delivery.allClosedOrPublished ? 'closed' : (delivery.canExecuteGroupClose ? 'ready' : 'blocked')}"
+                  ${delivery.canExecuteGroupClose ? '' : 'disabled aria-disabled="true"'}
+                  title="${escapeHtml(delivery.canExecuteGroupClose ? 'Ejecutar cierre grupal del trimestre completo (trimestre_completo)' : delivery.groupCloseBlockReason)}">
+            ${delivery.allClosedOrPublished
+              ? `✓ Cerrado (${delivery.closedCount + delivery.publishedCount}/${delivery.totalStudents})`
+              : (delivery.canExecuteGroupClose
+                ? '🔒 Cierre grupal'
+                : (delivery.incompleteCount > 0
+                  ? `🔒 Cierre grupal (faltan ${delivery.incompleteCount})`
+                  : '🔒 Cierre grupal (sin sincronizar)'))}
           </button>
           <button type="button"
                   id="evalBtnGrupalPrint"
@@ -10093,31 +10239,38 @@
           ? `<button type="button" class="eval-pending-link-pill is-partial" data-action="eval-jump-to-pending" data-target-subview="mensajes" data-student-id="${escapeHtml(String(s.id))}" title="Completar mensajes familiares de ${name}">${msg.filledCount}/3 mensajes</button>`
           : `<button type="button" class="eval-pending-link-pill" data-action="eval-jump-to-pending" data-target-subview="mensajes" data-student-id="${escapeHtml(String(s.id))}" title="Redactar mensajes familiares de ${name}">${msg.anyOverLimit ? '⚠️ Límite 245' : '0/3 mensajes'}</button>`);
 
-      // Columna Estado general simplificado (Completo / Incompleto) + acciones de revisión (NUNCA entrega individual)
-      const reasonsTooltip = r.missingReasons.length > 0
-        ? `Motivos pendientes: ${r.missingReasons.join(' · ')}`
-        : 'Informe íntegramente completo, autorizado, cerrado y sincronizado.';
+      // Columna Estado general con 4 estados diferenciados (INCOMPLETO gris, COMPLETO verde, CERRADO azul, PUBLICADO verde)
+      const reasonsTooltip = r.generalState === 'incomplete'
+        ? `Requisitos pendientes: ${r.missingReasons.join(' · ')}`
+        : (r.generalState === 'complete'
+          ? 'Todos los requisitos académicos están completos. Listo para cierre grupal.'
+          : (r.generalState === 'closed'
+            ? 'Evaluación cerrada grupalmente y bloqueada contra ediciones.'
+            : 'Informe publicado y entregado a los tutores.'));
 
-      let primaryBadgeHtml = r.isComplete
-        ? `<span class="eval-status-pill status-completed" data-report-state="complete" style="font-size: 11px;" title="${escapeHtml(reasonsTooltip)}">✓ Completo</span>`
-        : `<span class="eval-status-pill status-pending" data-report-state="incomplete" style="font-size: 11px;" title="${escapeHtml(reasonsTooltip)}">Incompleto</span>`;
+      let primaryBadgeHtml = `<span class="eval-status-pill ${r.statusBadgeClass}" data-report-state="${r.generalState}" style="font-size: 11px;" title="${escapeHtml(reasonsTooltip)}">${r.statusLabel}</span>`;
 
       let actionBtnHtml = '';
       if (lockState.isPublished) {
-        actionBtnHtml = '<span class="eval-grupal-micro" style="color:#15803d; font-weight:700;">🔒 Publicada</span>';
+        actionBtnHtml = '';
       } else if (lockState.isLocked) {
-        actionBtnHtml = `<button type="button" class="eval-discrete-detail-btn" data-action="eval-open-reopen-modal" data-student-id="${escapeHtml(String(s.id))}" title="Evaluación cerrada · Reapertura justificada">🔒</button>`;
+        actionBtnHtml = `<button type="button" class="eval-discrete-detail-btn" data-action="eval-open-reopen-modal" data-student-id="${escapeHtml(String(s.id))}" title="Evaluación cerrada · Reapertura justificada">🔓</button>`;
       } else if (r.missingFields.length === 0 && !r.anyReviewNeeded && jointState.state === 'pending_auth') {
         const hasReauth = r.unauthorizedFields.some(f => evalData.subjects[f]?.fieldData?.needsReauthorization);
         actionBtnHtml = `<button type="button" class="btn small primary eval-resumen-auth-btn" data-action="eval-authorize-student" data-id="${escapeHtml(String(s.id))}" title="${escapeHtml(jointState.title)}">${hasReauth ? 'Reautorizar' : `Autorizar (${jointState.pendingAuthFields.length})`}</button>`;
       }
 
-      const reasonMicroHtml = !r.isComplete && r.primaryReason
-        ? `<div class="eval-resumen-reason-micro" title="${escapeHtml(reasonsTooltip)}">${escapeHtml(r.primaryReason)}</div>`
+      const subtitleClass = r.generalState === 'complete'
+        ? 'is-ready-close'
+        : (r.generalState === 'closed'
+          ? 'is-closed-note'
+          : (r.generalState === 'published' ? 'is-published-note' : ''));
+      const reasonMicroHtml = r.statusSubtitle
+        ? `<div class="eval-resumen-reason-micro ${subtitleClass}" title="${escapeHtml(reasonsTooltip)}">${escapeHtml(r.statusSubtitle)}</div>`
         : '';
 
       html += `
-        <tr class="eval-tr-student ${honor ? 'eval-tr-honor-' + honor.tierClass : ''}" data-student-id="${escapeHtml(String(s.id))}" data-report-complete="${r.isComplete ? '1' : '0'}">
+        <tr class="eval-tr-student ${honor ? 'eval-tr-honor-' + honor.tierClass : ''}" data-student-id="${escapeHtml(String(s.id))}" data-report-complete="${r.isAcademicallyComplete ? '1' : '0'}" data-report-state="${r.generalState}">
           <td class="eval-sticky-col eval-sticky-no" style="text-align: center; font-weight: 800; color: var(--navy);">${num < 10 ? '0' + num : num}</td>
           <td class="eval-sticky-col eval-sticky-name" style="font-weight: 700; color: var(--navy);">${name}</td>
           ${subCells}
@@ -12142,17 +12295,35 @@
     },
 
     /**
-     * Ejecuta el cierre grupal según la modalidad seleccionada
+     * TÍTULO: Ejecución controlada del cierre grupal (trimestre_completo) con validación previa y confirmación real del servidor
+     * NOMBRE TÉCNICO: EvalClosureEngine.executeGroupClose
+     * FECHA DE CREACIÓN: 27/11/2026
+     * FECHA DE ÚLTIMA MODIFICACIÓN: 06/12/2026
+     * QUÉ HACE:
+     *   Revalida el 100% de los requisitos académicos y la sincronización confirmada del trimestre antes de
+     *   invocar 'closeTrimesterBatch' en el servidor; cambia estados a CERRADA exclusivamente tras recibir
+     *   confirmación real del servidor (jamás ante rechazo o fallo).
+     * HISTORIAL:
+     *   - 27/11/2026: Creación inicial.
+     *   - 06/12/2026 (Modificación funcional — Etapa 7B): Exigencia estricta de sincronización confirmada previa,
+     *     validación de modo 'trimestre_completo' y compatibilidad con window.API_URL.
      */
-    async executeGroupClose(modo = 'solo_completas', motivo = '', trimester = evalState.trimester) {
+    async executeGroupClose(modo = 'trimestre_completo', motivo = '', trimester = evalState.trimester) {
       const t = trimester;
       const scope = getNormalizedAcademicScope();
       const ciclo = scope.cicloEscolar;
       const grupo = scope.grupo;
 
+      const readiness = evaluateGroupDeliveryReadiness(t);
+      if (!readiness.isSynced) {
+        if (typeof toast === 'function') toast('No se puede ejecutar el cierre grupal: existen cambios pendientes de sincronizar con Google Sheets.');
+        return { success: false, error: 'UNSYNCED_CHANGES' };
+      }
+
       const preview = await this.previewGroupClose(t);
-      if (modo === 'trimestre_completo' && preview.pendientesCount > 0) {
-        if (typeof toast === 'function') toast(`No se puede cerrar el trimestre completo: existen ${preview.pendientesCount} alumnos con requisitos pendientes.`);
+      if (modo === 'trimestre_completo' && (preview.total === 0 || preview.pendientesCount > 0 || readiness.incompleteCount > 0)) {
+        const faltantes = Math.max(preview.pendientesCount, readiness.incompleteCount);
+        if (typeof toast === 'function') toast(`No se puede cerrar el trimestre completo: existen ${faltantes} alumnos con requisitos pendientes.`);
         return { success: false, error: 'TRIMESTRE_INCOMPLETO', pendientes: preview.pendientes };
       }
       if (preview.elegiblesCount === 0 && modo !== 'trimestre_completo') {
@@ -12163,7 +12334,8 @@
       let serverRes = null;
       const isTestEnv = (window.__EVAL_TEST_ENV__ === true);
       const hasSession = (typeof sessionToken === 'string' && sessionToken.length >= 8) || (typeof window.sessionToken === 'string' && window.sessionToken.length >= 8);
-      const canCallServer = (typeof window.server === 'function' && hasSession && typeof API_URL === 'string' && API_URL.length > 10);
+      const hasApiUrl = (typeof API_URL === 'string' && API_URL.length > 10) || (typeof window.API_URL === 'string' && window.API_URL.length > 10);
+      const canCallServer = (typeof window.server === 'function' && hasSession && hasApiUrl);
 
       if (!canCallServer && !isTestEnv) {
         if (typeof toast === 'function') toast('No se puede realizar el cierre grupal: Se requiere sesión docente activa y conexión con el servidor.');
@@ -12243,6 +12415,13 @@
         });
         saveClosureStore();
         saveEvaluationsStore();
+
+        const scopeKey = getTrimesterKey(t);
+        evalState.serverConfirmedBundleByScope = evalState.serverConfirmedBundleByScope || {};
+        evalState.serverConfirmedBundleByScope[scopeKey] = {
+          version: evalState.syncVersion,
+          hydratedAt: new Date().toISOString()
+        };
 
         if (modo === 'trimestre_completo' && evalState.config?.periodos?.[t]) {
           evalState.config.periodos[t].estado = 'completed';
@@ -12345,14 +12524,11 @@
           </div>
           <div class="eval-custom-modal-body">
             <div class="eval-group-close-tabs">
-              <button type="button" class="eval-group-close-tab-btn active" data-action="eval-tab-group-close-mode" data-mode="solo_completas">
-                Cerrar evaluaciones completas
+              <button type="button" class="eval-group-close-tab-btn active" data-action="eval-tab-group-close-mode" data-mode="trimestre_completo">
+                Cerrar trimestre completo
               </button>
               <button type="button" class="eval-group-close-tab-btn" data-action="eval-tab-group-close-mode" data-mode="pendientes">
                 Consultar pendientes
-              </button>
-              <button type="button" class="eval-group-close-tab-btn" data-action="eval-tab-group-close-mode" data-mode="trimestre_completo">
-                Cerrar trimestre completo
               </button>
             </div>
             <div id="evalGroupCloseModalContent">
@@ -12380,9 +12556,6 @@
           </div>
           <div class="eval-custom-modal-footer">
             <button type="button" class="btn secondary eval-btn-tactile" data-action="eval-close-student-requirements">Cerrar</button>
-            <button type="button" class="btn primary eval-btn-tactile" id="evalBtnReqModalCloseDirectly" style="display: none;">
-              🔒 Cerrar Evaluación Ahora
-            </button>
           </div>
         </div>
       </div>
@@ -12467,7 +12640,7 @@
     const modal = document.getElementById('evalGroupCloseModal');
     if (!modal) return;
     modal.style.display = 'flex';
-    evalState.groupCloseMode = evalState.groupCloseMode || 'solo_completas';
+    evalState.groupCloseMode = 'trimestre_completo';
     await renderGroupCloseModalContent();
   }
 
@@ -12487,7 +12660,8 @@
     content.innerHTML = '<p class="muted" style="text-align: center; padding: 24px;">Analizando requisitos de los alumnos del grupo...</p>';
     const t = evalState.trimester;
     const preview = await EvalClosureEngine.previewGroupClose(t);
-    const mode = evalState.groupCloseMode || 'solo_completas';
+    const readiness = evaluateGroupDeliveryReadiness(t);
+    const mode = evalState.groupCloseMode === 'pendientes' ? 'pendientes' : 'trimestre_completo';
 
     // Actualizar pestañas activas
     document.querySelectorAll('[data-action="eval-tab-group-close-mode"]').forEach(b => {
@@ -12498,67 +12672,28 @@
       <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 16px; text-align: center;">
         <div style="background: #f8fafc; border: 1px solid var(--line); padding: 8px; border-radius: 8px;">
           <span class="muted" style="font-size: 11px;">Total Grupo</span>
-          <b style="display: block; font-size: 18px; color: var(--navy);">${preview.total}</b>
+          <b style="display: block; font-size: 18px; color: var(--navy);">${readiness.totalStudents}</b>
         </div>
         <div style="background: #edf8f1; border: 1px solid #b8e5cb; padding: 8px; border-radius: 8px;">
-          <span style="font-size: 11px; color: #166534; font-weight: 700;">Ya Cerradas</span>
-          <b style="display: block; font-size: 18px; color: #166534;">${preview.cerradasCount}</b>
+          <span style="font-size: 11px; color: #166534; font-weight: 700;">Completos</span>
+          <b style="display: block; font-size: 18px; color: #166534;">${readiness.completeCount}</b>
         </div>
         <div style="background: #eff6ff; border: 1px solid #bfdbfe; padding: 8px; border-radius: 8px;">
-          <span style="font-size: 11px; color: #1d4ed8; font-weight: 700;">Listas p/ Cerrar</span>
-          <b style="display: block; font-size: 18px; color: #1d4ed8;">${preview.elegiblesCount}</b>
+          <span style="font-size: 11px; color: #1d4ed8; font-weight: 700;">Ya Cerrados</span>
+          <b style="display: block; font-size: 18px; color: #1d4ed8;">${readiness.closedCount + readiness.publishedCount}</b>
         </div>
         <div style="background: #fffbeb; border: 1px solid #fde68a; padding: 8px; border-radius: 8px;">
-          <span style="font-size: 11px; color: #b45309; font-weight: 700;">Pendientes</span>
-          <b style="display: block; font-size: 18px; color: #b45309;">${preview.pendientesCount}</b>
+          <span style="font-size: 11px; color: #b45309; font-weight: 700;">Incompletos</span>
+          <b style="display: block; font-size: 18px; color: #b45309;">${readiness.incompleteCount}</b>
         </div>
       </div>
     `;
 
-    if (mode === 'solo_completas') {
+    if (mode === 'pendientes') {
       bodyHtml += `
         <div style="margin-bottom: 12px;">
           <p style="margin: 0 0 10px; font-size: 13px; color: var(--navy);">
-            Esta opción cerrará <strong>únicamente a los ${preview.elegiblesCount} alumnos</strong> que cumplen con todos los requisitos (4 campos formativos autorizados, 23 indicadores revisados y mensaje válido). Los alumnos pendientes se conservarán sin alteración.
-          </p>
-          ${preview.elegiblesCount > 0 ? `
-            <div style="max-height: 220px; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px;">
-              <table style="width: 100%; border-collapse: collapse; font-size: 12px;">
-                <thead style="background: #f8fafc; border-bottom: 1px solid var(--line); position: sticky; top: 0;">
-                  <tr>
-                    <th style="padding: 6px 10px; text-align: left;">No.</th>
-                    <th style="padding: 6px 10px; text-align: left;">Alumno elegible</th>
-                    <th style="padding: 6px 10px; text-align: right;">Estado</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  ${preview.elegibles.map(e => `
-                    <tr style="border-bottom: 1px solid #f1f5f9;">
-                      <td style="padding: 6px 10px; font-weight: 700;">${e.numeroLista < 10 ? '0' + e.numeroLista : e.numeroLista}</td>
-                      <td style="padding: 6px 10px;">${escapeHtml(e.nombre)}</td>
-                      <td style="padding: 6px 10px; text-align: right; color: #166534; font-weight: 700;">✓ Listo para cerrar</td>
-                    </tr>
-                  `).join('')}
-                </tbody>
-              </table>
-            </div>
-          ` : `
-            <div style="background: #f1f5f9; padding: 14px; border-radius: 8px; text-align: center; color: var(--muted);">
-              No hay evaluaciones pendientes que cumplan con el 100% de los requisitos para cerrar.
-            </div>
-          `}
-        </div>
-      `;
-      if (confirmBtn) {
-        confirmBtn.style.display = 'inline-flex';
-        confirmBtn.disabled = (preview.elegiblesCount === 0);
-        confirmBtn.textContent = `Cerrar ${preview.elegiblesCount} evaluaciones completas`;
-      }
-    } else if (mode === 'pendientes') {
-      bodyHtml += `
-        <div style="margin-bottom: 12px;">
-          <p style="margin: 0 0 10px; font-size: 13px; color: var(--navy);">
-            Desglose de los <strong>${preview.pendientesCount} alumnos</strong> que requieren completar requisitos antes de poder cerrarse:
+            Desglose de los <strong>${preview.pendientesCount} alumnos</strong> que requieren completar requisitos antes de poder ejecutar el cierre grupal:
           </p>
           ${preview.pendientesCount > 0 ? `
             <div style="max-height: 250px; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px;">
@@ -12595,23 +12730,23 @@
       if (confirmBtn) {
         confirmBtn.style.display = 'none';
       }
-    } else if (mode === 'trimestre_completo') {
-      const isCompleteGroup = (preview.pendientesCount === 0);
+    } else {
+      const canCloseNow = Boolean(readiness.canExecuteGroupClose && preview.pendientesCount === 0);
       bodyHtml += `
         <div style="margin-bottom: 12px;">
           <p style="margin: 0 0 10px; font-size: 13px; color: var(--navy);">
-            El cierre de trimestre completo sella la totalidad de las evaluaciones y coloca el periodo en estado <strong>Cerrado Oficialmente</strong> en la configuración escolar.
+            El cierre grupal (<code>trimestre_completo</code>) sella de forma simultánea la totalidad de las evaluaciones del grupo y bloquea ediciones en el trimestre ${t}. No se permiten cierres parciales ni individuales.
           </p>
-          ${isCompleteGroup ? `
+          ${canCloseNow ? `
             <div style="background: #edf8f1; border: 1px solid #b8e5cb; padding: 14px; border-radius: 8px; color: #166534;">
-              <b>✓ Todos los alumnos (${preview.total}) están evaluados y cumplen los requisitos.</b>
-              <p style="margin: 4px 0 0; font-size: 12px;">Al confirmar, se sellará el trimestre ${t} para todo el grupo institucionalmente.</p>
+              <b>✓ Todos los alumnos (${readiness.totalStudents} de ${readiness.totalStudents}) están completos y sincronizados con Google Sheets.</b>
+              <p style="margin: 4px 0 0; font-size: 12px;">Al confirmar, el servidor sellará el trimestre ${t} y cambiará el estado de todo el grupo a <strong>CERRADO</strong>.</p>
             </div>
           ` : `
             <div style="background: #fff1f2; border: 1px solid #fecdd3; padding: 14px; border-radius: 8px; color: #9f1239;">
-              <b>⚠️ No es posible cerrar el trimestre completo:</b>
+              <b>⚠️ No es posible ejecutar el cierre grupal todavía:</b>
               <p style="margin: 4px 0 0; font-size: 12px;">
-                Existen ${preview.pendientesCount} alumnos que aún no tienen completa su evaluación. Debe completarlos o utilizar la opción "Cerrar evaluaciones completas".
+                ${escapeHtml(readiness.groupCloseBlockReason)}
               </p>
             </div>
           `}
@@ -12619,8 +12754,8 @@
       `;
       if (confirmBtn) {
         confirmBtn.style.display = 'inline-flex';
-        confirmBtn.disabled = !isCompleteGroup;
-        confirmBtn.textContent = 'Cerrar Trimestre Completo';
+        confirmBtn.disabled = !canCloseNow;
+        confirmBtn.textContent = 'Confirmar Cierre Grupal (Trimestre Completo)';
       }
     }
 
@@ -12713,15 +12848,8 @@
     if (body) body.innerHTML = html;
 
     if (directCloseBtn) {
-      if (!cStatus.isClosed && check.elegible) {
-        directCloseBtn.style.display = 'inline-flex';
-        directCloseBtn.onclick = async () => {
-          closeStudentRequirementsModal();
-          await EvalClosureEngine.closeIndividual(studentId);
-        };
-      } else {
-        directCloseBtn.style.display = 'none';
-      }
+      // Cierre exclusivamente grupal (Etapa 7B): nunca mostrar botón de cierre individual
+      directCloseBtn.style.display = 'none';
     }
 
     modal.style.display = 'flex';
@@ -13151,20 +13279,16 @@
       closureActionsHtml = `
         <div style="margin-top: 20px; padding: 16px; border-radius: 10px; background: #fafcfd; border: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
           <div>
-            <b style="color: var(--navy); font-size: 14px;">Acciones de Cierre Trimestral</b>
+            <b style="color: var(--navy); font-size: 14px;">Estado de Evaluación del Alumno</b>
             <p class="muted" style="margin: 2px 0 0; font-size: 12px;">
               ${overall.isReadyToClose 
-                ? 'Todos los requisitos institucionales están completos. Puede proceder al cierre definitivo del alumno.' 
-                : 'Completa los requisitos pendientes señalados arriba para habilitar el cierre.'}
+                ? 'Todos los requisitos académicos están completos (Listo para cierre grupal desde Resumen general).' 
+                : 'Completa los requisitos académicos pendientes señalados arriba.'}
             </p>
           </div>
           <div style="display: flex; gap: 8px;">
             <button class="btn eval-btn-tactile" data-action="eval-view-student-history" data-student-id="${student.id}" title="Consultar historial de versiones y auditoría">
               📜 Ver Historial
-            </button>
-            <button class="btn success eval-btn-tactile" data-action="eval-close-individual-student" data-student-id="${student.id}" 
-                    ${!overall.isReadyToClose ? 'disabled title="Debe cumplir los 3 requisitos institucionales antes de cerrar"' : 'title="Cerrar definitivamente la evaluación de este alumno"'}>
-              🔒 Cerrar Evaluación
             </button>
           </div>
         </div>
@@ -15847,9 +15971,9 @@
       }
     },
     'eval-execute-group-close': () => {
-      const mode = evalState.groupCloseMode || 'solo_completas';
+      // Cierre exclusivamente grupal (trimestre_completo); jamás cierre parcial desde UI
       closeGroupCloseModal();
-      EvalClosureEngine.executeGroupClose(mode);
+      EvalClosureEngine.executeGroupClose('trimestre_completo');
     },
     'eval-open-student-requirements': btn => {
       const studentId = btn?.dataset?.studentId;

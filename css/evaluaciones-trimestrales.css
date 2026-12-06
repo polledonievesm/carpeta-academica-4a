@@ -8,7 +8,7 @@
  *   para el módulo de Evaluaciones Trimestrales (Etapas 1 a 7B).
  * 
  * FECHA DE CREACIÓN: 27/11/2026
- * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 06/12/2026
  * 
  * ÍNDICE DE SECCIONES:
  *   1. Selector de Periodo y Trimestres (Etapa 1).
@@ -67,6 +67,11 @@
  *       distribución principal en 3 columnas (Rendimiento académico compacto, Asistencia mensual + Top 10
  *       inasistencias y Tabla de posiciones Top 10 vertical), tarjetas de alumnos únicos en Tareas y
  *       Conducta/Participación, y tabla compacta Top 10 de mayor seguimiento (escritorio, tableta y celular).
+ *   - 06/12/2026 (Modificación funcional — Etapa 7B Estados y Avance en Resumen general):
+ *     * Incorporación de badges diferenciados para los 4 estados de alumno (.status-closed-blue azul para
+ *       CERRADO y .status-published-green verde para PUBLICADO, conservando gris para INCOMPLETO y verde para
+ *       COMPLETO), variantes de subtítulo (.is-ready-close, .is-closed-note, .is-published-note) y estilos del
+ *       botón «Cierre grupal» habilitado/completado.
  * ============================================================================
  */
 
@@ -124,6 +129,7 @@
   border-radius: 999px;
   text-transform: uppercase;
   letter-spacing: 0.04em;
+  white-space: nowrap;
 }
 
 .eval-status-pill::before {
@@ -163,6 +169,18 @@
   background: #f0edff;
   color: #5a38b5;
   border: 1px solid #d4c8fa;
+}
+
+.status-closed-blue {
+  background: #eff6ff;
+  color: #1d4ed8;
+  border: 1px solid #93c5fd;
+}
+
+.status-published-green {
+  background: #dcfce7;
+  color: #15803d;
+  border: 1px solid #86efac;
 }
 
 /* Selector interactivo de trimestres (3 botones) */
@@ -5148,11 +5166,47 @@ body.eval-expanded-mode #evalTabCapturaGrupal .eval-config-actions-bar {
 
 .eval-resumen-reason-micro {
   font-size: 10px;
-  color: #92400e;
-  max-width: 175px;
+  color: #64748b;
+  max-width: 185px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.eval-resumen-reason-micro.is-ready-close {
+  color: #15803d;
+  font-weight: 700;
+}
+
+.eval-resumen-reason-micro.is-closed-note {
+  color: #1d4ed8;
+  font-weight: 700;
+}
+
+.eval-resumen-reason-micro.is-published-note {
+  color: #15803d;
+  font-weight: 700;
+}
+
+.eval-btn-group-close-ready {
+  background: #1d4ed8 !important;
+  border: 1px solid #1e40af !important;
+  color: #ffffff !important;
+  font-weight: 800;
+}
+
+.eval-btn-group-close-ready:hover {
+  background: #1e40af !important;
+}
+
+.eval-btn-group-close-done,
+.eval-btn-group-close-done:disabled {
+  background: #eff6ff !important;
+  border: 1px solid #93c5fd !important;
+  color: #1d4ed8 !important;
+  font-weight: 800;
+  opacity: 0.95;
+  cursor: default;
 }
 
 /* 11.4 Captura individual optimizada (selector de campo y 3 mensajes) */
