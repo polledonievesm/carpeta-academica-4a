@@ -123,3 +123,30 @@ Antes de preparar o ejecutar cualquier commit, integración de rama o despliegue
 ### 7.6. Aplicación Permanente y Jerarquía
 - Esta regla tiene jerarquía superior y **prioridad absoluta** sobre cualquier requerimiento o instrucción de desarrollo que pudiera comprometer la privacidad.
 - Es de observancia obligatoria para todos los desarrollos actuales (incluyendo las etapas de Evaluaciones Trimestrales y el Portal Familiar) y para cualquier futura fase de escalabilidad o arquitectura comercial multiinstitucional.
+
+---
+
+## 8. CUENTA TÉCNICA PERMANENTE DE REVISIÓN DEL PORTAL FAMILIAR
+**Fecha de formalización:** 06/12/2026
+
+### Datos de identificación registrados
+- **Usuario:** `revisor.tecnico`
+- **ID:** `FAM-TECH-001`
+- **Alumno virtual:** `TECNICO-DEMO-001`
+- **Identificación:** `ALUMNO DE PRUEBAS (REVISIÓN TÉCNICA)`
+- **Acceso local:** `http://localhost:5500/?familia=acceso`
+- **Indicador de cuenta técnica:** `esCuentaTecnica`
+
+### Reglas permanentes
+1. Conservar esta cuenta como herramienta permanente de revisión y desarrollo del Portal Familiar.
+2. Considerarla en todas las futuras modificaciones del Portal Familiar.
+3. Utilizar exclusivamente información sintética y ficticia.
+4. Nunca vincularla con alumnos reales.
+5. Nunca almacenar su contraseña, hash, salt o token en `GEMINI.md`, GitHub, código fuente o archivos de pruebas.
+6. No eliminarla, duplicarla, restablecer su contraseña, activarla ni desactivarla sin autorización del administrador.
+7. Mantener la autenticación original y el aislamiento estricto de información.
+8. Toda nueva funcionalidad familiar deberá contemplar datos ficticios compatibles con esta cuenta cuando corresponda.
+9. No crear registros académicos ficticios en las hojas de producción.
+10. Diferenciar las pruebas simuladas de las pruebas realizadas mediante la cuenta técnica autenticada.
+11. Mantener la compatibilidad de esta cuenta en futuras versiones del sistema.
+12. No incorporar mecanismos de acceso automático ni contraseñas predeterminadas.
