@@ -62,6 +62,11 @@
  *       Resumen general con banner de avance grupal y botón único «Enviar calificaciones a tutores» (gris bloqueado
  *       vs verde preparado protegido en Etapa 7B), selector de campo y 3 mensajes en Captura individual, y
  *       responsividad verificada en 1920, 1440, tableta horizontal/vertical, 390 y 360 px.
+ *   - 05/12/2026 (Modificación funcional — Etapa 7B Optimización Visual y Estadística del Panel de Seguimiento):
+ *     * Sección 12: Encabezado superior unificado (body.eval-view-active), fila compacta de 8 KPIs,
+ *       distribución principal en 3 columnas (Rendimiento académico compacto, Asistencia mensual + Top 10
+ *       inasistencias y Tabla de posiciones Top 10 vertical), tarjetas de alumnos únicos en Tareas y
+ *       Conducta/Participación, y tabla compacta Top 10 de mayor seguimiento (escritorio, tableta y celular).
  * ============================================================================
  */
 
@@ -5283,5 +5288,406 @@ body.eval-expanded-mode #evalTabCapturaGrupal .eval-config-actions-bar {
   }
   #evalTabResumenGeneral .eval-resumen-filters-row {
     gap: 6px;
+  }
+}
+
+/* ==========================================================================
+   12. ENCABEZADO SUPERIOR UNIFICADO Y PANEL DE SEGUIMIENTO 3 COLUMNAS (7B)
+   ========================================================================== */
+
+/* 12.1 Encabezado superior unificado (exclusivo de Evaluaciones Trimestrales) */
+body.eval-view-active #evaluaciones-trimestrales .page-head {
+  display: none !important;
+}
+
+body.eval-view-active #evaluaciones-trimestrales.view {
+  padding-top: 10px;
+}
+
+body.eval-view-active .topbar {
+  height: auto;
+  min-height: 60px;
+  padding: 8px 20px;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+body.eval-view-active .topbar .current-page-context {
+  min-width: 220px;
+  flex: 1 1 260px;
+}
+
+body.eval-view-active .topbar .current-page-context strong {
+  font-size: 18px;
+  line-height: 1.2;
+}
+
+body.eval-view-active .topbar .current-page-context .top-meta {
+  font-size: 11.5px;
+  line-height: 1.3;
+  color: var(--muted);
+  display: block;
+  margin-top: 1px;
+}
+
+.eval-topbar-controls-slot {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-left: auto;
+}
+
+.eval-topbar-controls-slot .button-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin: 0;
+}
+
+.eval-topbar-controls-slot [data-action="eval-save-draft"] {
+  display: none !important;
+}
+
+.eval-topbar-controls-slot .btn {
+  padding: 6px 10px;
+  font-size: 12px;
+  min-height: 32px;
+}
+
+.eval-topbar-controls-slot .eval-sync-pill {
+  font-size: 11.5px;
+  padding: 4px 9px;
+}
+
+body.eval-view-active #evaluaciones-trimestrales .eval-module-tabs {
+  margin-top: 0;
+  margin-bottom: 10px;
+}
+
+/* 12.2 Fila superior compacta de 8 indicadores del trimestre */
+.eval-seg-kpi-grid.eval-seg-kpi-8 {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.eval-seg-kpi-8 .eval-seg-kpi-card {
+  padding: 8px 9px;
+  border-radius: 10px;
+  gap: 2px;
+}
+
+.eval-seg-kpi-8 .eval-seg-kpi-label {
+  font-size: 10px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.eval-seg-kpi-8 .eval-seg-kpi-val {
+  font-size: 18px;
+  line-height: 1.15;
+}
+
+.eval-seg-kpi-inline {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.eval-seg-mini-tag {
+  font-size: 9.5px;
+  font-weight: 800;
+  padding: 1px 5px;
+  border-radius: 999px;
+}
+
+.eval-seg-mini-tag.is-prov { background: #fffbeb; color: #92400e; border: 1px solid #fde68a; }
+.eval-seg-mini-tag.is-def  { background: #ecfdf5; color: #166534; border: 1px solid #86efac; }
+
+/* 12.3 Distribución principal en 3 columnas (Rendimiento compacto | Asistencia | Top 10) */
+.eval-seg-three-col {
+  display: grid;
+  grid-template-columns: minmax(225px, 0.75fr) minmax(295px, 1.1fr) minmax(295px, 1.15fr);
+  gap: 10px;
+  align-items: stretch;
+}
+
+.eval-seg-academic-card .eval-seg-bars-compact {
+  gap: 10px;
+}
+
+.eval-seg-bar-track-compact {
+  height: 7px;
+}
+
+.eval-seg-bar-row.is-group-final-row {
+  margin-top: 4px;
+  padding-top: 9px;
+  border-top: 1.5px solid #dbe4ee;
+}
+
+.eval-seg-bar-row.is-group-final-row .eval-seg-bar-title {
+  font-weight: 800;
+  color: var(--navy);
+}
+
+.eval-seg-att-hero-val {
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--teal);
+  line-height: 1;
+}
+
+.eval-seg-subblock-title {
+  font-size: 11px;
+  font-weight: 800;
+  color: #475569;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  margin-bottom: 6px;
+}
+
+.eval-seg-months-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(92px, 1fr));
+  gap: 5px;
+}
+
+.eval-seg-month-pill {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 5px 7px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.eval-seg-month-pill.is-empty {
+  background: #fbfcfd;
+  border-style: dashed;
+}
+
+.eval-seg-month-name {
+  font-size: 10px;
+  font-weight: 700;
+  color: #475569;
+}
+
+.eval-seg-month-val {
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--navy);
+}
+
+.eval-seg-month-pill.is-empty .eval-seg-month-val {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.eval-seg-compact-table-wrap {
+  max-height: 240px;
+  overflow: auto;
+  border: 1px solid #e2e8f0;
+  border-radius: 9px;
+}
+
+.eval-seg-top10-wrap {
+  max-height: 360px;
+}
+
+.eval-seg-name-cell {
+  font-weight: 700;
+  color: var(--navy);
+  font-size: 12px;
+  line-height: 1.25;
+}
+
+/* 12.4 Tareas (alumnos únicos) y Conducta / Participación (alumnos únicos) */
+.eval-seg-tasks-summary-4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+  margin-bottom: 10px;
+}
+
+.eval-seg-student-buckets {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.eval-seg-bucket-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
+  font-size: 12px;
+}
+
+.eval-seg-bucket-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.eval-seg-bucket-row.is-green { background: #f0fdf4; border-color: #bbf7d0; }
+.eval-seg-bucket-row.is-green .eval-seg-bucket-dot { background: #16a34a; }
+.eval-seg-bucket-row.is-amber { background: #fffbeb; border-color: #fde68a; }
+.eval-seg-bucket-row.is-amber .eval-seg-bucket-dot { background: #d97706; }
+.eval-seg-bucket-row.is-red   { background: #fef2f2; border-color: #fecaca; }
+.eval-seg-bucket-row.is-red .eval-seg-bucket-dot   { background: #dc2626; }
+
+.eval-seg-bucket-label {
+  color: var(--navy);
+  font-weight: 700;
+}
+
+.eval-seg-bucket-label small {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.eval-seg-bucket-val {
+  margin-left: auto;
+  color: var(--navy);
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.eval-seg-inline-notes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.eval-seg-note-chip {
+  font-size: 11px;
+  color: #475569;
+  background: #f1f5f9;
+  border: 1px solid #e2e8f0;
+  padding: 3px 8px;
+  border-radius: 999px;
+}
+
+.eval-seg-cp-two-cols {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.eval-seg-cp-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 7px;
+}
+
+.eval-seg-cp-line {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 5px 8px;
+  border-radius: 7px;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.eval-seg-cp-line.is-good    { background: #ecfdf5; color: #166534; }
+.eval-seg-cp-line.is-mid     { background: #eff6ff; color: #1d4ed8; }
+.eval-seg-cp-line.is-bad     { background: #fef2f2; color: #b91c1c; }
+.eval-seg-cp-line.is-neutral { background: #f1f5f9; color: #475569; }
+
+/* 12.5 Top 10 alumnos que requieren mayor seguimiento */
+.eval-seg-fu-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.eval-seg-fu-pill.is-good    { background: #ecfdf5; color: #166534; border: 1px solid #bbf7d0; }
+.eval-seg-fu-pill.is-mid     { background: #fffbeb; color: #92400e; border: 1px solid #fde68a; }
+.eval-seg-fu-pill.is-bad     { background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; }
+.eval-seg-fu-pill.is-neutral { background: #f1f5f9; color: #475569; border: 1px solid #cbd5e1; }
+
+.eval-seg-aspect-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #fff7ed;
+  border: 1px solid #fdba74;
+  color: #9a3412;
+  font-size: 11px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+/* 12.6 Responsividad del encabezado unificado y Panel de seguimiento */
+@media (max-width: 1200px) {
+  .eval-seg-kpi-grid.eval-seg-kpi-8 {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .eval-seg-three-col {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .eval-seg-ranking-card {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 760px) {
+  .eval-seg-three-col {
+    grid-template-columns: 1fr;
+  }
+  .eval-seg-ranking-card {
+    grid-column: auto;
+  }
+  .eval-seg-cp-two-cols {
+    grid-template-columns: 1fr;
+  }
+  .eval-seg-tasks-summary-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+}
+
+@media (max-width: 640px) {
+  body.eval-view-active .topbar {
+    padding: 8px 12px;
+    gap: 8px;
+  }
+  body.eval-view-active .topbar .current-page-context strong {
+    font-size: 16px;
+  }
+  body.eval-view-active .topbar .current-page-context .top-meta {
+    font-size: 11px;
+  }
+  .eval-topbar-controls-slot {
+    width: 100%;
+    margin-left: 0;
+    order: 4;
+  }
+  .eval-topbar-controls-slot .btn {
+    min-height: 44px;
+    flex: 1 1 auto;
+  }
+  .eval-seg-kpi-grid.eval-seg-kpi-8 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .eval-seg-kpi-8 .eval-seg-kpi-val {
+    font-size: 16px;
   }
 }

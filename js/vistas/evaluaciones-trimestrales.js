@@ -209,6 +209,19 @@
  *       registros faltantes en cero.
  *     * Optimización de Captura individual (3 secciones: Calificaciones por campo, Desempeño integral y 3 Mensajes
  *       familiares con banco y límite 245 c/u + guardado/descarte independiente y objetivos táctiles >= 44×44 px).
+ *   - 05/12/2026 (Modificación funcional — Etapa 7B Optimización Visual y Estadística del Panel de Seguimiento):
+ *     * Unificación del encabezado superior ('syncEvalTopbarHeader') eliminando títulos duplicados y moviendo
+ *       estado de sincronización, Borradores, Sincronizar y Actualizar a .topbar exclusivamente mientras la
+ *       vista Evaluaciones Trimestrales está activa (restauración limpia al cambiar a otro módulo).
+ *     * Retiro del contenedor redundante de cabecera del informe en Panel de seguimiento; 8 KPIs compactos
+ *       en una sola fila (incluyendo Días efectivos de clase).
+ *     * Distribución en 3 columnas (Rendimiento académico compacto con Promedio general al final, Asistencia y
+ *       puntualidad en 3 bloques: general, mensual y Top 10 mayores inasistencias F+J, y Tabla de posiciones Top 10
+ *       vertical compacta preservando Cuadro de Honor exacto).
+ *     * Rediseño centrado en alumnos únicos para Tareas y actividades (umbrales autorizados: >=80% Verde,
+ *       1%–79.9% Amarillo, 0% Rojo, sin tareas revisadas aparte), Conducta y participación (clasificación
+ *       única por alumno según puntos medios institucionales, sin registros aparte) y nuevo Top 10 de alumnos
+ *       que requieren mayor seguimiento (promedio equitativo de dimensiones con registros disponibles).
  * ============================================================================
  */
 
@@ -1776,16 +1789,80 @@
    * HISTORIAL DE MODIFICACIONES:
    *   - 05/12/2026 (Etapa 7B Correcciones Manuales): Creación inicial.
    */
-  function syncEvalTopbarTitle() {
+  /**
+   * TÍTULO: Unificación del encabezado superior de Evaluaciones Trimestrales sin afectar otros módulos
+   * NOMBRE TÉCNICO: syncEvalTopbarTitle
+   * FECHA DE CREACIÓN: 05/12/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+   * QUÉ HACE:
+   *   Cuando Evaluaciones Trimestrales está activa, traslada el título, descripción y controles de
+   *   sincronización (estado, Borradores, Sincronizar, Actualizar) a la barra superior (.topbar)
+   *   junto a Instalar App y perfil, eliminando el encabezado duplicado y subiendo la navegación.
+   *   Al abandonar la vista, restaura íntegramente el estado original de .topbar sin afectar otros módulos.
+   * PARA QUÉ SIRVE:
+   *   Ganar espacio vertical útil y eliminar duplicidad visual sin modificar archivos núcleo protegidos.
+   * POR QUÉ SE CREÓ:
+   *   Cumplir la Sección 2 de Etapa 7B respetando la Regla 1 de GEMINI.md (index.html blindado).
+   * PARÁMETROS: @param {boolean} [forceRestore=false] Fuerza la restauración al salir de la vista.
+   * RESULTADO: @return {void}
+   * DEPENDENCIAS: DOM de .topbar y #evaluaciones-trimestrales.
+   * HISTORIAL:
+   *   - 05/12/2026: Creación inicial (solo sincronización de título).
+   *   - 05/12/2026 (Modificación funcional — Etapa 7B Optimización Encabezado): Unificación completa de
+   *     título, descripción y barra de sincronización en .topbar con restauración automática al salir.
+   */
+  const EVAL_HEADER_SUBTITLE = 'Gestión de calificaciones ponderadas, desempeño integral y publicación oficial para el ciclo escolar.';
+  function syncEvalTopbarTitle(forceRestore = false) {
     const view = document.getElementById('evaluaciones-trimestrales');
-    if (!view || !view.classList.contains('active')) return;
-    const contextEl = document.querySelector('.topbar .current-page-context');
-    if (contextEl && contextEl.querySelector('.topbar-eyebrow')) {
-      contextEl.innerHTML = '<strong id="currentViewTitle">Evaluaciones Trimestrales</strong><span class="top-meta">Carpeta Académica</span>';
+    const topbar = document.querySelector('.topbar');
+    const isActive = Boolean(!forceRestore && view && view.classList.contains('active'));
+    const contextEl = topbar?.querySelector('.current-page-context');
+    const pageHead = view?.querySelector('.page-head');
+    const actionsRow = document.querySelector('[data-eval-topbar-actions="1"]') || pageHead?.querySelector('.button-row');
+
+    if (!isActive) {
+      document.body.classList.remove('eval-view-active');
+      if (contextEl) {
+        const meta = contextEl.querySelector('.top-meta');
+        if (meta && meta.textContent === EVAL_HEADER_SUBTITLE) {
+          meta.textContent = 'Carpeta Académica';
+        }
+      }
+      if (actionsRow && pageHead && actionsRow.parentElement !== pageHead) {
+        pageHead.appendChild(actionsRow);
+      }
+      const oldSlot = document.getElementById('evalTopbarControlsSlot');
+      if (oldSlot) oldSlot.remove();
       return;
     }
-    const title = document.getElementById('currentViewTitle');
-    if (title) title.textContent = 'Evaluaciones Trimestrales';
+
+    document.body.classList.add('eval-view-active');
+    if (contextEl) {
+      if (contextEl.querySelector('.topbar-eyebrow')) {
+        contextEl.innerHTML = `<strong id="currentViewTitle">Evaluaciones Trimestrales</strong><span class="top-meta">${EVAL_HEADER_SUBTITLE}</span>`;
+      } else {
+        const title = document.getElementById('currentViewTitle');
+        if (title) title.textContent = 'Evaluaciones Trimestrales';
+        const meta = contextEl.querySelector('.top-meta');
+        if (meta) meta.textContent = EVAL_HEADER_SUBTITLE;
+      }
+    }
+
+    if (topbar && actionsRow) {
+      actionsRow.dataset.evalTopbarActions = '1';
+      let slot = document.getElementById('evalTopbarControlsSlot');
+      if (!slot) {
+        slot = document.createElement('div');
+        slot.id = 'evalTopbarControlsSlot';
+        slot.className = 'eval-topbar-controls-slot';
+        const teacherBox = topbar.querySelector('.teacher');
+        if (teacherBox) topbar.insertBefore(slot, teacherBox);
+        else topbar.appendChild(slot);
+      }
+      if (actionsRow.parentElement !== slot) {
+        slot.appendChild(actionsRow);
+      }
+    }
   }
 
   /**
@@ -3524,19 +3601,32 @@
    * FECHA DE CREACIÓN: 05/12/2026
    * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
    * QUÉ HACE:
-   *   Agrega de forma exclusiva para el trimestre seleccionado: promedios académicos por campo formativo
-   *   y general (sin convertir faltantes en cero, distinguiendo provisional vs definitivo), tabla de posiciones
-   *   y Cuadro de Honor exacto, asistencia y puntualidad depurada (A/F/R/J excluyendo días sin clases),
-   *   tareas/actividades sin duplicar entregas y conducta/participación conforme a categorías configuradas.
+   *   Agrega exclusivamente para el trimestre seleccionado:
+   *   - 8 indicadores generales (alumnos, promedio general, % asistencia, inasistencias F+J,
+   *     retardos R, tareas, actividades en clase y días efectivos de clase).
+   *   - Rendimiento académico por los 4 campos formativos + promedio general al final (sin convertir faltantes en 0).
+   *   - Asistencia general, desglose mensual real (sin inventar 0% en meses vacíos) y Top 10 mayores inasistencias (F+J).
+   *   - Tabla de posiciones Top 10 basada en HonorRollEngine exacto.
+   *   - Tareas y actividades centradas en alumnos únicos (umbrales autorizados: >=80% Verde, 1%-79.9% Amarillo, 0% Rojo).
+   *   - Conducta y participación clasificadas por alumno único según puntos medios de valores institucionales.
+   *   - Top 10 de alumnos que requieren mayor seguimiento (promedio equitativo de dimensiones con registro real).
    * PARA QUÉ SIRVE:
-   *   Sustentar el Panel de seguimiento como un informe estadístico veraz y separado de Resumen general.
+   *   Sustentar el Panel de seguimiento como un tablero estadístico claro, compacto y sin duplicidades.
    * POR QUÉ SE CREÓ:
-   *   Evitar duplicar controles de captura/autorización/entrega y centralizar métricas del trimestre.
+   *   Proporcionar métricas accionables al docente respetando la integridad de los registros originales.
    * PARÁMETROS: @param {number} [trimester=evalState.trimester] Trimestre escolar.
    * RESULTADO: @return {Object} Estructura estadística completa del trimestre.
-   * DEPENDENCIAS: getStudentsList, calculateStudentFullEvaluation, HonorRollEngine, EvaluacionEngine, getRawActivities.
-   * HISTORIAL: - 05/12/2026 (Modificación funcional — Etapa 7B Panel Estadístico): Creación inicial.
+   * DEPENDENCIAS: getStudentsList, calculateStudentFullEvaluation, HonorRollEngine, EvaluacionEngine, getRawActivities, getTrimesterMonthKeys.
+   * HISTORIAL:
+   *   - 05/12/2026 (Modificación funcional — Etapa 7B Panel Estadístico): Creación inicial.
+   *   - 05/12/2026 (Modificación funcional — Etapa 7B Optimización Panel): Incorporación de asistencia mensual,
+   *     Top 10 inasistencias (F+J), clasificación de alumnos únicos en Tareas/Conducta/Participación y Top 10 seguimiento.
    */
+  const EVAL_MONTH_NAMES_ES = [
+    'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
+    'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'
+  ];
+
   function computeTrimesterGroupStatistics(trimester = evalState.trimester) {
     const t = Number(trimester) || 1;
     const students = [...(getStudentsList() || [])].sort((a, b) => resolveOfficialListNumber(a) - resolveOfficialListNumber(b));
@@ -3552,12 +3642,10 @@
     let groupSumExact = 0;
     let groupValidStudents = 0;
     let allStudentsAuthorizedAndClosed = totalStudents > 0;
-    const studentEvalCache = new Map();
 
     students.forEach(s => {
       const ev = calculateStudentFullEvaluation(s.id, t);
       const cSt = getStudentClosureStatus(s.id, t);
-      studentEvalCache.set(String(s.id), { ev, cSt });
       if (!cSt?.isClosed || !ev?.isAllAuthorized) allStudentsAuthorizedAndClosed = false;
 
       let stuSum = 0;
@@ -3597,7 +3685,7 @@
     const groupAverageExact = groupValidStudents > 0 ? (groupSumExact / groupValidStudents) : null;
     const isAcademicDefinitive = Boolean(allStudentsAuthorizedAndClosed && groupValidStudents === totalStudents && totalStudents > 0);
 
-    // 2. Cuadro de Honor y tabla de posiciones completa (usa HonorRollEngine exacto, jamás solo redondeo oficial)
+    // 2. Cuadro de Honor y tabla de posiciones Top 10 (usa HonorRollEngine exacto)
     const honorRoll = HonorRollEngine.calculate(t);
     const rankedRows = [];
     let currentRank = 1;
@@ -3623,16 +3711,63 @@
       i = j;
     }
 
-    // 3. Asistencia y puntualidad del trimestre (Pase de lista)
+    // 3. Asistencia general, desglose por mes del trimestre y Top 10 de mayores inasistencias (F + J; jamás R)
+    const attDataset = EvaluacionEngine.getTrimesterAttendanceDataset(t);
     const attendance = EvaluacionEngine.calculateGroupAttendanceStats(t);
+    const monthKeys = getTrimesterMonthKeys(t);
+    const monthBuckets = {};
+    monthKeys.forEach(mk => {
+      const parts = mk.split('-');
+      const mIdx = Math.max(0, Math.min(11, Number(parts[1]) - 1));
+      monthBuckets[mk] = { monthKey: mk, label: EVAL_MONTH_NAMES_ES[mIdx] || mk, attended: 0, absent: 0, total: 0, pct: null };
+    });
 
-    // 4. Tareas y actividades académicas del trimestre (sin duplicar entregas por alumno+actividad)
+    const absenceRows = [];
+    students.forEach(s => {
+      const sId = String(s.id);
+      const stuAtt = EvaluacionEngine.calculateStudentAttendanceStats(sId, t, attDataset);
+      const dateMap = attDataset.byStudent[sId] || {};
+      Object.entries(dateMap).forEach(([iso, st]) => {
+        const mk = iso.slice(0, 7);
+        const mb = monthBuckets[mk];
+        if (!mb) return;
+        if (st === 'A' || st === 'R') mb.attended++;
+        else if (st === 'F' || st === 'J') mb.absent++;
+      });
+      const totalInas = stuAtt.F + stuAtt.J; // Faltas ordinarias + justificadas; retardos excluidos
+      if (totalInas > 0) {
+        absenceRows.push({
+          studentId: sId,
+          listNumber: resolveOfficialListNumber(s),
+          name: resolveStudentDisplayName(s),
+          absences: totalInas,
+          F: stuAtt.F,
+          J: stuAtt.J
+        });
+      }
+    });
+
+    const monthlyAttendance = monthKeys.map(mk => {
+      const mb = monthBuckets[mk];
+      mb.total = mb.attended + mb.absent;
+      mb.pct = mb.total > 0 ? (mb.attended / mb.total) * 100 : null;
+      return mb;
+    });
+
+    absenceRows.sort((a, b) => (b.absences - a.absences) || (a.listNumber - b.listNumber));
+    const topAbsences = absenceRows.slice(0, 10).map((row, idx) => ({
+      rank: idx + 1,
+      ...row
+    }));
+
+    // 4. Tareas y actividades académicas centradas en alumnos únicos (deduplicando alumno|actividad)
     const raw = getRawActivities();
     const periodItems = (raw.classes || []).filter(a => isActivityInPeriod(a, t));
     const taskItems = periodItems.filter(a => a.tipoActividad !== 'ACTIVIDAD');
     const classActivityItems = periodItems.filter(a => a.tipoActividad === 'ACTIVIDAD');
     const taskIdSet = new Set(taskItems.map(a => String(a.id)));
     const allPeriodActIdSet = new Set(periodItems.map(a => String(a.id)));
+    const cfgTasks = evalState.config?.valoresTareas || { entregada: 100, incompleta: 50, tarde: 80, noEntregada: 0 };
 
     const latestTaskEvalByPair = new Map();
     const rawEvals = raw.evaluations || [];
@@ -3647,45 +3782,93 @@
       }
     });
 
+    const classifyTaskEval = (ev) => {
+      const trabajo = String(ev?.trabajo || ev?.estadoEntrega || '').trim().toLowerCase();
+      if (!trabajo || trabajo.includes('pendiente') || trabajo.includes('sin revisar')) return 'pendiente';
+      if (trabajo.includes('incomplet')) return 'incompleta';
+      if (trabajo.includes('tarde') || trabajo.includes('fuera') || trabajo.includes('retraso')) return 'tarde';
+      if (trabajo.includes('no entreg') || trabajo === 'no' || trabajo === '0' || trabajo.includes('falta')) return 'noEntregada';
+      if (trabajo.includes('entreg') || trabajo.includes('complet') || trabajo.includes('sí') || trabajo === 'si') return 'entregada';
+      return 'pendiente';
+    };
+
     const taskDeliveryCounts = {
       entregadas: 0,
       incompletas: 0,
       tarde: 0,
       noEntregadas: 0,
       pendientes: 0,
-      totalEvaluadas: 0
+      totalEvaluadas: 0,
+      totalEntregasRegistradas: 0
     };
+    let groupTaskWeightedSum = 0;
 
-    const evalsExpectedTotal = taskItems.length * totalStudents;
-    latestTaskEvalByPair.forEach(ev => {
-      const trabajo = String(ev.trabajo || ev.estadoEntrega || '').trim().toLowerCase();
-      if (!trabajo || trabajo.includes('pendiente') || trabajo.includes('sin revisar')) {
+    // Agrupar evaluaciones revisadas por alumno único
+    const perStudentTask = {};
+    students.forEach(s => {
+      perStudentTask[String(s.id)] = { evaluated: 0, weightedSum: 0, deliveredCount: 0, pendingCount: 0, pct: null, bucket: 'sin_revisadas' };
+    });
+
+    latestTaskEvalByPair.forEach((ev, pairKey) => {
+      const sId = pairKey.split('|')[0];
+      const kind = classifyTaskEval(ev);
+      const stuObj = perStudentTask[sId];
+      if (kind === 'pendiente') {
         taskDeliveryCounts.pendientes++;
-      } else if (trabajo.includes('incomplet')) {
-        taskDeliveryCounts.incompletas++;
-        taskDeliveryCounts.totalEvaluadas++;
-      } else if (trabajo.includes('tarde') || trabajo.includes('fuera') || trabajo.includes('retraso')) {
-        taskDeliveryCounts.tarde++;
-        taskDeliveryCounts.totalEvaluadas++;
-      } else if (trabajo.includes('no entreg') || trabajo === 'no' || trabajo === '0' || trabajo.includes('falta')) {
-        taskDeliveryCounts.noEntregadas++;
-        taskDeliveryCounts.totalEvaluadas++;
-      } else if (trabajo.includes('entreg') || trabajo.includes('complet') || trabajo.includes('sí') || trabajo === 'si') {
-        taskDeliveryCounts.entregadas++;
-        taskDeliveryCounts.totalEvaluadas++;
-      } else {
-        taskDeliveryCounts.pendientes++;
+        if (stuObj) stuObj.pendingCount++;
+        return;
+      }
+      const weightVal = kind === 'entregada' ? Number(cfgTasks.entregada ?? 100)
+        : (kind === 'tarde' ? Number(cfgTasks.tarde ?? 80)
+          : (kind === 'incompleta' ? Number(cfgTasks.incompleta ?? 50) : Number(cfgTasks.noEntregada ?? 0)));
+
+      if (kind === 'entregada') { taskDeliveryCounts.entregadas++; taskDeliveryCounts.totalEntregasRegistradas++; }
+      else if (kind === 'tarde') { taskDeliveryCounts.tarde++; taskDeliveryCounts.totalEntregasRegistradas++; }
+      else if (kind === 'incompleta') { taskDeliveryCounts.incompletas++; taskDeliveryCounts.totalEntregasRegistradas++; }
+      else if (kind === 'noEntregada') { taskDeliveryCounts.noEntregadas++; }
+
+      taskDeliveryCounts.totalEvaluadas++;
+      groupTaskWeightedSum += weightVal;
+
+      if (stuObj) {
+        stuObj.evaluated++;
+        stuObj.weightedSum += weightVal;
+        if (kind !== 'noEntregada') stuObj.deliveredCount++;
       }
     });
-    // Cualquier par alumno×tarea sin registro explícito cuenta como pendiente de revisión (nunca como no entregada)
-    const unrecordedTaskPairs = Math.max(0, evalsExpectedTotal - latestTaskEvalByPair.size);
+
+    const unrecordedTaskPairs = Math.max(0, (taskItems.length * totalStudents) - latestTaskEvalByPair.size);
     taskDeliveryCounts.pendientes += unrecordedTaskPairs;
 
+    // Clasificación única de alumnos por cumplimiento (regla autorizada: >=80% Verde, 1%-79.9% Amarillo, 0% Rojo; sin tareas revisadas aparte)
+    const taskStudentBuckets = { cumplen: 0, pocasEntregas: 0, sinEntregas: 0, sinRevisadas: 0, conRevisadas: 0 };
+    students.forEach(s => {
+      const stuObj = perStudentTask[String(s.id)];
+      if (!stuObj || stuObj.evaluated === 0) {
+        if (stuObj) { stuObj.pct = null; stuObj.bucket = 'sin_revisadas'; }
+        taskStudentBuckets.sinRevisadas++;
+      } else {
+        const pct = stuObj.weightedSum / stuObj.evaluated;
+        stuObj.pct = pct;
+        taskStudentBuckets.conRevisadas++;
+        if (pct >= 80) {
+          stuObj.bucket = 'cumplen';
+          taskStudentBuckets.cumplen++;
+        } else if (pct > 0) {
+          stuObj.bucket = 'pocas';
+          taskStudentBuckets.pocasEntregas++;
+        } else {
+          stuObj.bucket = 'sin_entregas';
+          taskStudentBuckets.sinEntregas++;
+        }
+      }
+    });
+
     const taskCompliancePct = taskDeliveryCounts.totalEvaluadas > 0
-      ? ((taskDeliveryCounts.entregadas + taskDeliveryCounts.tarde + (taskDeliveryCounts.incompletas * 0.5)) / taskDeliveryCounts.totalEvaluadas) * 100
+      ? (groupTaskWeightedSum / taskDeliveryCounts.totalEvaluadas)
       : null;
 
-    // 5. Conducta y participación del trimestre (sin inventar porcentajes si no hay registros)
+    // 5. Conducta y participación por alumno único (sin duplicar alumnos en múltiples categorías; sin registros aparte)
     const pInfo = evalState.config?.periodos?.[t];
     const pStart = normalizeIsoDate(pInfo?.inicio);
     const pEnd = normalizeIsoDate(pInfo?.fin);
@@ -3702,28 +3885,131 @@
       return false;
     });
 
-    const conductCounts = { excelente: 0, adecuada: 0, requiereApoyo: 0, total: 0 };
-    const partCounts = { alta: 0, media: 0, nula: 0, total: 0 };
+    // Deduplicar registros de conducta/participación por (alumnoId, claseId || fecha) para evitar doble conteo
+    const dedupPeriodEvalByKey = new Map();
+    periodEvals.forEach((ev, idx) => {
+      const sId = String(ev.alumnoId || ev.studentId || '');
+      if (!sId) return;
+      const refId = String(ev.claseId || ev.activityId || ev.actividadId || ev.fecha || idx);
+      dedupPeriodEvalByKey.set(`${sId}|${refId}`, ev);
+    });
+
     const cfgConduct = evalState.config?.valoresConducta || { excelente: 100, adecuada: 80, requiereApoyo: 60 };
     const cfgPart = evalState.config?.valoresParticipacion || { alta: 100, media: 75, nula: 0 };
-    let conductWeightedSum = 0;
-    let partWeightedSum = 0;
+    const cValExc = Number(cfgConduct.excelente ?? 100);
+    const cValAde = Number(cfgConduct.adecuada ?? 80);
+    const cValApo = Number(cfgConduct.requiereApoyo ?? 60);
+    const cMidHigh = (cValExc + cValAde) / 2; // 90 por defecto
+    const cMidLow = (cValAde + cValApo) / 2;  // 70 por defecto
 
-    periodEvals.forEach(ev => {
+    const pValAlt = Number(cfgPart.alta ?? 100);
+    const pValMed = Number(cfgPart.media ?? 75);
+    const pValNul = Number(cfgPart.nula ?? 0);
+    const pMidHigh = (pValAlt + pValMed) / 2; // 87.5 por defecto
+    const pMidLow = (pValMed + pValNul) / 2;  // 37.5 por defecto
+
+    const perStudentCP = {};
+    students.forEach(s => {
+      perStudentCP[String(s.id)] = {
+        cSum: 0, cCount: 0, cAvg: null, cCat: 'sin_registros', cLabel: 'Sin registros',
+        pSum: 0, pCount: 0, pAvg: null, pCat: 'sin_registros', pLabel: 'Sin registros'
+      };
+    });
+
+    dedupPeriodEvalByKey.forEach(ev => {
       if (ev.ausente === true || String(ev.trabajo || '').toLowerCase() === 'falta') return;
+      const sId = String(ev.alumnoId || ev.studentId || '');
+      const rec = perStudentCP[sId];
+      if (!rec) return;
+
       if (ev.conducta) {
         const c = String(ev.conducta).trim().toLowerCase();
-        if (c.includes('excelente') || c.includes('buen')) { conductCounts.excelente++; conductCounts.total++; conductWeightedSum += Number(cfgConduct.excelente ?? 100); }
-        else if (c.includes('adecuad') || c.includes('regular')) { conductCounts.adecuada++; conductCounts.total++; conductWeightedSum += Number(cfgConduct.adecuada ?? 80); }
-        else if (c.includes('apoyo') || c.includes('atenci')) { conductCounts.requiereApoyo++; conductCounts.total++; conductWeightedSum += Number(cfgConduct.requiereApoyo ?? 60); }
+        if (c.includes('excelente') || c.includes('buen')) { rec.cSum += cValExc; rec.cCount++; }
+        else if (c.includes('adecuad') || c.includes('regular')) { rec.cSum += cValAde; rec.cCount++; }
+        else if (c.includes('apoyo') || c.includes('atenci')) { rec.cSum += cValApo; rec.cCount++; }
       }
       if (ev.participacion) {
         const p = String(ev.participacion).trim().toLowerCase();
-        if (p.includes('alta') || p.includes('activ') || p.includes('excelente')) { partCounts.alta++; partCounts.total++; partWeightedSum += Number(cfgPart.alta ?? 100); }
-        else if (p.includes('media') || p.includes('moderad') || p.includes('regular')) { partCounts.media++; partCounts.total++; partWeightedSum += Number(cfgPart.media ?? 75); }
-        else if (p.includes('nula') || p.includes('baja') || p.includes('sin')) { partCounts.nula++; partCounts.total++; partWeightedSum += Number(cfgPart.nula ?? 0); }
+        if (p.includes('alta') || p.includes('activ') || p.includes('excelente')) { rec.pSum += pValAlt; rec.pCount++; }
+        else if (p.includes('media') || p.includes('moderad') || p.includes('regular')) { rec.pSum += pValMed; rec.pCount++; }
+        else if (p.includes('nula') || p.includes('baja') || p.includes('sin')) { rec.pSum += pValNul; rec.pCount++; }
       }
     });
+
+    const conductStudentCounts = { excelente: 0, adecuada: 0, requiereApoyo: 0, sinRegistros: 0, conRegistros: 0 };
+    const partStudentCounts = { alta: 0, media: 0, nula: 0, sinRegistros: 0, conRegistros: 0 };
+
+    students.forEach(s => {
+      const rec = perStudentCP[String(s.id)];
+      if (!rec) return;
+      if (rec.cCount > 0) {
+        rec.cAvg = rec.cSum / rec.cCount;
+        conductStudentCounts.conRegistros++;
+        if (rec.cAvg >= cMidHigh) { rec.cCat = 'excelente'; rec.cLabel = 'Excelente'; conductStudentCounts.excelente++; }
+        else if (rec.cAvg >= cMidLow) { rec.cCat = 'adecuada'; rec.cLabel = 'Adecuada'; conductStudentCounts.adecuada++; }
+        else { rec.cCat = 'requiereApoyo'; rec.cLabel = 'Requiere apoyo'; conductStudentCounts.requiereApoyo++; }
+      } else {
+        conductStudentCounts.sinRegistros++;
+      }
+
+      if (rec.pCount > 0) {
+        rec.pAvg = rec.pSum / rec.pCount;
+        partStudentCounts.conRegistros++;
+        if (rec.pAvg >= pMidHigh) { rec.pCat = 'alta'; rec.pLabel = 'Alta'; partStudentCounts.alta++; }
+        else if (rec.pAvg >= pMidLow) { rec.pCat = 'media'; rec.pLabel = 'Media'; partStudentCounts.media++; }
+        else { rec.pCat = 'nula'; rec.pLabel = 'Nula'; partStudentCounts.nula++; }
+      } else {
+        partStudentCounts.sinRegistros++;
+      }
+    });
+
+    // 6. Top 10 de alumnos que requieren mayor seguimiento (regla autorizada: promedio equitativo solo de dimensiones con registro)
+    const followUpCandidates = [];
+    students.forEach(s => {
+      const sId = String(s.id);
+      const tInfo = perStudentTask[sId];
+      const cpInfo = perStudentCP[sId];
+      const dims = [];
+      if (tInfo && tInfo.pct !== null) dims.push({ key: 'tareas', label: 'Entrega de tareas', pct: tInfo.pct });
+      if (cpInfo && cpInfo.cAvg !== null) dims.push({ key: 'conducta', label: 'Conducta', pct: cpInfo.cAvg });
+      if (cpInfo && cpInfo.pAvg !== null) dims.push({ key: 'participacion', label: 'Participación', pct: cpInfo.pAvg });
+
+      // Jamás incluir alumnos sin registros en ninguna dimensión ni interpretar ausencia como bajo rendimiento
+      if (dims.length === 0) return;
+
+      const avgScore = dims.reduce((acc, d) => acc + d.pct, 0) / dims.length;
+      const sortedDims = [...dims].sort((a, b) => a.pct - b.pct);
+      const lowestDim = sortedDims[0];
+
+      followUpCandidates.push({
+        studentId: sId,
+        listNumber: resolveOfficialListNumber(s),
+        name: resolveStudentDisplayName(s),
+        taskPct: tInfo?.pct ?? null,
+        taskBucket: tInfo?.bucket || 'sin_revisadas',
+        conductAvg: cpInfo?.cAvg ?? null,
+        conductCat: cpInfo?.cCat || 'sin_registros',
+        conductLabel: cpInfo?.cLabel || 'Sin registros',
+        partAvg: cpInfo?.pAvg ?? null,
+        partCat: cpInfo?.pCat || 'sin_registros',
+        partLabel: cpInfo?.pLabel || 'Sin registros',
+        followUpScore: avgScore,
+        lowestPct: lowestDim.pct,
+        principalAspect: lowestDim.label,
+        principalKey: lowestDim.key
+      });
+    });
+
+    followUpCandidates.sort((a, b) =>
+      (a.followUpScore - b.followUpScore) ||
+      (a.lowestPct - b.lowestPct) ||
+      (a.listNumber - b.listNumber)
+    );
+
+    const topFollowUp = followUpCandidates.slice(0, 10).map((row, idx) => ({
+      rank: idx + 1,
+      ...row
+    }));
 
     return {
       trimester: t,
@@ -3734,43 +4020,54 @@
       fieldStats,
       honorRoll,
       rankedRows,
-      attendance,
+      top10Ranking: rankedRows.slice(0, 10),
+      attendance: {
+        ...attendance,
+        monthly: monthlyAttendance,
+        topAbsences
+      },
       tasks: {
         registeredTasks: taskItems.length,
         registeredActivities: classActivityItems.length,
         ...taskDeliveryCounts,
-        compliancePct: taskCompliancePct
+        compliancePct: taskCompliancePct,
+        students: taskStudentBuckets
       },
       conduct: {
-        ...conductCounts,
-        avgPct: conductCounts.total > 0 ? (conductWeightedSum / conductCounts.total) : null
+        ...conductStudentCounts,
+        total: conductStudentCounts.conRegistros
       },
       participation: {
-        ...partCounts,
-        avgPct: partCounts.total > 0 ? (partWeightedSum / partCounts.total) : null
-      }
+        ...partStudentCounts,
+        total: partStudentCounts.conRegistros
+      },
+      topFollowUp
     };
   }
 
   /**
-   * TÍTULO: Renderizado del informe estadístico grupal en Panel de seguimiento
+   * TÍTULO: Renderizado optimizado del Panel de seguimiento (8 KPIs, 3 columnas, alumnos únicos y Top 10 seguimiento)
    * NOMBRE TÉCNICO: renderSeguimientoStatisticalReport
    * FECHA DE CREACIÓN: 05/12/2026
    * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
    * QUÉ HACE:
-   *   Renderiza el informe estadístico grupal del trimestre seleccionado dentro de #evalTabSeguimiento:
-   *   5.1 Indicadores generales, 5.2 Rendimiento académico (barras institucionales), 5.3 Tabla de
-   *   posiciones y Cuadro de Honor, 5.4 Asistencia y puntualidad, 5.5 Tareas y actividades y
-   *   5.6 Conducta y participación, sin repetir controles de captura, autorización o entrega.
+   *   Renderiza el Panel de seguimiento optimizado sin encabezado redundante:
+   *   - Fila superior compacta de 8 indicadores del trimestre (incluyendo Días efectivos).
+   *   - Fila principal en 3 columnas (Izquierda: Rendimiento académico compacto con Promedio general al final;
+   *     Centro: Asistencia general, mensual y Top 10 inasistencias F+J; Derecha: Tabla de posiciones Top 10).
+   *   - Segunda fila: Tareas y actividades (alumnos únicos Verde/Amarillo/Rojo) + Conducta y participación (alumnos únicos).
+   *   - Tercera fila: Top 10 de alumnos que requieren mayor seguimiento (informativo, sin alterar calificaciones).
    * PARA QUÉ SIRVE:
-   *   Ofrecer al docente un panorama cuantitativo inmediato del trimestre adaptado a computadora,
-   *   tableta y celular.
+   *   Maximizar la densidad informativa y claridad estadística en computadora, tableta y celular.
    * POR QUÉ SE CREÓ:
-   *   Separar completamente el análisis estadístico grupal del centro operativo Resumen general.
+   *   Atender la optimización visual y estadística solicitada por el docente en la Etapa 7B.
    * PARÁMETROS: @param {number} [trimester=evalState.trimester] Trimestre escolar.
    * RESULTADO: @return {void}
    * DEPENDENCIAS: computeTrimesterGroupStatistics, EvaluacionEngine, escapeHtml.
-   * HISTORIAL: - 05/12/2026 (Modificación funcional — Etapa 7B Panel Estadístico): Creación inicial.
+   * HISTORIAL:
+   *   - 05/12/2026 (Modificación funcional — Etapa 7B Panel Estadístico): Creación inicial.
+   *   - 05/12/2026 (Modificación funcional — Etapa 7B Optimización Panel): Rediseño a 8 KPIs, 3 columnas,
+   *     retiro de cabecera redundante, asistencia mensual, Top 10 inasistencias y Top 10 seguimiento.
    */
   function renderSeguimientoStatisticalReport(trimester = evalState.trimester) {
     const tabSeguimiento = document.getElementById('evalTabSeguimiento');
@@ -3785,306 +4082,336 @@
     }
 
     const stats = computeTrimesterGroupStatistics(trimester);
-    const t = stats.trimester;
-    const pInfo = evalState.config?.periodos?.[t] || {};
     const fmtNum = (n, dec = 2) => (n !== null && n !== undefined && !isNaN(n)) ? EvaluacionEngine.formatGradeTrim(n, dec) : '—';
     const fmtPct = (n) => (n !== null && n !== undefined && !isNaN(n)) ? `${EvaluacionEngine.formatGradeTrim(n, 1)}%` : 'Sin registros';
 
     const loadingStudents = stats.totalStudents === 0 && evalState.sourcesState?.students === 'loading';
     const totalStudentsText = loadingStudents ? '…' : String(stats.totalStudents);
     const groupAvgText = stats.groupAverageExact !== null ? fmtNum(stats.groupAverageExact, 2) : '—';
-    const groupAvgStatusPill = stats.groupAverageExact !== null
-      ? `<span class="eval-seg-badge ${stats.isAcademicDefinitive ? 'is-definitive' : 'is-provisional'}">${stats.isAcademicDefinitive ? 'Definitivo' : 'Provisional'}</span>`
-      : '<span class="eval-seg-badge is-neutral">Sin calif.</span>';
 
-    // 5.2 Barras horizontales de rendimiento académico
+    // Columna Izquierda: Rendimiento académico compacto (4 campos en orden oficial + Promedio general AL FINAL)
+    const shortAcademicLabels = {
+      'Lenguajes': 'Lenguajes',
+      'Saberes y Pensamiento Científico': 'Saberes y Pens. Científico',
+      'Ética, Naturaleza y Sociedades': 'Ética, Nat. y Sociedades',
+      'De lo Humano y lo Comunitario': 'De lo Humano y Com.'
+    };
     const fieldBarRows = [
-      {
-        label: 'Promedio general del grupo',
-        val: stats.groupAverageExact,
-        sub: stats.groupValidStudents > 0 ? `${stats.groupValidStudents}/${stats.totalStudents} alumnos con 4 campos` : 'Sin promedios completos',
-        isGroup: true,
-        isDef: stats.isAcademicDefinitive
-      },
       ...EVAL_FIELDS.map(f => {
         const fs = stats.fieldStats[f];
         return {
-          label: f,
+          label: shortAcademicLabels[f] || f,
+          fullLabel: f,
           val: fs.averageExact,
-          sub: fs.count > 0 ? `${fs.count}/${stats.totalStudents} con calificación` : 'Sin calificaciones capturadas',
-          isGroup: false,
-          isDef: fs.isDefinitive
+          countTxt: fs.count > 0 ? `${fs.count}/${stats.totalStudents}` : 'Sin datos',
+          isGroup: false
         };
-      })
+      }),
+      {
+        label: 'Promedio general del grupo',
+        fullLabel: 'Promedio general del grupo',
+        val: stats.groupAverageExact,
+        countTxt: stats.groupValidStudents > 0 ? `${stats.groupValidStudents}/${stats.totalStudents}` : 'Sin datos',
+        isGroup: true
+      }
     ].map(row => {
       const pctW = row.val !== null ? Math.max(0, Math.min(100, (row.val / 10) * 100)) : 0;
       return `
-        <div class="eval-seg-bar-row ${row.isGroup ? 'is-group-row' : ''}">
+        <div class="eval-seg-bar-row ${row.isGroup ? 'is-group-final-row' : ''}" title="${escapeHtml(row.fullLabel)} (${escapeHtml(row.countTxt)})">
           <div class="eval-seg-bar-head">
             <span class="eval-seg-bar-title">${escapeHtml(row.label)}</span>
-            <span class="eval-seg-bar-val">
-              <b>${row.val !== null ? fmtNum(row.val, 2) : '—'}</b>
-              <span class="eval-seg-bar-sub">${escapeHtml(row.sub)}</span>
-            </span>
+            <span class="eval-seg-bar-val"><b>${row.val !== null ? fmtNum(row.val, 2) : '—'}</b></span>
           </div>
-          <div class="eval-seg-bar-track">
+          <div class="eval-seg-bar-track eval-seg-bar-track-compact">
             <div class="eval-seg-bar-fill ${row.isGroup ? 'is-navy' : 'is-teal'}" style="width: ${pctW.toFixed(1)}%;"></div>
           </div>
         </div>
       `;
     }).join('');
 
-    // 5.3 Cuadro de Honor y tabla de posiciones completa
-    const hr = stats.honorRoll;
-    const useHighPrec = Boolean(evalState.honorRollHighPrecision || hr.hasVisualTieResolvedByPrecision);
-    const fmtHr = (st) => useHighPrec ? st.exactDisplay4 : EvaluacionEngine.formatGradeTrim(st.exactAverage, 3);
-    const top3CardsHtml = [1, 2, 3].map(targetRank => {
-      const place = hr.places.find(p => p.rank === targetRank);
-      const medal = targetRank === 1 ? '🥇' : (targetRank === 2 ? '🥈' : '🥉');
-      const label = targetRank === 1 ? '1.er lugar' : (targetRank === 2 ? '2.° lugar' : '3.er lugar');
-      const tier = targetRank === 1 ? 'gold' : (targetRank === 2 ? 'silver' : 'bronze');
-      if (!place) {
-        const absorbed = hr.places.some(p => p.rank < targetRank && (p.rank + p.students.length - 1) >= targetRank);
-        return `
-          <div class="eval-honor-slot ${tier} is-empty">
-            <div class="eval-honor-slot-head"><span class="eval-honor-medal">${medal}</span><b>${label}</b></div>
-            <p class="muted" style="margin: 4px 0 0; font-size: 11.5px;">${absorbed ? 'Posición cubierta por empate superior.' : 'Requiere alumnos con 4 campos autorizados.'}</p>
-          </div>
-        `;
-      }
-      return `
-        <div class="eval-honor-slot ${tier} ${place.isRealTie ? 'is-tie' : ''}">
-          <div class="eval-honor-slot-head">
-            <span class="eval-honor-medal">${medal}</span><b>${label}</b>
-            ${place.isRealTie ? '<span class="eval-honor-tie-badge">⚠️ Empate real</span>' : ''}
-          </div>
-          <div class="eval-honor-students-list">
-            ${place.students.map(st => {
-              const numTxt = st.listNumber < 10 ? `0${st.listNumber}` : String(st.listNumber);
-              return `
-                <div class="eval-honor-student-item">
-                  <div class="eval-honor-student-name"><span class="eval-honor-list-num">#${numTxt}</span><b>${escapeHtml(st.name)}</b></div>
-                  <div class="eval-honor-metrics">
-                    <span>Exacto: <b>${fmtHr(st)}</b></span>
-                    <span>Oficial: <b>${EvaluacionEngine.formatGradeTrim(st.officialAverage, 2)}</b></span>
-                  </div>
-                  ${st.visualTieResolved ? '<div class="eval-honor-precision-note">Diferenciado por precisión interna</div>' : ''}
-                </div>
-              `;
-            }).join('')}
-          </div>
-        </div>
-      `;
-    }).join('');
+    // Columna Centro: Asistencia y puntualidad (únicamente 3 bloques: A General, B Por mes, C Top 10 inasistencias F+J)
+    const att = stats.attendance;
+    const attPctNum = att.hasData ? att.attendancePct : null;
+    const monthlyHtml = (att.monthly || []).map(m => `
+      <div class="eval-seg-month-pill ${m.pct === null ? 'is-empty' : ''}">
+        <span class="eval-seg-month-name">${escapeHtml(m.label)}</span>
+        <b class="eval-seg-month-val">${m.pct !== null ? `${EvaluacionEngine.formatGradeTrim(m.pct, 1)}%` : 'Sin registros'}</b>
+      </div>
+    `).join('');
 
-    const rankingRowsHtml = stats.rankedRows.length > 0
-      ? stats.rankedRows.map(r => {
-          const st = r.student;
-          const numTxt = st.listNumber < 10 ? `0${st.listNumber}` : String(st.listNumber);
+    const topAbsencesHtml = (att.topAbsences || []).length > 0
+      ? att.topAbsences.map(row => {
+          const numTxt = row.listNumber < 10 ? `0${row.listNumber}` : String(row.listNumber);
           return `
-            <tr class="${r.tierClass ? 'eval-tr-honor-' + r.tierClass : ''}">
-              <td style="text-align: center; font-weight: 800;">${r.medal ? `${r.medal} ` : ''}${r.rank}°${r.isRealTie ? ' <span class="eval-seg-tie-chip">Empate</span>' : ''}</td>
+            <tr title="${row.F} faltas ordinarias + ${row.J} justificadas (retardos excluidos)">
+              <td style="text-align: center; font-weight: 800;">${row.rank}°</td>
               <td style="text-align: center; font-weight: 700;">${numTxt}</td>
-              <td style="font-weight: 700; color: var(--navy);">${escapeHtml(st.name)}</td>
-              <td style="text-align: center;">
-                <b>${fmtHr(st)}</b>
-                <span class="muted" style="font-size: 11px;"> (Ofic. ${EvaluacionEngine.formatGradeTrim(st.officialAverage, 2)})</span>
-              </td>
-              <td style="text-align: center;">
-                <span class="eval-seg-badge ${st.isClosed ? 'is-definitive' : 'is-provisional'}">${st.isClosed ? 'Cerrado' : 'Provisional'}</span>
-              </td>
+              <td class="eval-seg-name-cell">${escapeHtml(row.name)}</td>
+              <td style="text-align: center; font-weight: 800; color: #b91c1c;">${row.absences}</td>
             </tr>
           `;
         }).join('')
-      : `<tr><td colspan="5" class="muted" style="text-align: center; padding: 14px;">Sin posiciones asignadas aún. Las evaluaciones incompletas o sin autorizar no reciben posición definitiva.</td></tr>`;
+      : `<tr><td colspan="4" class="muted" style="text-align: center; padding: 10px; font-size: 11.5px;">Sin inasistencias registradas en este trimestre.</td></tr>`;
 
-    // 5.4 Asistencia y puntualidad
-    const att = stats.attendance;
-    const attPctNum = att.hasData ? att.attendancePct : null;
+    // Columna Derecha: Tabla de posiciones — Top 10 (vertical compacta sin tarjetas grandes de podio)
+    const hr = stats.honorRoll;
+    const useHighPrec = Boolean(evalState.honorRollHighPrecision || hr.hasVisualTieResolvedByPrecision);
+    const fmtHr = (st) => useHighPrec ? st.exactDisplay4 : EvaluacionEngine.formatGradeTrim(st.exactAverage, 3);
+    const top10RowsHtml = (stats.top10Ranking || []).length > 0
+      ? stats.top10Ranking.map(r => {
+          const st = r.student;
+          const numTxt = st.listNumber < 10 ? `0${st.listNumber}` : String(st.listNumber);
+          return `
+            <tr class="${r.tierClass ? 'eval-tr-honor-' + r.tierClass : ''}" title="Oficial: ${EvaluacionEngine.formatGradeTrim(st.officialAverage, 2)} · Precisión interna: ${st.exactDisplay6}">
+              <td style="text-align: center; font-weight: 800; white-space: nowrap;">${r.medal ? `${r.medal} ` : ''}${r.rank}°${r.isRealTie ? ' <span class="eval-seg-tie-chip">Empate</span>' : ''}</td>
+              <td style="text-align: center; font-weight: 700;">${numTxt}</td>
+              <td class="eval-seg-name-cell">${escapeHtml(st.name)}</td>
+              <td style="text-align: center; font-weight: 800; color: var(--navy);">${fmtHr(st)}</td>
+            </tr>
+          `;
+        }).join('')
+      : `<tr><td colspan="4" class="muted" style="text-align: center; padding: 14px; font-size: 11.5px;">Sin alumnos elegibles aún (requiere 4 campos autorizados).</td></tr>`;
 
-    // 5.5 Tareas y actividades
+    // Segunda fila izquierda: Tareas y actividades académicas (alumnos únicos)
     const tsk = stats.tasks;
+    const tStu = tsk.students;
+    const pctOf = (count, denom) => denom > 0 ? `${Math.round((count / denom) * 100)}%` : '0%';
+    const tDenom = tStu.conRevisadas;
 
-    // 5.6 Conducta y participación
+    // Segunda fila derecha: Conducta y participación (alumnos únicos por dimensión)
     const cond = stats.conduct;
     const part = stats.participation;
 
-    root.innerHTML = `
-      <div class="eval-seg-header-strip">
-        <div>
-          <h2 class="eval-seg-title">Informe estadístico grupal · ${escapeHtml(pInfo.nombre || ('Trimestre ' + t))}</h2>
-          <p class="muted eval-seg-sub">${escapeHtml(pInfo.inicio || '—')} a ${escapeHtml(pInfo.fin || '—')} · Resultados exclusivos del trimestre seleccionado. Las calificaciones faltantes no se cuentan como cero.</p>
-        </div>
-        ${groupAvgStatusPill}
-      </div>
+    // Tercera fila: Top 10 de alumnos que requieren mayor seguimiento
+    const followUpRowsHtml = (stats.topFollowUp || []).length > 0
+      ? stats.topFollowUp.map(row => {
+          const numTxt = row.listNumber < 10 ? `0${row.listNumber}` : String(row.listNumber);
+          const tCls = row.taskPct === null ? 'is-neutral' : (row.taskPct >= 80 ? 'is-good' : (row.taskPct > 0 ? 'is-mid' : 'is-bad'));
+          const cCls = row.conductCat === 'sin_registros' ? 'is-neutral' : (row.conductCat === 'excelente' ? 'is-good' : (row.conductCat === 'adecuada' ? 'is-mid' : 'is-bad'));
+          const pCls = row.partCat === 'sin_registros' ? 'is-neutral' : (row.partCat === 'alta' ? 'is-good' : (row.partCat === 'media' ? 'is-mid' : 'is-bad'));
+          return `
+            <tr>
+              <td style="text-align: center; font-weight: 800;">${row.rank}°</td>
+              <td style="text-align: center; font-weight: 700;">${numTxt}</td>
+              <td class="eval-seg-name-cell">${escapeHtml(row.name)}</td>
+              <td style="text-align: center;"><span class="eval-seg-fu-pill ${tCls}">${row.taskPct !== null ? `${EvaluacionEngine.formatGradeTrim(row.taskPct, 1)}%` : 'Sin reg.'}</span></td>
+              <td style="text-align: center;"><span class="eval-seg-fu-pill ${cCls}">${escapeHtml(row.conductLabel)}${row.conductAvg !== null ? ` (${Math.round(row.conductAvg)}%)` : ''}</span></td>
+              <td style="text-align: center;"><span class="eval-seg-fu-pill ${pCls}">${escapeHtml(row.partLabel)}${row.partAvg !== null ? ` (${Math.round(row.partAvg)}%)` : ''}</span></td>
+              <td style="text-align: center;"><span class="eval-seg-aspect-chip">${escapeHtml(row.principalAspect)}</span></td>
+            </tr>
+          `;
+        }).join('')
+      : `<tr><td colspan="7" class="muted" style="text-align: center; padding: 14px; font-size: 12px;">Sin registros suficientes de tareas, conducta o participación en este trimestre. La ausencia de registros no se interpreta como bajo rendimiento.</td></tr>`;
 
-      <!-- 5.1 Indicadores generales compactos -->
-      <div class="eval-seg-kpi-grid" id="evalSegKpiGrid">
+    root.innerHTML = `
+      <!-- 1. Fila compacta superior de 8 indicadores del trimestre -->
+      <div class="eval-seg-kpi-grid eval-seg-kpi-8" id="evalSegKpiGrid">
         <div class="eval-seg-kpi-card">
-          <span class="eval-seg-kpi-label">Total de alumnos</span>
+          <span class="eval-seg-kpi-label">Alumnos</span>
           <b class="eval-seg-kpi-val" id="evalSegKpiTotal">${totalStudentsText}</b>
-          <span class="eval-seg-kpi-sub">Padrón autorizado</span>
         </div>
         <div class="eval-seg-kpi-card">
           <span class="eval-seg-kpi-label">Promedio general</span>
-          <b class="eval-seg-kpi-val text-teal" id="evalSegKpiAvg">${groupAvgText}</b>
-          <span class="eval-seg-kpi-sub">${stats.groupValidStudents}/${stats.totalStudents} completos · ${stats.isAcademicDefinitive ? 'Definitivo' : 'Provisional'}</span>
+          <div class="eval-seg-kpi-inline">
+            <b class="eval-seg-kpi-val text-teal" id="evalSegKpiAvg">${groupAvgText}</b>
+            ${stats.groupAverageExact !== null ? `<span class="eval-seg-mini-tag ${stats.isAcademicDefinitive ? 'is-def' : 'is-prov'}">${stats.isAcademicDefinitive ? 'Def.' : 'Prov.'}</span>` : ''}
+          </div>
         </div>
         <div class="eval-seg-kpi-card">
-          <span class="eval-seg-kpi-label">Asistencia grupal</span>
-          <b class="eval-seg-kpi-val" id="evalSegKpiAttPct">${fmtPct(attPctNum)}</b>
-          <span class="eval-seg-kpi-sub">${att.effectiveDaysCount} día(s) efectivos</span>
+          <span class="eval-seg-kpi-label">% Asistencia</span>
+          <b class="eval-seg-kpi-val" id="evalSegKpiAttPct">${attPctNum !== null ? `${EvaluacionEngine.formatGradeTrim(attPctNum, 1)}%` : '—'}</b>
         </div>
         <div class="eval-seg-kpi-card">
           <span class="eval-seg-kpi-label">Inasistencias</span>
-          <b class="eval-seg-kpi-val" id="evalSegKpiAbsent">${att.hasData ? att.totalAbsent : '—'}</b>
-          <span class="eval-seg-kpi-sub">${att.hasData ? `${att.totalF} faltas · ${att.totalJ} justif.` : 'Sin registros'}</span>
+          <b class="eval-seg-kpi-val" id="evalSegKpiAbsent" style="color:${att.hasData && att.totalAbsent > 0 ? '#b91c1c' : 'var(--navy)'};">${att.hasData ? att.totalAbsent : '—'}</b>
         </div>
         <div class="eval-seg-kpi-card">
           <span class="eval-seg-kpi-label">Retardos</span>
           <b class="eval-seg-kpi-val" id="evalSegKpiTardies">${att.hasData ? att.totalR : '—'}</b>
-          <span class="eval-seg-kpi-sub">${att.hasData && att.punctualityPct !== null ? `Puntualidad: ${fmtPct(att.punctualityPct)}` : 'Sin registros'}</span>
         </div>
         <div class="eval-seg-kpi-card">
-          <span class="eval-seg-kpi-label">Tareas registradas</span>
+          <span class="eval-seg-kpi-label">Tareas</span>
           <b class="eval-seg-kpi-val" id="evalSegKpiTasks">${tsk.registeredTasks}</b>
-          <span class="eval-seg-kpi-sub">${tsk.compliancePct !== null ? `Cumplimiento: ${fmtPct(tsk.compliancePct)}` : 'Sin entregas evaluadas'}</span>
         </div>
         <div class="eval-seg-kpi-card">
-          <span class="eval-seg-kpi-label">Actividades en clase</span>
+          <span class="eval-seg-kpi-label">Actividades</span>
           <b class="eval-seg-kpi-val" id="evalSegKpiActs">${tsk.registeredActivities}</b>
-          <span class="eval-seg-kpi-sub">En este trimestre</span>
+        </div>
+        <div class="eval-seg-kpi-card">
+          <span class="eval-seg-kpi-label">Días efectivos</span>
+          <b class="eval-seg-kpi-val" id="evalSegKpiEffDays">${att.effectiveDaysCount}</b>
         </div>
       </div>
 
-      <!-- 5.2 Rendimiento académico + 5.4 Asistencia y puntualidad -->
-      <div class="eval-seg-two-col">
-        <article class="panel eval-seg-card">
+      <!-- 2. Fila principal en 3 columnas: Rendimiento académico | Asistencia y puntualidad | Tabla de posiciones Top 10 -->
+      <div class="eval-seg-three-col" id="evalSegMainThreeCol">
+        <!-- Izquierda: Rendimiento académico compacto -->
+        <article class="panel eval-seg-card eval-seg-academic-card" id="evalSegAcademicCard">
           <div class="eval-seg-card-head">
             <h3>📊 Rendimiento académico</h3>
             <span class="eval-seg-badge ${stats.isAcademicDefinitive ? 'is-definitive' : 'is-provisional'}">
               ${stats.isAcademicDefinitive ? 'Definitivo' : 'Provisional'}
             </span>
           </div>
-          <div class="eval-seg-bars-list">${fieldBarRows}</div>
+          <div class="eval-seg-bars-list eval-seg-bars-compact">${fieldBarRows}</div>
         </article>
 
-        <article class="panel eval-seg-card">
+        <!-- Centro: Asistencia y puntualidad (A General, B Mensual, C Top 10 inasistencias F+J) -->
+        <article class="panel eval-seg-card eval-seg-attendance-card" id="evalSegAttendanceCard">
           <div class="eval-seg-card-head">
             <h3>🗓️ Asistencia y puntualidad</h3>
-            <span class="eval-seg-badge is-neutral">${att.effectiveDaysCount} día(s) efectivos</span>
+            <span class="eval-seg-att-hero-val">${attPctNum !== null ? `${EvaluacionEngine.formatGradeTrim(attPctNum, 1)}%` : 'Sin registros'}</span>
           </div>
-          ${att.hasData ? `
-            <div class="eval-seg-mini-metrics">
-              <div class="eval-seg-mini-box"><span>Días efectivos</span><b>${att.effectiveDaysCount}</b></div>
-              <div class="eval-seg-mini-box"><span>Asistencias (A+R)</span><b style="color:#15803d;">${att.totalAttended}</b></div>
-              <div class="eval-seg-mini-box"><span>Inasistencias (F+J)</span><b style="color:#b91c1c;">${att.totalAbsent}</b></div>
-              <div class="eval-seg-mini-box"><span>Retardos (R)</span><b style="color:#b45309;">${att.totalR}</b></div>
-              <div class="eval-seg-mini-box"><span>Justificadas (J)</span><b style="color:#1d4ed8;">${att.totalJ}</b></div>
-              <div class="eval-seg-mini-box"><span>% Asistencia</span><b class="text-teal">${fmtPct(attPctNum)}</b></div>
+          <div class="eval-seg-bar-track" style="margin-bottom: 10px;">
+            <div class="eval-seg-bar-fill is-teal" style="width: ${(attPctNum || 0).toFixed(1)}%;"></div>
+          </div>
+
+          <div class="eval-seg-subblock-title">Asistencia por mes</div>
+          <div class="eval-seg-months-grid" id="evalSegMonthlyGrid">${monthlyHtml}</div>
+
+          <div class="eval-seg-subblock-title" style="margin-top: 10px;">
+            Top 10 · Mayores inasistencias <span class="muted" style="font-weight: 500;">(F + J)</span>
+          </div>
+          <div class="eval-seg-compact-table-wrap">
+            <table class="eval-tracking-table eval-seg-ranking-table" id="evalSegTopAbsencesTable">
+              <thead>
+                <tr>
+                  <th style="width: 46px; text-align: center;">Pos.</th>
+                  <th style="width: 42px; text-align: center;">No.</th>
+                  <th>Nombre del alumno</th>
+                  <th style="width: 82px; text-align: center;">Inasist.</th>
+                </tr>
+              </thead>
+              <tbody>${topAbsencesHtml}</tbody>
+            </table>
+          </div>
+        </article>
+
+        <!-- Derecha: Tabla de posiciones — Top 10 -->
+        <article class="panel eval-seg-card eval-seg-ranking-card" id="evalSegHonorPanel">
+          <div class="eval-seg-card-head">
+            <h3>🏆 Tabla de posiciones · Top 10</h3>
+            <div style="display:flex; align-items:center; gap:5px;">
+              <span class="eval-seg-badge ${hr.status === 'definitivo' ? 'is-definitive' : 'is-provisional'}" title="${escapeHtml(hr.statusReason)}">${hr.statusLabel}</span>
+              ${(hr.hasVisualTieResolvedByPrecision || hr.hasVisualTieAt3 || evalState.honorRollHighPrecision) ? `
+                <button type="button" class="btn small" style="padding: 2px 7px; font-size: 10.5px; min-height: 24px;" data-action="eval-toggle-honor-precision" title="Alternar decimales exactos">
+                  ${evalState.honorRollHighPrecision ? '3 dec.' : '4 dec.'}
+                </button>
+              ` : ''}
             </div>
-            <div class="eval-seg-bar-track" style="margin-top: 10px;">
-              <div class="eval-seg-bar-fill is-teal" style="width: ${(attPctNum || 0).toFixed(1)}%;"></div>
-            </div>
-            <p class="muted eval-seg-footnote">
-              Excluye fines de semana, días inhábiles/sin clases${att.noClassExcludedCount > 0 ? ` (${att.noClassExcludedCount} excluidos)` : ''} y fechas fuera del trimestre. Los días sin registro nunca cuentan como falta.
-            </p>
-          ` : `
-            <div class="eval-seg-empty-box">
-              Sin registros de Pase de lista para este trimestre. Los días inhábiles o sin registro no se contabilizan como faltas.
-            </div>
-          `}
+          </div>
+          <div class="eval-seg-compact-table-wrap eval-seg-top10-wrap">
+            <table class="eval-tracking-table eval-seg-ranking-table" id="evalSegTop10Table">
+              <thead>
+                <tr>
+                  <th style="width: 72px; text-align: center;">Pos.</th>
+                  <th style="width: 42px; text-align: center;">No.</th>
+                  <th>Nombre del alumno</th>
+                  <th style="width: 78px; text-align: center;">Promedio</th>
+                </tr>
+              </thead>
+              <tbody>${top10RowsHtml}</tbody>
+            </table>
+          </div>
         </article>
       </div>
 
-      <!-- 5.3 Tabla de posiciones y Cuadro de Honor -->
-      <article class="panel eval-seg-card" id="evalSegHonorPanel">
-        <div class="eval-seg-card-head">
-          <div>
-            <h3>🏆 Tabla de posiciones y Cuadro de Honor</h3>
-            <span class="muted" style="font-size: 11.5px;">${escapeHtml(hr.statusReason)}</span>
-          </div>
-          <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
-            <span class="eval-seg-badge ${hr.status === 'definitivo' ? 'is-definitive' : 'is-provisional'}">${hr.statusLabel}</span>
-            <button type="button" class="btn small" data-action="eval-toggle-honor-precision" title="Alternar decimales exactos en el Cuadro de Honor">
-              ${evalState.honorRollHighPrecision ? 'Ver 3 dec.' : 'Ver 4 dec.'}
-            </button>
-          </div>
-        </div>
-        <div class="eval-honor-grid" style="margin-bottom: 12px;">${top3CardsHtml}</div>
-        <div class="eval-seg-ranking-wrap">
-          <table class="eval-tracking-table eval-seg-ranking-table">
-            <thead>
-              <tr>
-                <th style="width: 96px; text-align: center;">Posición</th>
-                <th style="width: 60px; text-align: center;">No.</th>
-                <th>Nombre del alumno</th>
-                <th style="text-align: center;">Promedio general</th>
-                <th style="width: 110px; text-align: center;">Estado</th>
-              </tr>
-            </thead>
-            <tbody>${rankingRowsHtml}</tbody>
-          </table>
-        </div>
-      </article>
-
-      <!-- 5.5 Tareas y actividades + 5.6 Conducta y participación -->
-      <div class="eval-seg-two-col">
-        <article class="panel eval-seg-card">
+      <!-- 3. Segunda fila: Tareas y actividades (alumnos únicos) + Conducta y participación (alumnos únicos) -->
+      <div class="eval-seg-two-col" id="evalSegMidTwoCol">
+        <article class="panel eval-seg-card" id="evalSegTasksCard">
           <div class="eval-seg-card-head">
             <h3>📝 Tareas y actividades académicas</h3>
-            <span class="eval-seg-badge is-neutral">${tsk.compliancePct !== null ? `Cumplimiento ${fmtPct(tsk.compliancePct)}` : 'Sin entregas evaluadas'}</span>
+            <span class="eval-seg-badge is-neutral">${tsk.compliancePct !== null ? `Cumplimiento ${fmtPct(tsk.compliancePct)}` : 'Sin revisadas'}</span>
           </div>
-          <div class="eval-seg-mini-metrics">
-            <div class="eval-seg-mini-box"><span>Tareas creadas</span><b>${tsk.registeredTasks}</b></div>
+          <div class="eval-seg-mini-metrics eval-seg-tasks-summary-4">
+            <div class="eval-seg-mini-box"><span>Tareas registradas</span><b>${tsk.registeredTasks}</b></div>
             <div class="eval-seg-mini-box"><span>Act. en clase</span><b>${tsk.registeredActivities}</b></div>
-            <div class="eval-seg-mini-box"><span>Entregadas</span><b style="color:#15803d;">${tsk.entregadas}</b></div>
-            <div class="eval-seg-mini-box"><span>Incompletas</span><b style="color:#b45309;">${tsk.incompletas}</b></div>
-            <div class="eval-seg-mini-box"><span>Fuera de tiempo</span><b style="color:#c2410c;">${tsk.tarde}</b></div>
-            <div class="eval-seg-mini-box"><span>No entregadas</span><b style="color:#b91c1c;">${tsk.noEntregadas}</b></div>
-            <div class="eval-seg-mini-box"><span>Pend. revisión</span><b style="color:#475569;">${tsk.pendientes}</b></div>
+            <div class="eval-seg-mini-box"><span>Entregas registradas</span><b>${tsk.totalEntregasRegistradas}</b></div>
             <div class="eval-seg-mini-box"><span>% Cumplimiento</span><b class="text-teal">${fmtPct(tsk.compliancePct)}</b></div>
           </div>
-          <p class="muted eval-seg-footnote">
-            Distingue las tareas creadas (${tsk.registeredTasks}) de las entregas registradas por alumno (${tsk.totalEvaluadas} evaluadas, sin duplicar).
-          </p>
+          <div class="eval-seg-student-buckets" id="evalSegTaskStudentBuckets">
+            <div class="eval-seg-bucket-row is-green">
+              <span class="eval-seg-bucket-dot"></span>
+              <span class="eval-seg-bucket-label">Cumplen con tareas <small>(≥ 80%)</small></span>
+              <b class="eval-seg-bucket-val">${tStu.cumplen} alumnos <small>(${pctOf(tStu.cumplen, tDenom)})</small></b>
+            </div>
+            <div class="eval-seg-bucket-row is-amber">
+              <span class="eval-seg-bucket-dot"></span>
+              <span class="eval-seg-bucket-label">Entregan pocas tareas <small>(1%–79.9%)</small></span>
+              <b class="eval-seg-bucket-val">${tStu.pocasEntregas} alumnos <small>(${pctOf(tStu.pocasEntregas, tDenom)})</small></b>
+            </div>
+            <div class="eval-seg-bucket-row is-red">
+              <span class="eval-seg-bucket-dot"></span>
+              <span class="eval-seg-bucket-label">No entregan tareas <small>(0%)</small></span>
+              <b class="eval-seg-bucket-val">${tStu.sinEntregas} alumnos <small>(${pctOf(tStu.sinEntregas, tDenom)})</small></b>
+            </div>
+          </div>
+          <div class="eval-seg-inline-notes">
+            ${tStu.sinRevisadas > 0 ? `<span class="eval-seg-note-chip">Sin tareas revisadas: <b>${tStu.sinRevisadas}</b> alum.</span>` : ''}
+            <span class="eval-seg-note-chip">Pend. revisión: <b>${tsk.pendientes}</b> · No entregadas: <b>${tsk.noEntregadas}</b></span>
+          </div>
         </article>
 
-        <article class="panel eval-seg-card">
+        <article class="panel eval-seg-card" id="evalSegConductCard">
           <div class="eval-seg-card-head">
             <h3>🤝 Conducta y participación</h3>
-            <span class="eval-seg-badge is-neutral">Registros del trimestre</span>
+            <span class="eval-seg-badge is-neutral">Alumnos únicos</span>
           </div>
-          <div class="eval-seg-cp-grid">
+          <div class="eval-seg-cp-grid eval-seg-cp-two-cols">
             <div class="eval-seg-cp-block">
               <div class="eval-seg-cp-head">
                 <strong>Conducta</strong>
-                <span>${cond.total > 0 ? `${fmtPct(cond.avgPct)} (${cond.total} reg.)` : 'Sin registros suficientes'}</span>
+                <span class="muted" style="font-size: 11px;">${cond.conRegistros}/${stats.totalStudents} alum.</span>
               </div>
-              ${cond.total > 0 ? `
-                <div class="eval-seg-cp-pills">
-                  <span class="eval-seg-cp-pill is-good">Excelente: <b>${cond.excelente}</b> (${Math.round((cond.excelente / cond.total) * 100)}%)</span>
-                  <span class="eval-seg-cp-pill is-mid">Adecuada: <b>${cond.adecuada}</b> (${Math.round((cond.adecuada / cond.total) * 100)}%)</span>
-                  <span class="eval-seg-cp-pill is-warn">Requiere apoyo: <b>${cond.requiereApoyo}</b> (${Math.round((cond.requiereApoyo / cond.total) * 100)}%)</span>
-                </div>
-              ` : '<p class="muted" style="margin:6px 0 0; font-size:12px;">Sin registros suficientes de conducta en este trimestre.</p>'}
+              <div class="eval-seg-cp-list">
+                <div class="eval-seg-cp-line is-good"><span>Excelente</span><b>${cond.excelente} <small>(${pctOf(cond.excelente, cond.conRegistros)})</small></b></div>
+                <div class="eval-seg-cp-line is-mid"><span>Adecuada</span><b>${cond.adecuada} <small>(${pctOf(cond.adecuada, cond.conRegistros)})</small></b></div>
+                <div class="eval-seg-cp-line is-bad"><span>Requiere apoyo</span><b>${cond.requiereApoyo} <small>(${pctOf(cond.requiereApoyo, cond.conRegistros)})</small></b></div>
+                ${cond.sinRegistros > 0 ? `<div class="eval-seg-cp-line is-neutral"><span>Sin registros</span><b>${cond.sinRegistros}</b></div>` : ''}
+              </div>
             </div>
             <div class="eval-seg-cp-block">
               <div class="eval-seg-cp-head">
                 <strong>Participación</strong>
-                <span>${part.total > 0 ? `${fmtPct(part.avgPct)} (${part.total} reg.)` : 'Sin registros suficientes'}</span>
+                <span class="muted" style="font-size: 11px;">${part.conRegistros}/${stats.totalStudents} alum.</span>
               </div>
-              ${part.total > 0 ? `
-                <div class="eval-seg-cp-pills">
-                  <span class="eval-seg-cp-pill is-good">Alta: <b>${part.alta}</b> (${Math.round((part.alta / part.total) * 100)}%)</span>
-                  <span class="eval-seg-cp-pill is-mid">Media: <b>${part.media}</b> (${Math.round((part.media / part.total) * 100)}%)</span>
-                  <span class="eval-seg-cp-pill is-warn">Nula: <b>${part.nula}</b> (${Math.round((part.nula / part.total) * 100)}%)</span>
-                </div>
-              ` : '<p class="muted" style="margin:6px 0 0; font-size:12px;">Sin registros suficientes de participación en este trimestre.</p>'}
+              <div class="eval-seg-cp-list">
+                <div class="eval-seg-cp-line is-good"><span>Alta</span><b>${part.alta} <small>(${pctOf(part.alta, part.conRegistros)})</small></b></div>
+                <div class="eval-seg-cp-line is-mid"><span>Media</span><b>${part.media} <small>(${pctOf(part.media, part.conRegistros)})</small></b></div>
+                <div class="eval-seg-cp-line is-bad"><span>Nula</span><b>${part.nula} <small>(${pctOf(part.nula, part.conRegistros)})</small></b></div>
+                ${part.sinRegistros > 0 ? `<div class="eval-seg-cp-line is-neutral"><span>Sin registros</span><b>${part.sinRegistros}</b></div>` : ''}
+              </div>
             </div>
           </div>
         </article>
       </div>
+
+      <!-- 4. Tercera fila: Top 10 de alumnos que requieren mayor seguimiento -->
+      <article class="panel eval-seg-card" id="evalSegFollowUpCard">
+        <div class="eval-seg-card-head">
+          <div>
+            <h3>🎯 Top 10 · Alumnos que requieren mayor seguimiento</h3>
+            <span class="muted" style="font-size: 11px;">Informativo (no modifica calificaciones oficiales) · Ordenado por promedio equitativo de las dimensiones con registro real.</span>
+          </div>
+          <span class="eval-seg-badge is-neutral">${stats.topFollowUp.length} de ${stats.totalStudents}</span>
+        </div>
+        <div class="eval-seg-compact-table-wrap">
+          <table class="eval-tracking-table eval-seg-ranking-table eval-seg-followup-table" id="evalSegFollowUpTable">
+            <thead>
+              <tr>
+                <th style="width: 48px; text-align: center;">Pos.</th>
+                <th style="width: 46px; text-align: center;">No.</th>
+                <th>Nombre del alumno</th>
+                <th style="width: 110px; text-align: center;">Tareas</th>
+                <th style="width: 145px; text-align: center;">Conducta</th>
+                <th style="width: 130px; text-align: center;">Participación</th>
+                <th style="width: 165px; text-align: center;">Principal aspecto</th>
+              </tr>
+            </thead>
+            <tbody>${followUpRowsHtml}</tbody>
+          </table>
+        </div>
+      </article>
     `;
   }
 
@@ -15564,6 +15891,8 @@
           if (m.type === 'attributes' && m.attributeName === 'class') {
             if (targetSection.classList.contains('active')) {
               initEvaluacionesTrimestrales();
+            } else {
+              syncEvalTopbarTitle(true);
             }
           }
         });
