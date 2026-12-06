@@ -8,22 +8,24 @@
  *   e instalación segura del módulo de Evaluaciones Trimestrales en Google Sheets.
  * 
  * FECHA DE CREACIÓN: 27/11/2026
- * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 06/12/2026
  * 
  * ÍNDICE DE SECCIONES:
  *   1. Catálogos Canónicos Oficiales: EVAL_INDICADORES_VALIDOS, EVAL_NIVELES_VALIDOS, EVAL_CAMPOS_FORMATIVOS.
  *   2. Validación de Seguridad y Reglas Escolares:
  *      - validateTeacherAuth_ (Política Zero-Trust con RECHAZO POR DEFECTO).
- *      - validateGradeValue_ (Rango 0.00 a 10.00 con dos decimales).
- *      - validateFamilyMessage_ (Límite máximo de 245 caracteres).
+ *      - validateGradeValue_ (Rango 0.00 a 10.00 con precisión exacta de hasta 6 decimales).
+ *      - validateFamilyMessage_ (Límite máximo individual de 245 caracteres).
+ *      - evalExtractMessageSlot_, evalBuildMessageId_, evalGroupMessagesByStudent_, evalBuildMessageSnapshotList_
+ *        (Gestión de hasta 3 mensajes familiares independientes _M1/_M2/_M3 y retrocompatibilidad con legado).
  *      - validateStrictIntegerVersion_ (Validación estricta de baseVersion entera).
  *      - computeBundleIntegrityHash_ (Cálculo de hash SHA-256 en servidor sobre los 7 componentes).
  *      - evalWithScriptLock_ (Bloqueo ScriptLock compatible con Web App sin bloqueos anidados).
  *   3. Servicios Centrales de Persistencia (Two-Phase Staged Persistence):
- *      - getTrimesterEvaluationBundle (Consulta exclusiva de versiones consolidadas, historial y banco de recomendaciones).
- *      - syncTrimesterEvaluationBatch (Sincronización atómica por lotes con fusión de grupo y bloqueo de cerradas).
+ *      - getTrimesterEvaluationBundle (Consulta exclusiva de versiones consolidadas, 3 mensajes, historial y banco).
+ *      - syncTrimesterEvaluationBatch (Sincronización atómica por lotes con fusión de grupo, 3 mensajes y bloqueo de cerradas).
  *   3.1. Servicios de Cierre Trimestral, Bloqueo, Reapertura e Historial (Etapa 7B):
- *      - evalValidateStudentEligibilityForClosure_ (Validación estricta de requisitos institucionales).
+ *      - evalValidateStudentEligibilityForClosure_ (Validación estricta de requisitos institucionales incluyendo los 3 mensajes).
  *      - closeStudentEvaluation (Cierre individual de evaluación con validación y sellado).
  *      - closeTrimesterBatch (Cierre grupal, vista previa y cierre completo de trimestre).
  *      - reopenStudentEvaluation (Reapertura controlada individual con motivo obligatorio).
@@ -36,6 +38,7 @@
  * 
  * FUNCIONES PRINCIPALES:
  *   validateTeacherAuth_, validateGradeValue_, validateFamilyMessage_,
+ *   evalExtractMessageSlot_, evalBuildMessageId_, evalGroupMessagesByStudent_, evalBuildMessageSnapshotList_,
  *   validateStrictIntegerVersion_, computeBundleIntegrityHash_, evalWithScriptLock_,
  *   getTrimesterEvaluationBundle, syncTrimesterEvaluationBatch,
  *   evalValidateStudentEligibilityForClosure_, closeStudentEvaluation,
@@ -141,6 +144,17 @@
  *       'calcGradeOriginal', 'calcGradePreliminar', 'ajusteManual' y snapshots de 'EvalVersiones'.
  *     * Incorporación de 'evalConvertExactToOfficialGrade_' (< 6.00 -> 5; >= 6.00 -> redondeo al entero, máx. 10)
  *       y bloqueo en 'syncTrimesterEvaluationBatch' de nuevas autorizaciones con criterios pendientes.
+ *   - 06/12/2026 (Modificación funcional — Etapa 7B Persistencia de 3 Mensajes Familiares Opción A):
+ *     * Reutilización de la hoja existente 'EvalMensajes' sin crear nuevas hojas ni modificar sus 15 encabezados,
+ *       almacenando hasta tres registros independientes por alumno identificados mediante sufijos '_M1', '_M2' y '_M3'.
+ *     * Incorporación de 'evalExtractMessageSlot_', 'evalBuildMessageId_', 'evalGroupMessagesByStudent_' y
+ *       'evalBuildMessageSnapshotList_' con reconocimiento retroactivo de filas antiguas de un solo mensaje como Mensaje 1
+ *       sin duplicarlas ni eliminarlas.
+ *     * Actualización de 'syncTrimesterEvaluationBatch', 'getTrimesterEvaluationBundle',
+ *       'evalValidateStudentEligibilityForClosure_', 'closeStudentEvaluation', 'closeTrimesterBatch' y
+ *       'reopenStudentEvaluation' para guardar, recuperar, validar (límite individual de 245 caracteres y estado revisado
+ *       en los 3 mensajes), preservar en instantáneas de 'EvalVersiones', respetar sincronizaciones parciales y permitir
+ *       eliminaciones explícitas sujetas a bloqueos de cierre/periodo.
  * ============================================================================
  */
 
@@ -730,6 +744,245 @@ function validateFamilyMessage_(msg) {
 }
 
 /**
+ * TÍTULO: Resolución del número de mensaje familiar (1, 2 o 3) con compatibilidad legada
+ * NOMBRE TÉCNICO: evalExtractMessageSlot_
+ * FECHA DE CREACIÓN: 06/12/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 06/12/2026
+ *
+ * QUÉ HACE:
+ *   Determina si un registro o entrada de mensaje corresponde al Mensaje 1 (_M1),
+ *   Mensaje 2 (_M2) o Mensaje 3 (_M3). Reconoce automáticamente los registros antiguos
+ *   sin sufijo '_M1/_M2/_M3' como Mensaje 1 (slot 1) sin duplicarlos ni eliminarlos.
+ *
+ * PARA QUÉ SIRVE:
+ *   Permite reutilizar la hoja existente 'EvalMensajes' (15 columnas) para persistir los
+ *   tres mensajes familiares independientes manteniendo retrocompatibilidad total.
+ *
+ * POR QUÉ SE CREÓ:
+ *   Centralizar la identificación de sufijos '_M1', '_M2' y '_M3' en sincronización,
+ *   recuperación, validación de cierre, reapertura e historial (Etapa 7B Opción A).
+ *
+ * PARÁMETROS:
+ *   @param {Object|string|number} rowOrSlot Fila de EvalMensajes, objeto de payload o número de slot.
+ *   @param {boolean} [strictExplicit=false] Si es true, rechaza valores explícitos de slot fuera de 1..3.
+ *
+ * RESULTADO:
+ *   @return {{ slot: number, suffix: string, isLegacy: boolean }} Metadatos normalizados del slot.
+ *   @throws {Error} Con prefijo 'MENSAJE_SLOT_INVALIDO' si se recibe un slot explícito fuera de 1..3.
+ *
+ * DEPENDENCIAS:
+ *   Ninguna externa.
+ *
+ * HISTORIAL DE MODIFICACIONES:
+ *   - 06/12/2026 (Modificación funcional — Etapa 7B): Creación inicial para persistencia de 3 mensajes familiares.
+ */
+function evalExtractMessageSlot_(rowOrSlot, strictExplicit) {
+  var rawSlot = null;
+  var rawId = '';
+
+  if (rowOrSlot !== null && rowOrSlot !== undefined && typeof rowOrSlot === 'object') {
+    if (rowOrSlot.slot !== undefined && rowOrSlot.slot !== null && rowOrSlot.slot !== '') {
+      rawSlot = rowOrSlot.slot;
+    } else if (rowOrSlot.numeroMensaje !== undefined && rowOrSlot.numeroMensaje !== null && rowOrSlot.numeroMensaje !== '') {
+      rawSlot = rowOrSlot.numeroMensaje;
+    }
+    rawId = String(rowOrSlot.id || '').trim();
+  } else if (rowOrSlot !== null && rowOrSlot !== undefined && rowOrSlot !== '') {
+    rawSlot = rowOrSlot;
+  }
+
+  if (rawSlot !== null && rawSlot !== undefined && rawSlot !== '') {
+    var slotStr = String(rawSlot).trim().toUpperCase();
+    var parsedNum = null;
+    if (/^[123]$/.test(slotStr)) {
+      parsedNum = parseInt(slotStr, 10);
+    } else if (/^_?M([123])$/.test(slotStr)) {
+      parsedNum = parseInt(slotStr.match(/^_?M([123])$/)[1], 10);
+    }
+    if (parsedNum === 1 || parsedNum === 2 || parsedNum === 3) {
+      return { slot: parsedNum, suffix: '_M' + parsedNum, isLegacy: false };
+    }
+    if (strictExplicit) {
+      throw new Error('MENSAJE_SLOT_INVALIDO: El número de mensaje debe ser 1, 2 o 3 (recibido: "' + rawSlot + '").');
+    }
+  }
+
+  var idMatch = rawId.match(/_M([123])$/);
+  if (idMatch) {
+    var numFromId = parseInt(idMatch[1], 10);
+    return { slot: numFromId, suffix: '_M' + numFromId, isLegacy: false };
+  }
+
+  // Registro antiguo de un solo mensaje sin sufijo: reconocer como Mensaje 1
+  return { slot: 1, suffix: '_M1', isLegacy: true };
+}
+
+/**
+ * TÍTULO: Construcción de identificador canónico de registro en EvalMensajes con sufijo _M1/_M2/_M3
+ * NOMBRE TÉCNICO: evalBuildMessageId_
+ * FECHA DE CREACIÓN: 06/12/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 06/12/2026
+ *
+ * QUÉ HACE:
+ *   Construye la clave única determinista de cada mensaje familiar en la hoja 'EvalMensajes'
+ *   respetando ciclo escolar, grupo normalizado, trimestre, lote, alumno y sufijo de mensaje.
+ *
+ * PARA QUÉ SIRVE:
+ *   Evita colisiones y duplicidades entre los tres mensajes de un mismo alumno al sincronizar,
+ *   cerrar o reabrir evaluaciones.
+ *
+ * POR QUÉ SE CREÓ:
+ *   Garantizar un formato de ID uniforme en todos los servicios de persistencia de Etapa 7B.
+ *
+ * PARÁMETROS:
+ *   @param {string} ciclo Ciclo escolar.
+ *   @param {string} grupo Grupo escolar normalizado.
+ *   @param {number} t Trimestre (1, 2 o 3).
+ *   @param {string} batchId Identificador del lote.
+ *   @param {string|number} alumnoId Identificador del alumno.
+ *   @param {number} slotNum Número de mensaje (1, 2 o 3).
+ *
+ * RESULTADO:
+ *   @return {string} Identificador único '<ciclo>_<grupo>_T<t>_<batchId>_<alumnoId>_M<slot>'.
+ *
+ * DEPENDENCIAS:
+ *   evalExtractMessageSlot_.
+ *
+ * HISTORIAL DE MODIFICACIONES:
+ *   - 06/12/2026 (Modificación funcional — Etapa 7B): Creación inicial.
+ */
+function evalBuildMessageId_(ciclo, grupo, t, batchId, alumnoId, slotNum) {
+  var info = evalExtractMessageSlot_(slotNum, true);
+  return String(ciclo) + '_' + String(grupo) + '_T' + String(t) + '_' + String(batchId) + '_' + String(alumnoId) + info.suffix;
+}
+
+/**
+ * TÍTULO: Agrupación deduplicada de mensajes familiares por alumno y espacio (_M1, _M2, _M3)
+ * NOMBRE TÉCNICO: evalGroupMessagesByStudent_
+ * FECHA DE CREACIÓN: 06/12/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 06/12/2026
+ *
+ * QUÉ HACE:
+ *   Organiza un arreglo de filas de 'EvalMensajes' por alumnoId y por slot (1, 2, 3),
+ *   reconociendo filas legadas sin sufijo como Mensaje 1 y dando prioridad al registro
+ *   canónico '_M1' si ambos coexistieran, eliminando duplicados.
+ *
+ * PARA QUÉ SIRVE:
+ *   Provee una vista estructurada y consistente de los tres mensajes por alumno para
+ *   recuperación, fusión en sincronización, validación de cierre, reapertura y snapshots.
+ *
+ * POR QUÉ SE CREÓ:
+ *   Evitar que los servicios colapsen los tres registros de un alumno en una sola clave por alumnoId.
+ *
+ * PARÁMETROS:
+ *   @param {Array<Object>} rows Filas de la hoja 'EvalMensajes' previamente filtradas por ámbito y lote.
+ *
+ * RESULTADO:
+ *   @return {Object} Mapa { [alumnoId]: { slots: { 1, 2, 3 }, meta: { 1, 2, 3 }, orderedRows: Array<Object> } }.
+ *
+ * DEPENDENCIAS:
+ *   evalExtractMessageSlot_.
+ *
+ * HISTORIAL DE MODIFICACIONES:
+ *   - 06/12/2026 (Modificación funcional — Etapa 7B): Creación inicial.
+ */
+function evalGroupMessagesByStudent_(rows) {
+  var byStudent = {};
+  var list = Array.isArray(rows) ? rows : [];
+
+  list.forEach(function (m) {
+    if (!m || !m.alumnoId) return;
+    var sId = String(m.alumnoId);
+    if (!byStudent[sId]) {
+      byStudent[sId] = {
+        slots: { 1: null, 2: null, 3: null },
+        meta: { 1: null, 2: null, 3: null },
+        orderedRows: []
+      };
+    }
+    var slotInfo = evalExtractMessageSlot_(m, false);
+    var slotNum = slotInfo.slot;
+    var existingMeta = byStudent[sId].meta[slotNum];
+
+    // Si ya existe un registro canónico _M1, un registro legado sin sufijo no debe sobrescribirlo
+    if (existingMeta && !existingMeta.isLegacy && slotInfo.isLegacy) {
+      return;
+    }
+    byStudent[sId].slots[slotNum] = m;
+    byStudent[sId].meta[slotNum] = slotInfo;
+  });
+
+  for (var sIdKey in byStudent) {
+    var entry = byStudent[sIdKey];
+    entry.orderedRows = [];
+    for (var s = 1; s <= 3; s++) {
+      if (entry.slots[s]) {
+        entry.orderedRows.push({
+          slot: s,
+          suffix: '_M' + s,
+          isLegacy: Boolean(entry.meta[s] && entry.meta[s].isLegacy),
+          row: entry.slots[s]
+        });
+      }
+    }
+  }
+
+  return byStudent;
+}
+
+/**
+ * TÍTULO: Construcción de instantánea ordenada de los 3 mensajes familiares para EvalVersiones
+ * NOMBRE TÉCNICO: evalBuildMessageSnapshotList_
+ * FECHA DE CREACIÓN: 06/12/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 06/12/2026
+ *
+ * QUÉ HACE:
+ *   Genera un arreglo ordenado (Mensaje 1, 2 y 3) con slot, sufijo, texto, longitud y estado
+ *   de revisión de los mensajes de un alumno específico para incrustarlo en 'EvalVersiones.snapshotJson'.
+ *
+ * PARA QUÉ SIRVE:
+ *   Asegura trazabilidad histórica completa (anterior y posterior) de los tres mensajes familiares
+ *   al ejecutar cierres individuales, cierres grupales y reaperturas justificadas.
+ *
+ * POR QUÉ SE CREÓ:
+ *   Preservar la estructura de tres mensajes en auditoría sin crear hojas adicionales.
+ *
+ * PARÁMETROS:
+ *   @param {Array<Object>} rows Filas de 'EvalMensajes' del lote evaluado.
+ *   @param {string|number} studentId Identificador del alumno.
+ *
+ * RESULTADO:
+ *   @return {Array<Object>} Lista ordenada de objetos { slot, sufijo, mensaje, caracteres, revision }.
+ *
+ * DEPENDENCIAS:
+ *   evalGroupMessagesByStudent_.
+ *
+ * HISTORIAL DE MODIFICACIONES:
+ *   - 06/12/2026 (Modificación funcional — Etapa 7B): Creación inicial.
+ */
+function evalBuildMessageSnapshotList_(rows, studentId) {
+  var sId = String(studentId || '');
+  var filtered = (Array.isArray(rows) ? rows : []).filter(function (m) {
+    return m && String(m.alumnoId) === sId;
+  });
+  var grouped = evalGroupMessagesByStudent_(filtered);
+  var entry = grouped[sId];
+  if (!entry) return [];
+
+  return entry.orderedRows.map(function (item) {
+    var r = item.row;
+    var txt = String(r.mensaje || '');
+    return {
+      slot: item.slot,
+      sufijo: item.suffix,
+      mensaje: txt,
+      caracteres: txt.length,
+      revision: r.estadoRevision || 'pendiente'
+    };
+  });
+}
+
+/**
  * TÍTULO: Validación estricta de versión base entera no negativa
  * NOMBRE TÉCNICO: validateStrictIntegerVersion_
  * FECHA DE CREACIÓN: 27/11/2026
@@ -812,11 +1065,13 @@ function computeBundleIntegrityHash_(payload) {
  * TÍTULO: Consulta del paquete trimestral consolidado y banco de recomendaciones
  * NOMBRE TÉCNICO: getTrimesterEvaluationBundle
  * FECHA DE CREACIÓN: 27/11/2026
- * FECHA DE ÚLTIMA MODIFICACIÓN: 27/11/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 06/12/2026
  * 
  * QUÉ HACE:
  *   Recupera las evaluaciones trimestrales de los alumnos pertenecientes EXCLUSIVAMENTE
  *   al último batchId sellado como 'consolidado' en EvalVersiones para el ámbito escolar.
+ *   Recupera los hasta tres mensajes familiares por alumno (_M1, _M2, _M3) tanto en registros
+ *   individuales como agrupados (reconociendo registros antiguos sin sufijo como Mensaje 1).
  *   Recupera además el banco institucional de recomendaciones pedagógicas activas.
  *   Las filas huérfanas o 'en_preparacion' son completamente ignoradas.
  * 
@@ -835,6 +1090,8 @@ function computeBundleIntegrityHash_(payload) {
  *   - 27/11/2026 (Etapa 7A.3): Supresión definitiva de 'trimestre || 1' para rechazar valores inválidos;
  *     aislamiento estricto de lotes no consolidados en EvalConfig y EvalActividades cuando no existe versión previa;
  *     deserialización y normalización de propiedades JSON (ponderaciones, valores, exclusiones).
+ *   - 06/12/2026 (Modificación funcional — Etapa 7B): Recuperación estructurada de los 3 mensajes familiares
+ *     (_M1, _M2, _M3) de forma individual y conjunta con reconocimiento retroactivo de filas antiguas como Mensaje 1.
  */
 function getTrimesterEvaluationBundle(payload, sessionToken) {
   var p = payload || {};
@@ -929,16 +1186,87 @@ function getTrimesterEvaluationBundle(payload, sessionToken) {
     });
   }
 
-  // 7. Cargar Mensajes Familiares consolidados del lote vigente
+  // 7. Cargar Mensajes Familiares consolidados del lote vigente (_M1, _M2, _M3 y legado como Mensaje 1)
   var mensajesTrimestre = [];
+  var mensajesAgrupados = {};
   if (latestBatchId) {
-    mensajesTrimestre = (typeof readRows_ === 'function' ? readRows_('EvalMensajes') : []).filter(function (m) {
+    var rawMensajesTrimestre = (typeof readRows_ === 'function' ? readRows_('EvalMensajes') : []).filter(function (m) {
       return String(m.cicloEscolar) === ciclo &&
              evalNormalizeGroup_(m.grupo) === grupo &&
              parseInt(m.trimestre, 10) === t &&
              m.batchId === latestBatchId &&
              (m.estadoConsolidacion === 'consolidado' || !m.estadoConsolidacion);
     });
+
+    var groupedMsgs = evalGroupMessagesByStudent_(rawMensajesTrimestre);
+    for (var sIdMsg in groupedMsgs) {
+      var stEntry = groupedMsgs[sIdMsg];
+      var m1Row = stEntry.slots[1];
+      var m2Row = stEntry.slots[2];
+      var m3Row = stEntry.slots[3];
+
+      var m1Txt = m1Row ? String(m1Row.mensaje || '') : '';
+      var m2Txt = m2Row ? String(m2Row.mensaje || '') : '';
+      var m3Txt = m3Row ? String(m3Row.mensaje || '') : '';
+      var slotsArray = [m1Txt, m2Txt, m3Txt];
+
+      var allThreePresent = Boolean(m1Txt.trim() && m2Txt.trim() && m3Txt.trim());
+      var allThreeReviewed = allThreePresent &&
+        Boolean(m1Row && m1Row.estadoRevision === 'revisado') &&
+        Boolean(m2Row && m2Row.estadoRevision === 'revisado') &&
+        Boolean(m3Row && m3Row.estadoRevision === 'revisado');
+
+      var slotDetails = {
+        M1: m1Row ? {
+          id: m1Row.id,
+          slot: 1,
+          mensaje: m1Txt,
+          caracteres: m1Txt.length,
+          templateId: m1Row.templateId || '',
+          estadoRevision: m1Row.estadoRevision || 'pendiente',
+          esRegistroLegado: Boolean(stEntry.meta[1] && stEntry.meta[1].isLegacy)
+        } : null,
+        M2: m2Row ? {
+          id: m2Row.id,
+          slot: 2,
+          mensaje: m2Txt,
+          caracteres: m2Txt.length,
+          templateId: m2Row.templateId || '',
+          estadoRevision: m2Row.estadoRevision || 'pendiente',
+          esRegistroLegado: false
+        } : null,
+        M3: m3Row ? {
+          id: m3Row.id,
+          slot: 3,
+          mensaje: m3Txt,
+          caracteres: m3Txt.length,
+          templateId: m3Row.templateId || '',
+          estadoRevision: m3Row.estadoRevision || 'pendiente',
+          esRegistroLegado: false
+        } : null
+      };
+
+      mensajesAgrupados[sIdMsg] = {
+        alumnoId: sIdMsg,
+        mensajes: slotsArray,
+        slots: slotDetails,
+        completos: allThreePresent,
+        estadoRevisionConjunta: allThreeReviewed ? 'revisado' : 'pendiente'
+      };
+
+      stEntry.orderedRows.forEach(function (item) {
+        var rowCopy = Object.assign({}, item.row, {
+          slot: item.slot,
+          slotIndex: item.slot - 1,
+          sufijo: item.suffix,
+          esRegistroLegado: item.isLegacy,
+          mensajes: slotsArray.slice(),
+          mensajesPorSlot: slotDetails,
+          estadoRevisionConjunta: allThreeReviewed ? 'revisado' : 'pendiente'
+        });
+        mensajesTrimestre.push(rowCopy);
+      });
+    }
   }
 
   return {
@@ -955,6 +1283,7 @@ function getTrimesterEvaluationBundle(payload, sessionToken) {
       calificaciones: calificacionesTrimestre,
       desempeno: desempenoTrimestre,
       mensajes: mensajesTrimestre,
+      mensajesAgrupados: mensajesAgrupados,
       bancoRecomendaciones: bancoRecomendaciones,
       historial: versiones
     }
@@ -965,7 +1294,7 @@ function getTrimesterEvaluationBundle(payload, sessionToken) {
  * TÍTULO: Sincronización atómica por lotes con persistencia en dos fases y fusión de grupo
  * NOMBRE TÉCNICO: syncTrimesterEvaluationBatch
  * FECHA DE CREACIÓN: 27/11/2026
- * FECHA DE ÚLTIMA MODIFICACIÓN: 27/11/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 06/12/2026
  * 
  * QUÉ HACE:
  *   Ejecuta la sincronización segura por lotes:
@@ -973,7 +1302,9 @@ function getTrimesterEvaluationBundle(payload, sessionToken) {
  *   2. Adquiere bloqueo exclusivo mediante ScriptLock (evalWithScriptLock_).
  *   3. Exige coincidencia exacta de baseVersion entera (sin decimales ni conversiones parciales).
  *   4. Si es guardado parcial/individual, fusiona los datos con los alumnos consolidados previos.
- *   5. Escribe las filas con batchId propio en estado 'en_preparacion' (no sobrescribe V previas).
+ *   5. Persiste hasta tres mensajes familiares independientes por alumno (_M1, _M2, _M3) sin
+ *      duplicidades, conservando filas previas (incluyendo legado como Mensaje 1) ante sincronizaciones
+ *      parciales y permitiendo eliminaciones explícitas sujetas a bloqueos.
  *   6. Calcula el hash de integridad en el servidor abarcando todos los componentes modificados.
  *   7. Sella la nueva versión en EvalVersiones como 'consolidado' con snapshot compacto.
  * 
@@ -992,6 +1323,10 @@ function getTrimesterEvaluationBundle(payload, sessionToken) {
  *   - 27/11/2026 (Etapa 7A.3): Supresión definitiva de 'trimestre || 1' para validación estricta;
  *     conservación íntegra de ponderaciones, configuraciones, actividades y exclusiones previas en guardados parciales
  *     mediante deserialización segura de campos JSON (evalParseJsonField_); sellado consolidado de registros.
+ *   - 06/12/2026 (Modificación funcional — Etapa 7B): Persistencia de hasta 3 mensajes familiares por alumno
+ *     (_M1, _M2, _M3) reutilizando la hoja 'EvalMensajes' sin cambiar encabezados, con fusión por espacio,
+ *     compatibilidad con registros antiguos como Mensaje 1, protección ante sincronizaciones parciales y
+ *     eliminación intencional explícita respetando bloqueos de cierre/periodo.
  */
 function syncTrimesterEvaluationBatch(payload, sessionToken) {
   if (!payload || typeof payload !== 'object') {
@@ -1106,9 +1441,17 @@ function syncTrimesterEvaluationBatch(payload, sessionToken) {
                parseInt(m.trimestre, 10) === t &&
                m.batchId === latestConsolidatedBatchId;
       });
-      prevMsgs.forEach(function (m) {
-        prevMensajesMap[m.alumnoId] = m;
-      });
+      var prevGroupedMsgs = evalGroupMessagesByStudent_(prevMsgs);
+      for (var prevMsgStudentId in prevGroupedMsgs) {
+        prevGroupedMsgs[prevMsgStudentId].orderedRows.forEach(function (item) {
+          var slotKey = prevMsgStudentId + item.suffix;
+          prevMensajesMap[slotKey] = {
+            slot: item.slot,
+            suffix: item.suffix,
+            row: item.row
+          };
+        });
+      }
 
       var prevConfigs = (typeof readRows_ === 'function' ? readRows_('EvalConfig') : []).filter(function (c) {
         return String(c.cicloEscolar) === ciclo &&
@@ -1400,49 +1743,151 @@ function syncTrimesterEvaluationBatch(payload, sessionToken) {
       }
     }
 
-    // 8. Preparación de Mensajes Familiares (Fusión con alumnos existentes)
+    // 8. Preparación de Mensajes Familiares (3 registros independientes _M1, _M2, _M3 por alumno con fusión segura)
     var msgBatchMap = {};
     for (var mKey in prevMensajesMap) {
-      var prevM = prevMensajesMap[mKey];
-      var newMId = ciclo + '_' + grupo + '_T' + t + '_' + batchId + '_' + prevM.alumnoId;
-      msgBatchMap[mKey] = Object.assign({}, prevM, {
+      var prevEntry = prevMensajesMap[mKey];
+      var prevM = prevEntry.row;
+      var prevSlot = prevEntry.slot;
+      var newMId = evalBuildMessageId_(ciclo, grupo, t, batchId, prevM.alumnoId, prevSlot);
+      msgBatchMap[mKey] = {
         id: newMId,
+        cicloEscolar: ciclo,
+        grupo: grupo,
+        trimestre: t,
+        alumnoId: String(prevM.alumnoId),
+        numeroLista: prevM.numeroLista !== undefined && prevM.numeroLista !== null && prevM.numeroLista !== '' ? parseInt(prevM.numeroLista, 10) : (authorizedStudentsMap[String(prevM.alumnoId)] ? authorizedStudentsMap[String(prevM.alumnoId)].numeroLista : null),
+        mensaje: String(prevM.mensaje || ''),
+        caracteres: String(prevM.mensaje || '').length,
+        templateId: prevM.templateId || '',
+        estadoRevision: prevM.estadoRevision || 'pendiente',
         batchId: batchId,
         estadoConsolidacion: 'consolidado',
         version: newVersionNumber,
         actualizadoEn: now,
         actualizadoPor: user
-      });
+      };
     }
 
     if (Array.isArray(payload.mensajes)) {
       payload.mensajes.forEach(function (m) {
-        if (!m.alumnoId) return;
-        evalValidateStudentId_(m.alumnoId, authorizedStudentsMap, grupo);
+        if (!m || !m.alumnoId) return;
+        var sIdStr = String(m.alumnoId);
+        evalValidateStudentId_(sIdStr, authorizedStudentsMap, grupo);
 
-        var cleanMsg = validateFamilyMessage_(m.mensaje);
-        var msgId = ciclo + '_' + grupo + '_T' + t + '_' + batchId + '_' + m.alumnoId;
-        msgBatchMap[m.alumnoId] = {
-          id: msgId,
-          cicloEscolar: ciclo,
-          grupo: grupo,
-          trimestre: t,
-          alumnoId: String(m.alumnoId),
-          numeroLista: m.numeroLista ? parseInt(m.numeroLista, 10) : (authorizedStudentsMap[m.alumnoId] ? authorizedStudentsMap[m.alumnoId].numeroLista : null),
-          mensaje: cleanMsg,
-          caracteres: cleanMsg.length,
-          templateId: m.templateId || '',
-          estadoRevision: m.estadoRevision || 'pendiente',
-          batchId: batchId,
-          estadoConsolidacion: 'consolidado',
-          version: newVersionNumber,
-          actualizadoEn: now,
-          actualizadoPor: user
+        var numLista = m.numeroLista ? parseInt(m.numeroLista, 10) : (authorizedStudentsMap[sIdStr] ? authorizedStudentsMap[sIdStr].numeroLista : null);
+        var defaultRev = (m.estadoRevision === 'revisado' || m.isReviewed === true) ? 'revisado' : 'pendiente';
+        var defaultTpl = m.templateId || '';
+
+        var upsertSlotRow = function (slotNum, rawText, slotRev, slotTpl, explicitDelete) {
+          var slotInfo = evalExtractMessageSlot_(slotNum, true);
+          var mapKey = sIdStr + slotInfo.suffix;
+
+          if (explicitDelete) {
+            delete msgBatchMap[mapKey];
+            return;
+          }
+
+          if (rawText === undefined || rawText === null) {
+            // Sincronización parcial: conservar mensaje existente sin sobrescribir
+            return;
+          }
+
+          var cleanText = validateFamilyMessage_(rawText);
+          if (!cleanText) {
+            // Sin bandera de eliminación explícita, nunca sobrescribir/borrar un mensaje existente en una sincronización parcial
+            return;
+          }
+
+          var resolvedRev = (slotRev === 'revisado' || slotRev === 'pendiente') ? slotRev : defaultRev;
+          var resolvedTpl = (slotTpl !== undefined && slotTpl !== null) ? String(slotTpl) : String(defaultTpl || '');
+          msgBatchMap[mapKey] = {
+            id: evalBuildMessageId_(ciclo, grupo, t, batchId, sIdStr, slotInfo.slot),
+            cicloEscolar: ciclo,
+            grupo: grupo,
+            trimestre: t,
+            alumnoId: sIdStr,
+            numeroLista: numLista,
+            mensaje: cleanText,
+            caracteres: cleanText.length,
+            templateId: resolvedTpl,
+            estadoRevision: resolvedRev,
+            batchId: batchId,
+            estadoConsolidacion: 'consolidado',
+            version: newVersionNumber,
+            actualizadoEn: now,
+            actualizadoPor: user
+          };
         };
+
+        // 8.1. Eliminación explícita de espacios indicados en eliminarSlots / clearSlots
+        var explicitClearSlots = Array.isArray(m.eliminarSlots) ? m.eliminarSlots : (Array.isArray(m.clearSlots) ? m.clearSlots : null);
+        if (explicitClearSlots && explicitClearSlots.length > 0) {
+          explicitClearSlots.forEach(function (sl) {
+            upsertSlotRow(sl, '', null, null, true);
+          });
+        }
+
+        var isExplicitDelete = (m.eliminar === true || m.operacion === 'eliminar');
+        var hasExplicitSlot = (m.slot !== undefined && m.slot !== null && m.slot !== '') ||
+                              (m.numeroMensaje !== undefined && m.numeroMensaje !== null && m.numeroMensaje !== '') ||
+                              /_M([123])$/.test(String(m.id || ''));
+        var incomingArr = Array.isArray(m.mensajes) ? m.mensajes : (Array.isArray(m.messages) ? m.messages : null);
+
+        if (hasExplicitSlot) {
+          // 8.2. Operación puntual sobre un único espacio (_M1, _M2 o _M3) sin alterar los demás
+          var targetSlotInfo = evalExtractMessageSlot_(m, true);
+          upsertSlotRow(targetSlotInfo.slot, m.mensaje, m.estadoRevision, m.templateId, isExplicitDelete);
+        } else if (incomingArr) {
+          // 8.3. Arreglo estructurado de hasta 3 mensajes [M1, M2, M3]
+          if (incomingArr.length > 3) {
+            throw new Error('MENSAJES_EXCEDIDOS: Solo se permiten hasta 3 mensajes familiares por alumno.');
+          }
+          for (var idx = 0; idx < 3; idx++) {
+            if (idx >= incomingArr.length) continue;
+            var slotVal = incomingArr[idx];
+            var slotNumber = idx + 1;
+            if (slotVal === undefined || slotVal === null) continue;
+
+            if (typeof slotVal === 'object' && !Array.isArray(slotVal)) {
+              var objDel = (slotVal.eliminar === true || slotVal.operacion === 'eliminar');
+              upsertSlotRow(
+                slotNumber,
+                slotVal.mensaje !== undefined ? slotVal.mensaje : slotVal.message,
+                slotVal.estadoRevision,
+                slotVal.templateId !== undefined ? slotVal.templateId : defaultTpl,
+                objDel
+              );
+            } else {
+              var delFromList = Boolean(explicitClearSlots && explicitClearSlots.indexOf(slotNumber) !== -1);
+              upsertSlotRow(slotNumber, slotVal, defaultRev, defaultTpl, isExplicitDelete || delFromList);
+            }
+          }
+          if (m.confirmarRevisionTodos === true && defaultRev === 'revisado') {
+            for (var rSlot = 1; rSlot <= 3; rSlot++) {
+              var revKey = sIdStr + '_M' + rSlot;
+              if (msgBatchMap[revKey] && String(msgBatchMap[revKey].mensaje || '').trim()) {
+                msgBatchMap[revKey].estadoRevision = 'revisado';
+              }
+            }
+          }
+        } else if (isExplicitDelete) {
+          // 8.4. Eliminación intencional de todos los mensajes del alumno (si no se indicó slot ni eliminarSlots)
+          if (!explicitClearSlots || explicitClearSlots.length === 0) {
+            upsertSlotRow(1, '', null, null, true);
+            upsertSlotRow(2, '', null, null, true);
+            upsertSlotRow(3, '', null, null, true);
+          }
+        } else {
+          // 8.5. Carga legada de un solo mensaje: actualizar exclusivamente Mensaje 1 (_M1) conservando _M2 y _M3
+          upsertSlotRow(1, m.mensaje, defaultRev, defaultTpl, false);
+        }
       });
     }
 
-    var finalMsgBatch = Object.values(msgBatchMap);
+    // Ordenar determinísticamente por alumnoId y slot (_M1, _M2, _M3) para evitar duplicidades
+    var finalMsgKeys = Object.keys(msgBatchMap).sort();
+    var finalMsgBatch = finalMsgKeys.map(function (k) { return msgBatchMap[k]; });
     result.mensajesCount = finalMsgBatch.length;
 
     if (finalMsgBatch.length > 0) {
@@ -1817,15 +2262,15 @@ function evalCheckActivityResolutionInServer_(act, studentId, evalsByClassStuden
  * TÍTULO: Validación estricta de requisitos institucionales para cierre de evaluación
  * NOMBRE TÉCNICO: evalValidateStudentEligibilityForClosure_
  * FECHA DE CREACIÓN: 27/11/2026
- * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 06/12/2026
  * 
  * QUÉ HACE:
  *   Inspecciona en el servidor los registros consolidados del alumno en el lote vigente
  *   y contrasta la resolución de actividades directamente contra las tablas académicas
  *   originales del servidor ('Evaluaciones', 'ResultadosInstrumento', 'Clases' y 'Asistencia'):
- *   1. 4 campos formativos con calificaciones autorizadas en rango 0.00 a 10.00.
+ *   1. 4 campos formativos con calificaciones autorizadas en escala oficial de 4.° primaria (5 a 10 enteros).
  *   2. Los 23 indicadores de desempeño integral completos, valorados y revisados.
- *   3. Mensaje familiar no vacío, válido y de hasta 245 caracteres.
+ *   3. Los 3 mensajes familiares (_M1, _M2, _M3) completos, cada uno <= 245 caracteres y confirmados en estado revisado.
  *   4. Actividades seleccionadas activas y no excluidas efectivamente resueltas en el servidor
  *      (sin aceptar desgloses ni referencias del cliente como evidencia suficiente).
  * 
@@ -1846,7 +2291,7 @@ function evalCheckActivityResolutionInServer_(act, studentId, evalsByClassStuden
  *   @return {Object} { elegible: boolean, motivos: string[], studentId: string }
  * 
  * DEPENDENCIAS:
- *   readRows_, evalCheckActivityResolutionInServer_, EVAL_CAMPOS_FORMATIVOS, EVAL_INDICADORES_VALIDOS, EVAL_NIVELES_VALIDOS.
+ *   readRows_, evalCheckActivityResolutionInServer_, evalGroupMessagesByStudent_, EVAL_CAMPOS_FORMATIVOS, EVAL_INDICADORES_VALIDOS, EVAL_NIVELES_VALIDOS.
  * 
  * HISTORIAL DE MODIFICACIONES:
  *   - 27/11/2026: Creación inicial conforme al requisito 7B.03.
@@ -1854,6 +2299,10 @@ function evalCheckActivityResolutionInServer_(act, studentId, evalsByClassStuden
  *     * Validación autoritativa directa contra tablas originales 'Evaluaciones', 'ResultadosInstrumento',
  *       'Clases' y 'Asistencia'; rechazo de desgloses o referencias proporcionados por el cliente como
  *       evidencia suficiente de resolución.
+ *   - 05/12/2026 (Modificación funcional — Etapa 7B): Validación estricta de escala oficial 5-10 en enteros.
+ *   - 06/12/2026 (Modificación funcional — Etapa 7B): Validación obligatoria e individual en servidor de los
+ *     3 mensajes familiares (_M1, _M2, _M3), cada uno no vacío, <= 245 caracteres y en estado 'revisado',
+ *     reconociendo registros antiguos sin sufijo como Mensaje 1.
  */
 function evalValidateStudentEligibilityForClosure_(studentId, ciclo, grupo, t, latestBatchId) {
   var motivos = [];
@@ -2040,7 +2489,7 @@ function evalValidateStudentEligibilityForClosure_(studentId, ciclo, grupo, t, l
     }
   }
 
-  // 3. Mensaje familiar válido de hasta 245 caracteres y confirmado como revisado
+  // 3. Validación estricta de los 3 mensajes familiares (_M1, _M2, _M3): cada uno <= 245 car y revisado
   var msgs = (typeof readRows_ === 'function' ? readRows_('EvalMensajes') : []).filter(function (m) {
     return String(m.cicloEscolar) === ciclo &&
            evalNormalizeGroup_(m.grupo) === grupo &&
@@ -2049,18 +2498,23 @@ function evalValidateStudentEligibilityForClosure_(studentId, ciclo, grupo, t, l
            String(m.alumnoId) === String(studentId);
   });
 
-  if (msgs.length === 0) {
-    motivos.push('No se ha redactado el mensaje familiar');
-  } else {
-    var mRec = msgs[msgs.length - 1];
-    var txt = String(mRec.mensaje || '').trim();
-    if (!txt) {
-      motivos.push('El mensaje familiar se encuentra vacío');
-    } else if (txt.length > 245) {
-      motivos.push('El mensaje familiar excede los 245 caracteres permitidos (' + txt.length + ' car)');
-    }
-    if (mRec.estadoRevision !== 'revisado') {
-      motivos.push('El mensaje familiar debe estar confirmado en estado revisado');
+  var groupedStudentMsgs = evalGroupMessagesByStudent_(msgs);
+  var studentSlots = groupedStudentMsgs[String(studentId)] ? groupedStudentMsgs[String(studentId)].slots : { 1: null, 2: null, 3: null };
+
+  for (var msgSlot = 1; msgSlot <= 3; msgSlot++) {
+    var mRec = studentSlots[msgSlot];
+    if (!mRec) {
+      motivos.push('Falta el Mensaje ' + msgSlot + ' para la familia');
+    } else {
+      var txt = String(mRec.mensaje || '').trim();
+      if (!txt) {
+        motivos.push('El Mensaje ' + msgSlot + ' para la familia se encuentra vacío');
+      } else if (txt.length > 245) {
+        motivos.push('El Mensaje ' + msgSlot + ' para la familia excede los 245 caracteres permitidos (' + txt.length + ' car)');
+      }
+      if (mRec.estadoRevision !== 'revisado') {
+        motivos.push('El Mensaje ' + msgSlot + ' para la familia debe estar confirmado en estado revisado');
+      }
     }
   }
 
@@ -2122,12 +2576,12 @@ function evalValidateStudentEligibilityForClosure_(studentId, ciclo, grupo, t, l
  * TÍTULO: Cierre individual de evaluación trimestral
  * NOMBRE TÉCNICO: closeStudentEvaluation
  * FECHA DE CREACIÓN: 27/11/2026
- * FECHA DE ÚLTIMA MODIFICACIÓN: 27/11/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 06/12/2026
  * 
  * QUÉ HACE:
- *   Verifica los requisitos institucionales del alumno sobre registros consolidados,
+ *   Verifica los requisitos institucionales del alumno sobre registros consolidados (incluyendo los 3 mensajes),
  *   sella su estado como 'CERRADA' en EvalCalificaciones, fusiona los datos de los demás
- *   alumnos del lote y registra una nueva versión inmutable en EvalVersiones.
+ *   alumnos del lote conservando sus 3 mensajes (_M1, _M2, _M3) y registra una nueva versión inmutable en EvalVersiones.
  * 
  * PARA QUÉ SIRVE:
  *   Permite cerrar la evaluación de un alumno de forma inmediata sin esperar a los demás (7B.01).
@@ -2141,6 +2595,8 @@ function evalValidateStudentEligibilityForClosure_(studentId, ciclo, grupo, t, l
  * 
  * HISTORIAL:
  *   - 27/11/2026: Creación inicial conforme al requisito 7B.01 y 7B.05.
+ *   - 06/12/2026 (Modificación funcional — Etapa 7B): Conservación de los 3 mensajes (_M1, _M2, _M3) sin
+ *     colisiones al clonar el lote y registro ordenado de los 3 mensajes en las instantáneas de EvalVersiones.
  */
 function closeStudentEvaluation(payload, sessionToken) {
   if (!payload || typeof payload !== 'object') {
@@ -2286,23 +2742,29 @@ function closeStudentEvaluation(payload, sessionToken) {
       });
     });
 
-    // Fusión de mensajes
+    // Fusión de mensajes conservando los 3 registros independientes (_M1, _M2, _M3) por alumno
     var prevMsgs = (typeof readRows_ === 'function' ? readRows_('EvalMensajes') : []).filter(function (m) {
       return String(m.cicloEscolar) === ciclo &&
              evalNormalizeGroup_(m.grupo) === grupo &&
              parseInt(m.trimestre, 10) === t &&
              m.batchId === latestConsolidatedBatchId;
     });
-    var newMsgs = prevMsgs.map(function (m) {
-      var mId = ciclo + '_' + grupo + '_T' + t + '_' + newBatchId + '_' + m.alumnoId;
-      return Object.assign({}, m, {
-        id: mId,
-        batchId: newBatchId,
-        version: newVersionNumber,
-        actualizadoEn: now,
-        actualizadoPor: user
+    var prevGroupedMsgs = evalGroupMessagesByStudent_(prevMsgs);
+    var newMsgs = [];
+    for (var msgSid in prevGroupedMsgs) {
+      prevGroupedMsgs[msgSid].orderedRows.forEach(function (item) {
+        var m = item.row;
+        var mId = evalBuildMessageId_(ciclo, grupo, t, newBatchId, m.alumnoId, item.slot);
+        newMsgs.push(Object.assign({}, m, {
+          id: mId,
+          batchId: newBatchId,
+          estadoConsolidacion: 'consolidado',
+          version: newVersionNumber,
+          actualizadoEn: now,
+          actualizadoPor: user
+        }));
       });
-    });
+    }
 
     // Fusión de config: recuperar EvalConfig EXCLUSIVAMENTE desde el lote consolidado vigente
     var prevConfigs = (typeof readRows_ === 'function' ? readRows_('EvalConfig') : []).filter(function (c) {
@@ -2359,9 +2821,7 @@ function closeStudentEvaluation(payload, sessionToken) {
     var stDesempSnap = newDesemps.filter(function (d) { return String(d.alumnoId) === studentId; }).map(function (d) {
       return { valoracion: d.valoracion, revision: d.estadoRevision };
     });
-    var stMsgSnap = newMsgs.filter(function (m) { return String(m.alumnoId) === studentId; }).map(function (m) {
-      return { mensaje: m.mensaje, revision: m.estadoRevision };
-    });
+    var stMsgSnap = evalBuildMessageSnapshotList_(newMsgs, studentId);
 
     var prevCalifSnap = prevCalifs.filter(function (c) { return String(c.alumnoId) === studentId; }).map(function (c) {
       return { campo: c.campoFormativo, grade: c.authorizedGrade, exactGrade: c.calcGradePreliminar, status: c.status };
@@ -2369,9 +2829,7 @@ function closeStudentEvaluation(payload, sessionToken) {
     var prevDesempSnap = prevDesemps.filter(function (d) { return String(d.alumnoId) === studentId; }).map(function (d) {
       return { valoracion: d.valoracion, revision: d.estadoRevision };
     });
-    var prevMsgSnap = prevMsgs.filter(function (m) { return String(m.alumnoId) === studentId; }).map(function (m) {
-      return { mensaje: m.mensaje, revision: m.estadoRevision };
-    });
+    var prevMsgSnap = evalBuildMessageSnapshotList_(prevMsgs, studentId);
 
     var compactSnapshot = JSON.stringify({
       alumnoId: studentId,
@@ -2441,12 +2899,18 @@ function closeStudentEvaluation(payload, sessionToken) {
  * TÍTULO: Cierre grupal de evaluaciones trimestrales (completo o solo completas) y vista previa
  * NOMBRE TÉCNICO: closeTrimesterBatch
  * FECHA DE CREACIÓN: 27/11/2026
- * FECHA DE ÚLTIMA MODIFICACIÓN: 27/11/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 06/12/2026
  * 
  * QUÉ HACE:
  *   Provee vista previa (preview: true) y ejecución controlada del cierre grupal:
- *   - Modo 'solo_completas': cierra únicamente los alumnos con 100% de requisitos completos.
+ *   - Modo 'solo_completas': cierra únicamente los alumnos con 100% de requisitos completos (incluyendo los 3 mensajes).
  *   - Modo 'trimestre_completo': exige que el 100% del grupo esté evaluado/cerrado, cerrando además el periodo en EvalConfig.
+ *   Preserva sin colisiones los 3 mensajes familiares (_M1, _M2, _M3) de cada alumno en EvalMensajes y EvalVersiones.
+ * 
+ * HISTORIAL DE MODIFICACIONES:
+ *   - 27/11/2026: Creación inicial del cierre grupal y vista previa.
+ *   - 06/12/2026 (Modificación funcional — Etapa 7B): Conservación de los 3 mensajes (_M1, _M2, _M3) sin
+ *     colisiones al clonar el lote grupal y registro seguro de los 3 mensajes en instantánea de EvalVersiones.
  * 
  * PARA QUÉ SIRVE:
  *   Cumple con los requisitos 7B.02 y 7B.03 de cierre grupal y vista previa sin cerrar incompletos.
@@ -2648,9 +3112,21 @@ function closeTrimesterBatch(payload, sessionToken) {
     var prevMsgs = (typeof readRows_ === 'function' ? readRows_('EvalMensajes') : []).filter(function (m) {
       return String(m.cicloEscolar) === ciclo && evalNormalizeGroup_(m.grupo) === grupo && parseInt(m.trimestre, 10) === t && m.batchId === latestConsolidatedBatchId;
     });
-    var newMsgs = prevMsgs.map(function (m) {
-      return Object.assign({}, m, { id: ciclo + '_' + grupo + '_T' + t + '_' + newBatchId + '_' + m.alumnoId, batchId: newBatchId, version: newVersionNumber, actualizadoEn: now, actualizadoPor: user });
-    });
+    var prevGroupedMsgs = evalGroupMessagesByStudent_(prevMsgs);
+    var newMsgs = [];
+    for (var grpMsgSid in prevGroupedMsgs) {
+      prevGroupedMsgs[grpMsgSid].orderedRows.forEach(function (item) {
+        var m = item.row;
+        newMsgs.push(Object.assign({}, m, {
+          id: evalBuildMessageId_(ciclo, grupo, t, newBatchId, m.alumnoId, item.slot),
+          batchId: newBatchId,
+          estadoConsolidacion: 'consolidado',
+          version: newVersionNumber,
+          actualizadoEn: now,
+          actualizadoPor: user
+        }));
+      });
+    }
 
     var prevConfigs = (typeof readRows_ === 'function' ? readRows_('EvalConfig') : []).filter(function (c) {
       return String(c.cicloEscolar) === ciclo &&
@@ -2711,7 +3187,13 @@ function closeTrimesterBatch(payload, sessionToken) {
     var descMotivo = payload.motivo || ((modo === 'trimestre_completo') ? 'Cierre oficial institucional del trimestre completo' : ('Cierre grupal de ' + elegiblesList.length + ' evaluaciones completas'));
 
     var versId = 'VER_' + ciclo + '_' + grupo + '_T' + t + '_' + newBatchId;
-    var compactSnapshot = JSON.stringify({
+    var mensajesCerradosDetalle = elegiblesList.map(function (e) {
+      return {
+        alumnoId: e.id,
+        mensajes: evalBuildMessageSnapshotList_(newMsgs, e.id)
+      };
+    });
+    var snapObjBatch = {
       tipo: opType,
       modo: modo,
       motivo: descMotivo,
@@ -2724,10 +3206,25 @@ function closeTrimesterBatch(payload, sessionToken) {
       posterior: {
         cerradasCount: cerradasList.length + elegiblesList.length,
         alumnosCerrados: elegiblesList.map(function(e) { return e.id; }),
+        mensajesConservadosCount: newMsgs.length,
+        mensajesPorAlumno: mensajesCerradosDetalle,
         estadoPeriodo: (modo === 'trimestre_completo') ? 'cerrado' : 'activo'
       },
       timestamp: now
-    });
+    };
+    var compactSnapshot = JSON.stringify(snapObjBatch);
+    if (compactSnapshot.length > 42000) {
+      snapObjBatch.posterior.mensajesPorAlumno = elegiblesList.map(function (e) {
+        var list = evalBuildMessageSnapshotList_(newMsgs, e.id);
+        return {
+          alumnoId: e.id,
+          slots: list.map(function (x) { return x.sufijo; }),
+          caracteres: list.map(function (x) { return x.caracteres; }),
+          revisados: list.every(function (x) { return x.revision === 'revisado'; })
+        };
+      });
+      compactSnapshot = JSON.stringify(snapObjBatch);
+    }
 
     var versionRec = {
       id: versId,
@@ -2780,12 +3277,13 @@ function closeTrimesterBatch(payload, sessionToken) {
  * TÍTULO: Reapertura controlada individual de evaluación trimestral
  * NOMBRE TÉCNICO: reopenStudentEvaluation
  * FECHA DE CREACIÓN: 27/11/2026
- * FECHA DE ÚLTIMA MODIFICACIÓN: 27/11/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 06/12/2026
  * 
  * QUÉ HACE:
  *   Exige motivo obligatorio (mínimo 10 caracteres) y confirmación, actualiza las
- *   calificaciones del alumno a estado 'EN_CORRECCION', coloca desempeño y mensaje
- *   en estado de revisión pendiente para exigir nueva revisión antes de volver a cerrar,
+ *   calificaciones del alumno a estado 'EN_CORRECCION', conserva intactos los 3 mensajes
+ *   familiares (_M1, _M2, _M3) del alumno colocándolos junto con el desempeño en estado
+ *   de revisión pendiente para exigir nueva revisión antes de volver a cerrar,
  *   fusiona intactos a los demás alumnos y genera una nueva versión en EvalVersiones.
  * 
  * PARA QUÉ SIRVE:
@@ -2793,6 +3291,11 @@ function closeTrimesterBatch(payload, sessionToken) {
  * 
  * PARÁMETROS:
  *   @param {Object} payload { cicloEscolar, grupo, trimestre, alumnoId, baseVersion, motivo }
+ * 
+ * HISTORIAL DE MODIFICACIONES:
+ *   - 27/11/2026: Creación inicial de la reapertura controlada.
+ *   - 06/12/2026 (Modificación funcional — Etapa 7B): Conservación íntegra de los 3 mensajes (_M1, _M2, _M3)
+ *     al reabrir (marcando revisión 'pendiente' solo al alumno reabierto) y registro completo en EvalVersiones.
  *   @param {string} sessionToken Token docente validado.
  * 
  * RESULTADO:
@@ -2952,21 +3455,27 @@ function reopenStudentEvaluation(payload, sessionToken) {
       });
     });
 
-    // Mensajes: poner estadoRevision en 'pendiente' para exigir revisión
+    // Mensajes: conservar los 3 registros (_M1, _M2, _M3) y poner estadoRevision en 'pendiente' solo al alumno reabierto
     var prevMsgs = (typeof readRows_ === 'function' ? readRows_('EvalMensajes') : []).filter(function (m) {
       return String(m.cicloEscolar) === ciclo && evalNormalizeGroup_(m.grupo) === grupo && parseInt(m.trimestre, 10) === t && m.batchId === latestConsolidatedBatchId;
     });
-    var newMsgs = prevMsgs.map(function (m) {
-      var isTarget = (String(m.alumnoId) === studentId);
-      return Object.assign({}, m, {
-        id: ciclo + '_' + grupo + '_T' + t + '_' + newBatchId + '_' + m.alumnoId,
-        batchId: newBatchId,
-        estadoRevision: isTarget ? 'pendiente' : (m.estadoRevision || 'pendiente'),
-        version: newVersionNumber,
-        actualizadoEn: now,
-        actualizadoPor: user
+    var prevGroupedMsgs = evalGroupMessagesByStudent_(prevMsgs);
+    var newMsgs = [];
+    for (var rMsgSid in prevGroupedMsgs) {
+      prevGroupedMsgs[rMsgSid].orderedRows.forEach(function (item) {
+        var m = item.row;
+        var isTarget = (String(m.alumnoId) === studentId);
+        newMsgs.push(Object.assign({}, m, {
+          id: evalBuildMessageId_(ciclo, grupo, t, newBatchId, m.alumnoId, item.slot),
+          batchId: newBatchId,
+          estadoConsolidacion: 'consolidado',
+          estadoRevision: isTarget ? 'pendiente' : (m.estadoRevision || 'pendiente'),
+          version: newVersionNumber,
+          actualizadoEn: now,
+          actualizadoPor: user
+        }));
       });
-    });
+    }
 
     // Fusión de config y actividades
     var prevConfigs = (typeof readRows_ === 'function' ? readRows_('EvalConfig') : []).filter(function (c) {
@@ -3009,23 +3518,17 @@ function reopenStudentEvaluation(payload, sessionToken) {
     var stDesempSnap = newDesemps.filter(function (d) { return String(d.alumnoId) === studentId; }).map(function (d) {
       return { valoracion: d.valoracion, revision: d.estadoRevision };
     });
-    var stMsgSnap = newMsgs.filter(function (m) { return String(m.alumnoId) === studentId; }).map(function (m) {
-      return { mensaje: m.mensaje, revision: m.estadoRevision };
-    });
+    var stMsgSnap = evalBuildMessageSnapshotList_(newMsgs, studentId);
 
     var prevCalifSnap = prevCalifs.filter(function (c) { return String(c.alumnoId) === studentId; }).map(function (c) {
       return { campo: c.campoFormativo, grade: c.authorizedGrade, exactGrade: c.calcGradePreliminar, status: c.status };
     });
-    var prevDesempSnap = (typeof readRows_ === 'function' ? readRows_('EvalDesempeno') : []).filter(function (d) {
-      return String(d.alumnoId) === studentId && d.batchId === latestConsolidatedBatchId;
+    var prevDesempSnap = prevDesemps.filter(function (d) {
+      return String(d.alumnoId) === studentId;
     }).map(function (d) {
       return { valoracion: d.valoracion, revision: d.estadoRevision };
     });
-    var prevMsgSnap = (typeof readRows_ === 'function' ? readRows_('EvalMensajes') : []).filter(function (m) {
-      return String(m.alumnoId) === studentId && m.batchId === latestConsolidatedBatchId;
-    }).map(function (m) {
-      return { mensaje: m.mensaje, revision: m.estadoRevision };
-    });
+    var prevMsgSnap = evalBuildMessageSnapshotList_(prevMsgs, studentId);
 
     var compactSnapshot = JSON.stringify({
       alumnoId: studentId,
