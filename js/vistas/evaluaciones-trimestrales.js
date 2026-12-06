@@ -263,6 +263,12 @@
  *     * 'hydrateTrimesterBundleFromServer' hidrata 'fechaInicio'/'fechaFin' y 'bundle.periodosInstitucionales'
  *       sin destruir borradores locales pendientes ni sobrescribir fechas válidas con valores vacíos.
  *     * 'validatePeriods' valida fechas calendario reales (rechazando fechas inexistentes y rangos superpuestos).
+ *   - 06/12/2026 (Modificación funcional y de seguridad — Etapa 8.3 Correcciones previas a v46):
+ *     * Control explícito del guardado del calendario institucional ('evalState.calendarDatesPendingEdit',
+ *       'evalState.calendarDatesAuthorizedForSync' y 'evalState.calendarBaseActualizadoEn'): únicamente al
+ *       guardar explícitamente desde «Criterios y periodos» se envía 'actualizarCalendarioInstitucional: true',
+ *       'origenCalendario: "criterios_y_periodos"', 'calendarioBaseActualizadoEn' y 'periodosFechas'. Las
+ *       sincronizaciones ordinarias de calificaciones/indicadores/mensajes nunca modifican el calendario.
  * ============================================================================
  */
 
@@ -2561,12 +2567,14 @@
 
       startInput?.addEventListener('change', () => {
         if (evalState.config.periodos[t]) evalState.config.periodos[t].inicio = startInput.value;
+        evalState.calendarDatesPendingEdit = true;
         markUnsavedChanges();
         validatePeriods();
       });
 
       endInput?.addEventListener('change', () => {
         if (evalState.config.periodos[t]) evalState.config.periodos[t].fin = endInput.value;
+        evalState.calendarDatesPendingEdit = true;
         markUnsavedChanges();
         validatePeriods();
       });
@@ -3214,8 +3222,12 @@
           }
         }
 
-        // Etapa 8.3: Hidratar calendario institucional completo (T1, T2, T3) desde el servidor si no hay cambios locales pendientes
-        if (!evalState.hasUnsavedChanges && bundle.periodosInstitucionales?.periods && evalState.config?.periodos) {
+        // Etapa 8.3: Hidratar calendario institucional completo (T1, T2, T3) y sello temporal desde el servidor
+        if (bundle.periodosInstitucionales) {
+          evalState.calendarBaseActualizadoEn = String(bundle.periodosInstitucionales.calendarActualizadoEn || '').trim();
+          evalState.serverCalendarConfigured = Boolean(bundle.periodosInstitucionales.calendarConfigured);
+        }
+        if (!evalState.hasUnsavedChanges && !evalState.calendarDatesPendingEdit && bundle.periodosInstitucionales?.periods && evalState.config?.periodos) {
           [1, 2, 3].forEach(pNum => {
             const pSrv = bundle.periodosInstitucionales.periods[pNum];
             if (!pSrv || !evalState.config.periodos[pNum]) return;
@@ -5886,6 +5898,10 @@
       setLocalStorageItem("config", JSON.stringify(evalState.config));
       removeLocalStorageItem("draft");
 
+      // Autorizar sincronización explícita del calendario institucional únicamente cuando el docente guarda desde Criterios y periodos
+      if (evalState.calendarDatesPendingEdit || evalState.serverCalendarConfigured === false) {
+        evalState.calendarDatesAuthorizedForSync = true;
+      }
       evalState.hasUnsavedChanges = false;
 
       const badge = document.getElementById('evalUnsavedNotice');
@@ -11807,21 +11823,9 @@
       if (!isPeriodLocked) {
         const curStart = normalizeIsoDate(cfg.periodos?.[t]?.inicio) || '';
         const curEnd = normalizeIsoDate(cfg.periodos?.[t]?.fin) || '';
-        const periodosFechas = {};
-        if (validatePeriods()) {
-          [1, 2, 3].forEach(pNum => {
-            const pS = normalizeIsoDate(cfg.periodos?.[pNum]?.inicio) || '';
-            const pE = normalizeIsoDate(cfg.periodos?.[pNum]?.fin) || '';
-            if (pS || pE) {
-              periodosFechas[pNum] = { fechaInicio: pS, fechaFin: pE };
-            }
-          });
-        }
+        const explicitCalendarUpdate = Boolean(evalState.calendarDatesAuthorizedForSync === true && validatePeriods());
+
         payloadOut.config = {
-          fechaInicio: curStart,
-          fechaFin: curEnd,
-          inicio: curStart,
-          fin: curEnd,
           estado: cfg.periodos?.[t]?.estado || 'in-progress',
           ponderaciones: cfg.porcentajes?.[t] || {},
           valoresTareas: cfg.valoresTareas || {},
@@ -11829,8 +11833,27 @@
           valoresParticipacion: cfg.valoresParticipacion || {},
           ajustesAdmin: {}
         };
-        if (Object.keys(periodosFechas).length > 0) {
-          payloadOut.config.periodosFechas = periodosFechas;
+
+        // Solo enviar actualización del calendario institucional cuando exista guardado explícito desde Criterios y periodos
+        if (explicitCalendarUpdate) {
+          const periodosFechas = {};
+          [1, 2, 3].forEach(pNum => {
+            const pS = normalizeIsoDate(cfg.periodos?.[pNum]?.inicio) || '';
+            const pE = normalizeIsoDate(cfg.periodos?.[pNum]?.fin) || '';
+            if (pS || pE) {
+              periodosFechas[pNum] = { fechaInicio: pS, fechaFin: pE };
+            }
+          });
+          if (Object.keys(periodosFechas).length > 0) {
+            payloadOut.config.actualizarCalendarioInstitucional = true;
+            payloadOut.config.origenCalendario = 'criterios_y_periodos';
+            payloadOut.config.calendarioBaseActualizadoEn = String(evalState.calendarBaseActualizadoEn || '').trim();
+            payloadOut.config.fechaInicio = periodosFechas[t]?.fechaInicio || curStart;
+            payloadOut.config.fechaFin = periodosFechas[t]?.fechaFin || curEnd;
+            payloadOut.config.inicio = payloadOut.config.fechaInicio;
+            payloadOut.config.fin = payloadOut.config.fechaFin;
+            payloadOut.config.periodosFechas = periodosFechas;
+          }
         }
       }
       return payloadOut;
@@ -11901,6 +11924,14 @@
           evalState.hasUnsavedCaptura = false;
           evalState.hasUnsavedDesempeno = false;
           evalState.hasUnsavedMensajes = false;
+          if (!isSimulated) {
+            if (resData.calendarActualizadoEn !== undefined && resData.calendarActualizadoEn !== null) {
+              evalState.calendarBaseActualizadoEn = String(resData.calendarActualizadoEn).trim();
+              evalState.serverCalendarConfigured = true;
+            }
+            evalState.calendarDatesPendingEdit = false;
+            evalState.calendarDatesAuthorizedForSync = false;
+          }
 
           if (!isSimulated) {
             // Depurar banderas dirty y eliminar borradores ya consolidados en servidor de localStorage
