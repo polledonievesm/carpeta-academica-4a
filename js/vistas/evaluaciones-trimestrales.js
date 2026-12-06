@@ -222,6 +222,20 @@
  *       1%–79.9% Amarillo, 0% Rojo, sin tareas revisadas aparte), Conducta y participación (clasificación
  *       única por alumno según puntos medios institucionales, sin registros aparte) y nuevo Top 10 de alumnos
  *       que requieren mayor seguimiento (promedio equitativo de dimensiones con registros disponibles).
+ *   - 05/12/2026 (Modificación funcional — Etapa 7B Validación Final, Cierre y Contratos):
+ *     * Alineación estricta de 'evalValidateStudentEligibilityClient' exigiendo 4 campos autorizados (escala
+ *       oficial sin criterios pendientes), 23 indicadores revisados, los 3 mensajes familiares completos (<=245 c/u)
+ *       y cero cambios locales pendientes (incluyendo actividades).
+ *     * Corrección de serialización e hidratación de mensajes en 'buildTrimesterBundle' y 'hydrateTrimesterBundleFromServer':
+ *       envío retrocompatible con Apps Script v39 ('mensaje' principal <=245 + 'mensajes' [3 espacios] + 'estadoRevision'
+ *       real 'revisado'/'pendiente') e hidratación que reconstruye los 3 mensajes cuando el servidor los devuelve y
+ *       conserva espacios locales no vacíos ante respuestas legadas de un solo campo.
+ *     * Eliminación de simulación implícita en 'EvalSyncEngine.syncTrimesterBatch' fuera de modo prueba,
+ *       registro de confirmación real en 'serverConfirmedBundleByScope' y actualización inmediata de Resumen general.
+ *     * Corrección de 'ReferenceError' latente en 'EvalClosureEngine.closeIndividual' y 'reopenIndividual'
+ *       (sustitución de llamada inexistente 'renderIndividualStudentView' por 'renderCapturaIndividual'),
+ *       registro del usuario autenticado real en 'historyStore' y actualización inmediata de Resumen general,
+ *       Captura grupal y Captura individual tras cierre o reapertura.
  * ============================================================================
  */
 
@@ -1572,8 +1586,26 @@
   /**
    * Valida en el cliente los requisitos institucionales obligatorios para el cierre
    * @param {string} studentId Identificador del alumno
-   * @param {number} [trimester] Trimestre
-   * @returns {{ elegible: boolean, motivos: string[], validIndicatorsCount: number, charCount: number }}
+  /**
+   * TÍTULO: Validación estricta en cliente de elegibilidad para cierre trimestral individual o grupal
+   * NOMBRE TÉCNICO: evalValidateStudentEligibilityClient
+   * FECHA DE CREACIÓN: 27/11/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+   * QUÉ HACE:
+   *   Comprueba los requisitos obligatorios previos al cierre: cero cambios locales pendientes de sincronizar,
+   *   4 campos formativos completos sin criterios pendientes y autorizados en escala oficial 5–10, 23 indicadores
+   *   de desempeño valorados y revisados, y los 3 mensajes familiares completos (<= 245 caracteres cada uno) y revisados.
+   * PARA QUÉ SIRVE:
+   *   Bloquear cierres de informes incompletos en vista previa, cierre individual y cierre grupal.
+   * POR QUÉ SE CREÓ:
+   *   Mantener coherencia estricta entre Resumen general, elegibilidad de cierre y entrega grupal futura.
+   * PARÁMETROS: @param {string} studentId @param {number} [trimester=evalState.trimester]
+   * RESULTADO: @return {{ elegible: boolean, motivos: string[], validIndicatorsCount: number, charCount: number, filledMessagesCount: number }}
+   * DEPENDENCIAS: calculateStudentFullEvaluation, DesempenoEngine, evalState, EVAL_FIELDS, INDICADORES_DESEMPENO.
+   * HISTORIAL:
+   *   - 27/11/2026: Creación inicial.
+   *   - 05/12/2026 (Modificación funcional — Etapa 7B Validación Final): Validación estricta de los 3 mensajes
+   *     familiares, criterios pendientes, revisión de escala oficial y cambios pendientes de actividades.
    */
   function evalValidateStudentEligibilityClient(studentId, trimester = evalState.trimester) {
     const t = trimester;
@@ -1581,22 +1613,36 @@
     const motivos = [];
 
     // 0. Comprobar que no existan cambios locales pendientes de sincronizar
-    if (evalState.hasUnsavedChanges || evalState.hasUnsavedCaptura || evalState.hasUnsavedDesempeno || evalState.hasUnsavedMensajes) {
+    if (
+      evalState.hasUnsavedChanges ||
+      evalState.hasUnsavedActivityChanges ||
+      evalState.hasUnsavedCaptura ||
+      evalState.hasUnsavedDesempeno ||
+      evalState.hasUnsavedMensajes
+    ) {
       motivos.push('Existen cambios locales pendientes de sincronizar con el servidor.');
     }
 
-    // 1. 4 campos formativos autorizados con calificación válida (0 a 10)
+    // 1. 4 campos formativos completos, sin criterios pendientes y autorizados en escala oficial (5–10)
     const evalData = calculateStudentFullEvaluation(sId, t);
     if (!evalData || !evalData.subjects) {
       motivos.push('Faltan calificaciones en campos formativos');
     } else {
       EVAL_FIELDS.forEach(f => {
         const sub = evalData.subjects[f];
-        const grade = (sub && sub.authorizedGrade !== null && sub.authorizedGrade !== undefined)
+        if (!sub || !sub.isComplete || sub.hasPending || sub.hasMissingInfo) {
+          motivos.push(`Faltan criterios obligatorios en "${f}"`);
+          return;
+        }
+        if (sub.scaleReview?.requiresReview) {
+          motivos.push(`La calificación de "${f}" requiere revisión de escala oficial`);
+          return;
+        }
+        const grade = (sub.isAuthorized && sub.authorizedGrade !== null && sub.authorizedGrade !== undefined)
           ? Number(sub.authorizedGrade)
           : null;
-        if (grade === null || isNaN(grade) || grade < 0 || grade > 10) {
-          motivos.push(`Falta calificación autorizada (0.00 a 10.00) en "${f}"`);
+        if (grade === null || isNaN(grade) || grade < 5 || grade > 10) {
+          motivos.push(`Falta calificación oficial autorizada (5 a 10) en "${f}"`);
         }
       });
     }
@@ -1619,21 +1665,24 @@
       motivos.push('Los 23 indicadores de desempeño deben estar confirmados en estado revisado');
     }
 
-    // 3. Mensaje familiar no vacío y hasta 245 caracteres
+    // 3. Los 3 mensajes familiares completos (<= 245 caracteres cada uno) y revisados
     const msg = DesempenoEngine.getStudentMessage(sId, t);
-    if (!msg || msg.isEmpty) {
-      motivos.push('Falta redactar el mensaje familiar personalizado');
-    } else if (msg.charCount > 245) {
-      motivos.push(`El mensaje familiar excede los 245 caracteres permitidos (${msg.charCount} car)`);
+    if (!msg || msg.filledCount === 0) {
+      motivos.push('Falta redactar los 3 mensajes familiares personalizados');
+    } else if (msg.anyOverLimit) {
+      motivos.push('Uno o más mensajes familiares exceden los 245 caracteres permitidos');
+    } else if (!msg.isAllThreeComplete) {
+      motivos.push(`Faltan mensajes familiares por completar (${msg.filledCount} de 3 redactados)`);
     } else if (msg.isReviewed === false) {
-      motivos.push('El mensaje familiar debe estar confirmado en estado revisado');
+      motivos.push('Los mensajes familiares deben estar confirmados en estado revisado');
     }
 
     return {
       elegible: (motivos.length === 0),
       motivos: motivos,
       validIndicatorsCount,
-      charCount: msg ? msg.charCount : 0
+      charCount: msg ? msg.charCount : 0,
+      filledMessagesCount: msg ? msg.filledCount : 0
     };
   }
 
@@ -2952,22 +3001,53 @@
           }
         }
 
-        // 3. Hidratar mensajes familiares consolidados en memoria (respetando borradores dirty)
+        // 3. Hidratar mensajes familiares consolidados en memoria (soporta 3 mensajes y retrocompatibilidad con 1 campo)
         if (Array.isArray(bundle.mensajes)) {
           if (!evalState.mensajesStore) evalState.mensajesStore = {};
           if (!evalState.mensajesStore[t]) evalState.mensajesStore[t] = {};
+          const groupedByStudent = {};
           bundle.mensajes.forEach(m => {
+            if (!m || !m.alumnoId) return;
             const sId = String(m.alumnoId);
-            if (!evalState.mensajesStore[t][sId] || !evalState.mensajesStore[t][sId].isDirty) {
-              const msgTxt = String(m.mensaje || m.message || '');
-              evalState.mensajesStore[t][sId] = {
-                message: msgTxt,
-                mensaje: msgTxt,
-                isReviewed: (m.estadoRevision === 'revisado' || m.isReviewed === true),
-                updatedAt: m.actualizadoEn || m.creadoEn || new Date().toISOString(),
-                isDirty: false
-              };
+            if (!groupedByStudent[sId]) groupedByStudent[sId] = [];
+            groupedByStudent[sId].push(m);
+          });
+          Object.entries(groupedByStudent).forEach(([sId, rows]) => {
+            const existing = evalState.mensajesStore[t][sId];
+            if (existing && existing.isDirty) return;
+            const lastRow = rows[rows.length - 1];
+            let slots = null;
+            if (Array.isArray(lastRow.mensajes) || Array.isArray(lastRow.messages)) {
+              const arr = Array.isArray(lastRow.mensajes) ? lastRow.mensajes : lastRow.messages;
+              slots = [String(arr[0] || ''), String(arr[1] || ''), String(arr[2] || '')];
+            } else if (typeof lastRow.mensajesJson === 'string' && lastRow.mensajesJson.trim().startsWith('[')) {
+              try {
+                const parsed = JSON.parse(lastRow.mensajesJson);
+                if (Array.isArray(parsed)) slots = [String(parsed[0] || ''), String(parsed[1] || ''), String(parsed[2] || '')];
+              } catch (_) {}
+            } else if (rows.length > 1 && rows.some(r => r.slot !== undefined || /_M[123]$/.test(String(r.id || '')))) {
+              slots = ['', '', ''];
+              rows.forEach(r => {
+                const mMatch = String(r.id || '').match(/_M([123])$/);
+                const idx = r.slot !== undefined ? Number(r.slot) : (mMatch ? Number(mMatch[1]) - 1 : 0);
+                if (idx >= 0 && idx <= 2) slots[idx] = String(r.mensaje || r.message || '');
+              });
+            } else {
+              const msgTxt = String(lastRow.mensaje || lastRow.message || '');
+              const prevSlots = Array.isArray(existing?.messages) ? existing.messages : ['', '', ''];
+              slots = [msgTxt, String(prevSlots[1] || ''), String(prevSlots[2] || '')];
             }
+            const primaryTxt = slots[0].trim() ? slots[0] : (slots.find(x => x.trim()) || '');
+            evalState.mensajesStore[t][sId] = {
+              message: primaryTxt,
+              mensaje: primaryTxt,
+              messages: slots,
+              templateId: lastRow.templateId || null,
+              isReviewed: (lastRow.estadoRevision === 'revisado' || lastRow.isReviewed === true),
+              estadoRevision: lastRow.estadoRevision || (lastRow.isReviewed === true ? 'revisado' : 'pendiente'),
+              updatedAt: lastRow.actualizadoEn || lastRow.creadoEn || new Date().toISOString(),
+              isDirty: false
+            };
           });
         }
 
@@ -10950,10 +11030,13 @@
       const nextSlots = [...prev.messages];
       nextSlots[0] = String(message || '');
       const primaryMsg = nextSlots[0].trim() ? nextSlots[0] : (nextSlots.find(m => m.trim()) || '');
+      const allThreeReady = nextSlots.every(m => m.trim().length > 0 && m.length <= 245);
       evalState.mensajesStore[t][sId] = {
         message: primaryMsg,
         messages: nextSlots,
         templateId: templateId || null,
+        isReviewed: allThreeReady,
+        estadoRevision: allThreeReady ? 'revisado' : 'pendiente',
         updatedAt: new Date().toISOString(),
         isDirty: true
       };
@@ -10969,10 +11052,13 @@
       const nextSlots = [...prev.messages];
       nextSlots[idx] = String(message || '');
       const primaryMsg = nextSlots[0].trim() ? nextSlots[0] : (nextSlots.find(m => m.trim()) || '');
+      const allThreeReady = nextSlots.every(m => m.trim().length > 0 && m.length <= 245);
       evalState.mensajesStore[t][sId] = {
         message: primaryMsg,
         messages: nextSlots,
         templateId: templateId || prev.templateId || null,
+        isReviewed: allThreeReady,
+        estadoRevision: allThreeReady ? 'revisado' : 'pendiente',
         updatedAt: new Date().toISOString(),
         isDirty: true
       };
@@ -11383,13 +11469,17 @@
       const mensajes = [];
       sortedStudents.forEach(s => {
         const num = resolveOfficialListNumber(s);
+        const msgObj = DesempenoEngine.getStudentMessage(s.id, t);
         const mStore = evalState.mensajesStore?.[t]?.[s.id] || {};
+        const primaryMsg = String(msgObj.message || '').trim();
+        const isRev = Boolean(msgObj.isAllThreeComplete && msgObj.isReviewed !== false);
         mensajes.push({
           alumnoId: s.id,
           numeroLista: num,
-          mensaje: mStore.message || '',
-          templateId: mStore.templateId || null,
-          estadoRevision: mStore.estadoRevision || 'pendiente'
+          mensaje: primaryMsg,
+          mensajes: msgObj.messages || [primaryMsg, '', ''],
+          templateId: mStore.templateId || msgObj.templateId || null,
+          estadoRevision: isRev ? 'revisado' : 'pendiente'
         });
       });
 
@@ -11438,11 +11528,13 @@
       try {
         let serverRes = null;
         const hasSession = (typeof sessionToken === 'string' && sessionToken.length >= 8) || (typeof window.sessionToken === 'string' && window.sessionToken.length >= 8);
-        if (typeof window.server === 'function' && !forceSimulation && hasSession && typeof API_URL === 'string' && API_URL.length > 10) {
+        const hasApiUrl = (typeof API_URL === 'string' && API_URL.length > 10) || (typeof window.API_URL === 'string' && window.API_URL.length > 10);
+        const allowTestSim = Boolean(forceSimulation || window.__EVAL_TEST_ENV__ === true);
+        if (typeof window.server === 'function' && !forceSimulation && hasSession && hasApiUrl) {
           serverRes = await window.server('syncTrimesterEvaluationBatch', payload);
-        } else {
-          // Entorno controlado / Simulación de persistencia remota (offline / pruebas locales)
-          await new Promise(r => setTimeout(r, 600));
+        } else if (allowTestSim) {
+          // Simulación controlada exclusivamente en pruebas explícitas (jamás en producción sin servidor)
+          await new Promise(r => setTimeout(r, 150));
           serverRes = {
             ok: true,
             data: {
@@ -11452,11 +11544,13 @@
               desempenoCount: payload.desempeno.length,
               mensajesCount: payload.mensajes.length,
               timestamp: new Date().toISOString(),
-              version: (payload.version || 1) + 1,
+              version: (payload.version || 0) + 1,
               simulated: true,
               consolidationState: 'consolidado_simulado'
             }
           };
+        } else {
+          throw new Error('Se requiere sesión docente activa y conexión con Google Sheets para sincronizar. Tus borradores locales permanecen a salvo en este dispositivo.');
         }
 
         if (getAuthenticatedUser() !== requestUser || getActiveSessionGeneration() !== requestGen) {
@@ -11493,9 +11587,20 @@
               Object.values(evalState.mensajesStore?.[tk] || {}).forEach(m => { if (m) m.isDirty = false; });
             });
             Object.values(evalState.activitySelections || {}).forEach(sel => { if (sel) sel.isDirty = false; });
+            if (evalState.sectionDirty) {
+              evalState.sectionDirty.criterios = false;
+              evalState.sectionDirty.desempeno = false;
+              evalState.sectionDirty.mensajes = false;
+            }
             ['captura', 'adjustments', 'desempeno', 'mensajes', 'activityDraft', 'activitySelection', 'draft', 'config', 'evals', 'closureStore'].forEach(k => {
               removeLocalStorageItem(k);
             });
+            const scopeKey = getTrimesterKey(payload.trimestre);
+            evalState.serverConfirmedBundleByScope = evalState.serverConfirmedBundleByScope || {};
+            evalState.serverConfirmedBundleByScope[scopeKey] = {
+              version: evalState.syncVersion,
+              hydratedAt: new Date().toISOString()
+            };
           }
 
           if (isSimulated) {
@@ -11503,6 +11608,10 @@
           } else {
             this.setSyncStatus(this.STATUS.GUARDADO_SERVIDOR, '✓ Sincronizado correctamente');
             refreshTruthfulSyncIndicators();
+            renderTrackingPanel();
+            if (evalState.activeTab === 'resumen-general') renderResumenGeneralTab();
+            if (evalState.activeTab === 'captura-grupal') renderCapturaGrupal();
+            if (evalState.activeTab === 'captura-individual') renderCapturaIndividual();
           }
           this.retryCount = 0;
           if (typeof toast === 'function') {
@@ -11860,15 +11969,14 @@
           versionNueva: evalState.syncVersion,
           motivoModificacion: motivo || 'Cierre individual formal de evaluación trimestral',
           creadoEn: new Date().toISOString(),
-          usuario: 'docente'
+          usuario: getAuthenticatedUser() || 'docente'
         });
 
         if (typeof toast === 'function') toast('✓ Evaluación del alumno cerrada y sellada exitosamente.');
         renderTrackingPanel();
-        if (evalState.activeTab === 'captura-individual' && evalState.indStudentId === sId) {
-          const sObj = getStudentsList().find(st => st.id === sId);
-          renderIndividualStudentView(sObj, t);
-        }
+        if (evalState.activeTab === 'resumen-general') renderResumenGeneralTab();
+        if (evalState.activeTab === 'captura-grupal') renderCapturaGrupal();
+        if (evalState.activeTab === 'captura-individual') renderCapturaIndividual();
         return { success: true, data: resData };
       } else {
         const errMsg = serverRes?.error || 'No se pudo cerrar la evaluación.';
@@ -11980,15 +12088,14 @@
           versionNueva: evalState.syncVersion,
           motivoModificacion: motivo.trim(),
           creadoEn: new Date().toISOString(),
-          usuario: 'docente'
+          usuario: getAuthenticatedUser() || 'docente'
         });
 
         if (typeof toast === 'function') toast('🔓 Evaluación reabierta en corrección. Se exige nueva revisión de los 23 indicadores.');
         renderTrackingPanel();
-        if (evalState.activeTab === 'captura-individual' && evalState.indStudentId === sId) {
-          const sObj = getStudentsList().find(st => st.id === sId);
-          renderIndividualStudentView(sObj, t);
-        }
+        if (evalState.activeTab === 'resumen-general') renderResumenGeneralTab();
+        if (evalState.activeTab === 'captura-grupal') renderCapturaGrupal();
+        if (evalState.activeTab === 'captura-individual') renderCapturaIndividual();
         return { success: true, data: resData };
       } else {
         const errMsg = serverRes?.error || 'No se pudo reabrir la evaluación.';
@@ -12153,7 +12260,7 @@
           versionNueva: evalState.syncVersion,
           motivoModificacion: motivo || `Cierre grupal de ${preview.elegiblesCount} alumnos`,
           creadoEn: new Date().toISOString(),
-          usuario: 'docente'
+          usuario: getAuthenticatedUser() || 'docente'
         });
 
         if (typeof toast === 'function') {
@@ -12161,6 +12268,9 @@
         }
         renderTrackingPanel();
         renderTrimesterSelector();
+        if (evalState.activeTab === 'resumen-general') renderResumenGeneralTab();
+        if (evalState.activeTab === 'captura-grupal') renderCapturaGrupal();
+        if (evalState.activeTab === 'captura-individual') renderCapturaIndividual();
         return { success: true, data: resData };
       } else {
         const errMsg = serverRes?.error || 'No se pudo ejecutar el cierre grupal.';
