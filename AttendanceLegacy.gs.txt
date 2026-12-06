@@ -50,6 +50,11 @@
  *   - 06/12/2026 (Modificación funcional y documental — Etapa 7C Publicación Grupal):
  *       * Incorporación en 'ejecutarAccionApi_' de la ruta autenticada 'publishTrimesterGroup' delegando
  *         hacia 'publishTrimesterGroup_' en Api.gs bajo validación previa obligatoria de sesión docente.
+ *   - 06/12/2026 (Modificación funcional y documental — Etapa 8 Integración Portal Familiar):
+ *       * Incorporación de 'isFamilyEvaluationsAction_' y 'ejecutarAccionEvaluacionesFamilia_' en 'doPost'
+ *         para canalizar 'getFamilyEvaluationsPortalData', 'markFamilyEvalNotificationRead' y
+ *         'getFamilyPublishedReportForPdf' bajo validación Zero-Trust de sesión familiar sin debilitar
+ *         la autenticación docente ni alterar las rutas existentes del directorio familiar.
  * ============================================================================
  */
 
@@ -152,6 +157,82 @@ function doGetAttendanceLegacy_() {
  * PROPÓSITO Y MOTIVO: Transmite el token original al despachador privado después de validarlo; conserva el puente existente.
  * HISTORIAL: 27/11/2026 — integración focalizada 7A.3.
  */
+/**
+ * TÍTULO: Identificación de acciones de Evaluaciones Trimestrales del Portal Familiar (Etapa 8)
+ * NOMBRE TÉCNICO: isFamilyEvaluationsAction_
+ * FECHA DE CREACIÓN: 06/12/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 06/12/2026
+ *
+ * QUÉ HACE:
+ *   Comprueba si una acción HTTP corresponde al subconjunto explícito de servicios de
+ *   Evaluaciones Trimestrales autenticados mediante sesión del Portal Familiar.
+ *
+ * PARA QUÉ SIRVE:
+ *   Canalizar las peticiones del Portal Familiar hacia su validador familiar Zero-Trust
+ *   sin debilitar la verificación docente 'validarSesion_' ni modificar DirectoryFamily.gs.
+ *
+ * POR QUÉ SE CREÓ:
+ *   Habilitar la Etapa 8 manteniendo independencia total entre sesiones docentes y familiares.
+ *
+ * PARÁMETROS:
+ *   @param {string} action Nombre técnico de la acción recibida en doPost.
+ *
+ * RESULTADO:
+ *   @return {boolean} true solo para las tres acciones familiares autorizadas de Evaluaciones.
+ *
+ * DEPENDENCIAS:
+ *   Ninguna.
+ *
+ * HISTORIAL DE MODIFICACIONES:
+ *   - 06/12/2026 (Modificación funcional — Etapa 8): Creación inicial.
+ */
+function isFamilyEvaluationsAction_(action) {
+  return action === 'getFamilyEvaluationsPortalData' ||
+         action === 'markFamilyEvalNotificationRead' ||
+         action === 'getFamilyPublishedReportForPdf';
+}
+
+/**
+ * TÍTULO: Despachador de Evaluaciones Trimestrales autenticado por sesión familiar (Etapa 8)
+ * NOMBRE TÉCNICO: ejecutarAccionEvaluacionesFamilia_
+ * FECHA DE CREACIÓN: 06/12/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 06/12/2026
+ *
+ * QUÉ HACE:
+ *   Enruta las solicitudes de consulta, marcado de lectura de notificaciones y autorización
+ *   de PDF hacia los puentes de Api.gs transmitiendo el token familiar para validación Zero-Trust.
+ *
+ * PARA QUÉ SIRVE:
+ *   Servir el módulo Evaluaciones dentro del Portal Familiar garantizando verificación de sesión
+ *   y vínculo tutor-alumno en el servidor en cada llamada.
+ *
+ * POR QUÉ SE CREÓ:
+ *   Integrar la Etapa 8 en doPost preservando intactas las rutas docentes y de directorio.
+ *
+ * PARÁMETROS:
+ *   @param {string} action Acción solicitada.
+ *   @param {Array} args Argumentos deserializados.
+ *   @param {string} familySessionToken Token de sesión familiar.
+ *
+ * RESULTADO:
+ *   @return {Object} Respuesta del puente API correspondiente.
+ *   @throws {Error} Si la acción no pertenece al catálogo familiar de evaluaciones.
+ *
+ * DEPENDENCIAS:
+ *   Api.gs (getFamilyEvaluationsPortalData_, markFamilyEvalNotificationRead_, getFamilyPublishedReportForPdf_).
+ *
+ * HISTORIAL DE MODIFICACIONES:
+ *   - 06/12/2026 (Modificación funcional — Etapa 8): Creación inicial.
+ */
+function ejecutarAccionEvaluacionesFamilia_(action, args, familySessionToken) {
+  switch (action) {
+    case 'getFamilyEvaluationsPortalData': return getFamilyEvaluationsPortalData_(args[0], familySessionToken);
+    case 'markFamilyEvalNotificationRead': return markFamilyEvalNotificationRead_(args[0], familySessionToken);
+    case 'getFamilyPublishedReportForPdf': return getFamilyPublishedReportForPdf_(args[0], familySessionToken);
+    default: throw new Error('La acción familiar de evaluaciones solicitada no está permitida.');
+  }
+}
+
 function doPost(event) {
   const requestId = event && event.parameter ? String(event.parameter.requestId || '') : '';
   try {
@@ -161,9 +242,11 @@ function doPost(event) {
     if (!Array.isArray(args)) throw new Error('La solicitud recibida no es válida.');
     const data = action === 'login'
       ? iniciarSesion_(args[0], args[1])
-      : isDirectoryPublicAction_(action)
-        ? ejecutarAccionDirectorioPublica_(action, args, parameters.sessionToken)
-        : (validarSesion_(parameters.sessionToken), ejecutarAccionApi_(action, args, parameters.sessionToken));
+      : isFamilyEvaluationsAction_(action)
+        ? ejecutarAccionEvaluacionesFamilia_(action, args, parameters.sessionToken)
+        : isDirectoryPublicAction_(action)
+          ? ejecutarAccionDirectorioPublica_(action, args, parameters.sessionToken)
+          : (validarSesion_(parameters.sessionToken), ejecutarAccionApi_(action, args, parameters.sessionToken));
     return crearRespuestaPuente_({ source: API_MESSAGE_SOURCE, requestId, ok: true, data });
   } catch (error) {
     return crearRespuestaPuente_({

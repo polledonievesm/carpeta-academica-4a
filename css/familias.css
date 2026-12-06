@@ -2620,3 +2620,1148 @@
 #familyPortal .family-mobile-menu {
   display: none !important;
 }
+
+/* ==========================================================================
+   ETAPA 8: EVALUACIONES TRIMESTRALES EN PORTAL FAMILIAR, NOTIFICACIONES Y MULTI-HIJO
+   Última modificación: 06/12/2026
+   ========================================================================== */
+
+/* 1. Acciones del encabezado: Notificaciones + Cerrar sesión */
+.family-header-actions-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.family-notif-trigger {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 5px 11px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.10);
+  color: #ffffff;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease;
+}
+.family-notif-trigger:hover,
+.family-notif-trigger.is-open {
+  background: rgba(255, 255, 255, 0.22);
+  border-color: rgba(255, 255, 255, 0.45);
+}
+.family-notif-badge {
+  position: static;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #ef4444;
+  color: #ffffff;
+  font-size: 10.5px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+}
+
+/* Panel desplegable de notificaciones */
+.family-notif-panel {
+  position: fixed;
+  top: 64px;
+  right: max(16px, calc((100vw - 1120px) / 2));
+  width: min(400px, calc(100vw - 24px));
+  max-height: min(520px, calc(100vh - 96px));
+  background: #ffffff;
+  border: 1px solid #d5e2ea;
+  border-radius: 16px;
+  box-shadow: 0 22px 54px rgba(7, 31, 55, 0.24);
+  z-index: 1050;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.family-notif-panel.hidden-control {
+  display: none !important;
+}
+.family-notif-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 16px;
+  background: #0b315d;
+  color: #ffffff;
+}
+.family-notif-panel-head h4 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 800;
+}
+.family-notif-panel-head span {
+  font-size: 11.5px;
+  color: #b7e4e8;
+}
+.family-notif-close-btn {
+  min-width: 44px;
+  min-height: 44px;
+  border: 0;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+  font-size: 16px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.family-notif-list {
+  padding: 10px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.family-notif-item {
+  width: 100%;
+  text-align: left;
+  padding: 12px 14px;
+  min-height: 44px;
+  border-radius: 12px;
+  border: 1px solid #e2ecf2;
+  background: #f8fbfd;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.family-notif-item.is-unread {
+  background: #eefaf9;
+  border-color: #99e2dc;
+  border-left: 4px solid #0f766e;
+}
+.family-notif-item:hover {
+  border-color: #0f766e;
+  background: #e6f7f6;
+}
+.family-notif-item-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.family-notif-status-pill {
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+.family-notif-status-pill.is-unread {
+  background: #0f766e;
+  color: #ffffff;
+}
+.family-notif-status-pill.is-read {
+  background: #e2e8f0;
+  color: #475569;
+}
+.family-notif-meta-tag {
+  font-size: 11px;
+  font-weight: 700;
+  color: #475569;
+}
+.family-notif-item-title {
+  font-size: 13.5px;
+  color: #07284b;
+  font-weight: 800;
+}
+.family-notif-item-msg {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: #334155;
+}
+.family-notif-item-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  color: #64748b;
+  margin-top: 2px;
+}
+.family-notif-empty {
+  padding: 28px 16px;
+  text-align: center;
+  color: #64748b;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+.family-notif-empty p {
+  margin: 0;
+  font-size: 13px;
+}
+
+/* Selector multi-hijo y punto de disponibilidad en pestaña */
+.family-multi-child-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.family-child-selector {
+  min-height: 36px;
+  max-width: 260px;
+  padding: 4px 10px;
+  border-radius: 9px;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #07284b;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.family-top-tab-eval {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.family-tab-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #10b981;
+  display: inline-block;
+}
+
+/* 2. Indicador compacto del trimestre actual en Inicio */
+.family-eval-home-card {
+  background: #ffffff;
+  border: 1px solid #d5e5ec;
+  border-left: 5px solid #0f766e;
+  border-radius: 16px;
+  padding: 16px 18px;
+  margin: 0 0 16px 0;
+  box-shadow: 0 6px 20px rgba(11, 49, 93, 0.06);
+}
+.family-eval-home-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.family-eval-home-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.family-eval-home-icon {
+  width: 42px;
+  height: 42px;
+  flex: 0 0 42px;
+  border-radius: 12px;
+  background: #e6f7f6;
+  color: #0f766e;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.family-eval-home-icon.is-warn {
+  background: #fef2f2;
+  color: #b91c1c;
+}
+.family-eval-home-eyebrow {
+  display: block;
+  font-size: 12px;
+  font-weight: 700;
+  color: #0f766e;
+  margin-bottom: 2px;
+}
+.family-eval-home-headline {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 800;
+  color: #07284b;
+  line-height: 1.25;
+}
+.family-eval-home-sub {
+  margin: 4px 0 0;
+  font-size: 12.5px;
+  color: #64748b;
+}
+.family-eval-home-cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: 11px;
+  border: 0;
+  background: #0f766e;
+  color: #ffffff;
+  font-size: 13.5px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.family-eval-home-cta:hover {
+  background: #0b5d57;
+}
+.family-eval-home-trimesters-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 14px;
+}
+.family-eval-home-trim-item {
+  text-align: left;
+  padding: 10px 12px;
+  min-height: 44px;
+  border-radius: 12px;
+  border: 1px solid #e2ecf2;
+  background: #f8fbfd;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.family-eval-home-trim-item.is-current {
+  background: #effbfa;
+  border-color: #5eead4;
+}
+.family-eval-home-trim-item:hover {
+  border-color: #0f766e;
+  box-shadow: 0 4px 12px rgba(15, 118, 110, 0.1);
+}
+.family-eval-home-trim-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.family-eval-home-trim-row strong {
+  font-size: 13.5px;
+  color: #07284b;
+}
+.family-eval-home-trim-dates {
+  font-size: 11.5px;
+  color: #475569;
+}
+.family-eval-period-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+.family-eval-period-badge.is-en_curso {
+  background: #dcfce7;
+  color: #166534;
+}
+.family-eval-period-badge.is-finalizado {
+  background: #e2e8f0;
+  color: #334155;
+}
+.family-eval-period-badge.is-proximamente {
+  background: #fef3c7;
+  color: #92400e;
+}
+.family-eval-pub-micro {
+  font-size: 11px;
+  font-weight: 700;
+}
+.family-eval-pub-micro.is-published {
+  color: #0f766e;
+}
+.family-eval-pub-micro.is-pending {
+  color: #64748b;
+}
+
+/* 3. Vista principal de la pestaña Evaluaciones */
+.family-eval-container {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.family-eval-page-header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.family-eval-page-header h2 {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 800;
+  color: #07284b;
+}
+.family-eval-page-header p {
+  margin: 3px 0 0;
+  font-size: 13.5px;
+  color: #475569;
+}
+.family-eval-inline-warn {
+  font-size: 12px;
+  font-weight: 700;
+  color: #b91c1c;
+  background: #fef2f2;
+  padding: 6px 10px;
+  border-radius: 8px;
+}
+
+/* Selector de Trimestres (T1 / T2 / T3) */
+.family-eval-trimester-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.family-eval-trim-tab {
+  min-height: 54px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  border: 1.5px solid #d5e2ea;
+  background: #ffffff;
+  color: #07284b;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 4px;
+  transition: border-color 0.16s ease, background 0.16s ease, box-shadow 0.16s ease;
+}
+.family-eval-trim-tab:hover {
+  border-color: #0f766e;
+}
+.family-eval-trim-tab.active {
+  background: #0b315d;
+  border-color: #0b315d;
+  color: #ffffff;
+  box-shadow: 0 8px 20px rgba(11, 49, 93, 0.18);
+}
+.family-eval-trim-tab-title {
+  font-size: 15px;
+  font-weight: 800;
+}
+.family-eval-trim-tab-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #475569;
+}
+.family-eval-trim-tab.active .family-eval-trim-tab-meta {
+  color: #bfeef0;
+}
+.family-eval-trim-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #94a3b8;
+}
+.family-eval-trim-tab.has-report .family-eval-trim-dot {
+  background: #10b981;
+}
+.family-eval-trim-dot.is-en_curso {
+  background: #22c55e;
+}
+.family-eval-trim-dot.is-proximamente {
+  background: #f59e0b;
+}
+
+/* Estados vacíos, carga y error */
+.family-eval-state-box,
+.family-eval-empty-card {
+  background: #ffffff;
+  border: 1px solid #d5e2ea;
+  border-radius: 18px;
+  padding: 32px 22px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  box-shadow: 0 6px 20px rgba(11, 49, 93, 0.05);
+}
+.family-eval-state-box.is-error {
+  border-color: #fecaca;
+  background: #fffafb;
+}
+.family-eval-state-icon {
+  width: 58px;
+  height: 58px;
+  border-radius: 16px;
+  background: #e6f7f6;
+  color: #0f766e;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.family-eval-state-icon.is-error {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+.family-eval-empty-badges {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.family-eval-empty-card h3,
+.family-eval-state-box h3 {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 800;
+  color: #07284b;
+}
+.family-eval-empty-message {
+  margin: 0;
+  max-width: 560px;
+  font-size: 15px;
+  line-height: 1.5;
+  color: #1e293b;
+  font-weight: 600;
+}
+.family-eval-empty-dates {
+  margin: 0;
+  font-size: 12.5px;
+  color: #64748b;
+}
+.family-eval-quick-links {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: center;
+  margin-top: 6px;
+}
+.family-eval-quick-pill {
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 10px;
+  border: 1px solid #0f766e;
+  background: #eefaf9;
+  color: #0f766e;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.family-eval-spinner {
+  width: 32px;
+  height: 32px;
+  border: 3px solid #cbd5e1;
+  border-top-color: #0f766e;
+  border-radius: 50%;
+  animation: familySpin 0.8s linear infinite;
+}
+
+/* Encabezado del informe publicado */
+.family-eval-report-banner {
+  background: linear-gradient(125deg, #0b315d 0%, #0a4f6e 68%, #0f766e 100%);
+  color: #ffffff;
+  border-radius: 18px;
+  padding: 20px 22px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  box-shadow: 0 12px 30px rgba(11, 49, 93, 0.16);
+}
+.family-eval-banner-pills {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+.family-eval-pub-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 800;
+}
+.family-eval-pub-badge.is-published {
+  background: #dcfce7;
+  color: #166534;
+}
+.family-eval-pub-badge.is-pending {
+  background: #f1f5f9;
+  color: #475569;
+}
+.family-eval-version-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 800;
+  background: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+}
+.family-eval-student-name {
+  margin: 0 0 6px;
+  font-size: 21px;
+  font-weight: 800;
+  color: #ffffff;
+  line-height: 1.2;
+}
+.family-eval-meta-line {
+  margin: 0 0 4px;
+  font-size: 13px;
+  color: #d9eef5;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.family-eval-pub-date {
+  margin: 0;
+  font-size: 12px;
+  color: #b7e3ec;
+}
+.family-btn-download-pdf {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 46px;
+  padding: 0 18px;
+  border-radius: 12px;
+  border: 0;
+  background: #ffffff;
+  color: #0b315d;
+  font-size: 14px;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.18);
+  white-space: nowrap;
+}
+.family-btn-download-pdf:hover:not(:disabled) {
+  background: #f0fdfa;
+  color: #0f766e;
+}
+.family-btn-download-pdf:disabled {
+  opacity: 0.7;
+  cursor: wait;
+}
+
+/* Tarjetas de secciones */
+.family-eval-section-card {
+  background: #ffffff;
+  border: 1px solid #d5e2ea;
+  border-radius: 18px;
+  padding: 18px 20px;
+  box-shadow: 0 6px 18px rgba(11, 49, 93, 0.05);
+}
+.family-eval-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+.family-eval-section-head h3 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 800;
+  color: #07284b;
+}
+.family-eval-section-head p {
+  margin: 3px 0 0;
+  font-size: 12.5px;
+  color: #64748b;
+}
+
+/* Calificaciones por campo + Promedio general */
+.family-eval-grades-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 220px;
+  gap: 14px;
+  align-items: stretch;
+}
+.family-eval-fields-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.family-eval-field-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  border: 1px solid #e2ecf2;
+  border-left: 4px solid #0f766e;
+  background: #f9fcfd;
+}
+.family-eval-field-card.is-high { border-left-color: #16a34a; }
+.family-eval-field-card.is-mid { border-left-color: #0f766e; }
+.family-eval-field-card.is-low { border-left-color: #d97706; }
+.family-eval-field-info {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.family-eval-field-info h4 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: #0f172a;
+  line-height: 1.25;
+}
+.family-eval-grade-number {
+  font-size: 28px;
+  font-weight: 900;
+  color: #0b315d;
+  line-height: 1;
+  flex-shrink: 0;
+}
+.family-eval-average-box {
+  background: linear-gradient(155deg, #eefaf9 0%, #e0f2fe 100%);
+  border: 1.5px solid #5eead4;
+  border-radius: 16px;
+  padding: 18px 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 6px;
+}
+.family-eval-average-label {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #0f766e;
+}
+.family-eval-average-value {
+  font-size: 42px;
+  font-weight: 900;
+  color: #0b315d;
+  line-height: 1;
+}
+.family-eval-average-sub {
+  font-size: 11.5px;
+  color: #475569;
+  font-weight: 600;
+}
+
+/* Desempeño integral (23 indicadores + semáforo accesible) */
+.family-eval-legend {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  margin-bottom: 14px;
+}
+.family-eval-legend-title {
+  font-size: 12px;
+  font-weight: 800;
+  color: #334155;
+  margin-right: 4px;
+}
+.family-eval-level-chip,
+.family-eval-level-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  border: 1px solid transparent;
+}
+.family-eval-level-chip strong,
+.family-eval-level-badge strong {
+  font-weight: 900;
+}
+.level-e {
+  background: #dcfce7;
+  color: #15803d;
+  border-color: #86efac;
+}
+.level-b {
+  background: #fef9c3;
+  color: #a16207;
+  border-color: #fde047;
+}
+.level-r {
+  background: #ffedd5;
+  color: #c2410c;
+  border-color: #fdba74;
+}
+.level-a {
+  background: #fee2e2;
+  color: #b91c1c;
+  border-color: #fca5a5;
+}
+.family-eval-level-badge.is-empty {
+  background: #f1f5f9;
+  color: #64748b;
+  border-color: #cbd5e1;
+}
+.family-eval-indicators-groups {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+.family-eval-ind-group {
+  border: 1px solid #e2ecf2;
+  border-radius: 14px;
+  overflow: hidden;
+  background: #ffffff;
+}
+.family-eval-ind-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px;
+  background: #f1f7fa;
+  border-bottom: 1px solid #e2ecf2;
+}
+.family-eval-ind-group-head h4 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 800;
+  color: #07284b;
+}
+.family-eval-ind-group-head span {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #0f766e;
+  white-space: nowrap;
+}
+.family-eval-ind-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.family-eval-ind-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 14px;
+  border-bottom: 1px solid #f1f5f9;
+}
+.family-eval-ind-row:last-child {
+  border-bottom: 0;
+}
+.family-eval-ind-name {
+  font-size: 13px;
+  color: #1e293b;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.family-eval-ind-num {
+  color: #64748b;
+  font-weight: 700;
+  margin-right: 4px;
+}
+
+/* Mensajes familiares */
+.family-eval-messages-list {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.family-eval-message-card {
+  border: 1px solid #dbe7ee;
+  border-top: 3px solid #0f766e;
+  border-radius: 14px;
+  padding: 14px;
+  background: #fafdfe;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.family-eval-message-badge {
+  display: inline-block;
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #0f766e;
+  background: #e6f7f6;
+  padding: 3px 9px;
+  border-radius: 999px;
+}
+.family-eval-message-body {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: #1e293b;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* Leyenda oficial */
+.family-eval-official-disclaimer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: #fffbeb;
+  border: 1px solid #fcd34d;
+  color: #92400e;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+/* Tabla comparativa Resumen del ciclo escolar */
+.family-eval-annual-status {
+  font-size: 12px;
+  font-weight: 800;
+  padding: 4px 10px;
+  border-radius: 999px;
+}
+.family-eval-annual-status.is-complete {
+  background: #dcfce7;
+  color: #166534;
+}
+.family-eval-annual-status.is-partial {
+  background: #f1f5f9;
+  color: #475569;
+}
+.family-eval-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+.family-eval-annual-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13.5px;
+}
+.family-eval-annual-table th,
+.family-eval-annual-table td {
+  padding: 11px 12px;
+  border-bottom: 1px solid #e2ecf2;
+  text-align: center;
+}
+.family-eval-annual-table thead th {
+  background: #f1f7fa;
+  color: #07284b;
+  font-weight: 800;
+  font-size: 12.5px;
+}
+.family-eval-annual-table th:first-child,
+.family-eval-annual-table td.col-field {
+  text-align: left;
+  font-weight: 700;
+  color: #0f172a;
+}
+.family-eval-cell-grade {
+  font-size: 15px;
+  font-weight: 800;
+  color: #0b315d;
+}
+.family-eval-cell-pending {
+  color: #64748b;
+  font-weight: 600;
+}
+.family-eval-cell-pending small {
+  font-size: 11px;
+  font-weight: 600;
+  margin-left: 2px;
+}
+.family-eval-annual-total-row th,
+.family-eval-annual-total-row td {
+  background: #f0fdfa;
+  border-top: 2px solid #99e2dc;
+  border-bottom: 0;
+  font-weight: 800;
+  color: #07284b;
+}
+.family-eval-cycle-avg-pill {
+  display: inline-block;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: #0b315d;
+  color: #ffffff;
+  font-size: 15px;
+  font-weight: 900;
+}
+.family-eval-annual-note {
+  margin: 12px 0 0;
+  font-size: 12.5px;
+  color: #64748b;
+}
+
+/* Adaptación 6 botones en barra inferior móvil */
+@media (max-width: 768px) {
+  .family-bottom-nav-6 .family-bottom-nav-btn {
+    width: 16.666% !important;
+    flex: 0 0 16.666% !important;
+    max-width: 16.666% !important;
+    font-size: 9.5px !important;
+    padding: 4px 1px !important;
+  }
+  .family-bottom-nav-6 .family-bottom-nav-btn span {
+    font-size: 9.5px !important;
+  }
+  .family-notif-trigger {
+    min-height: 32px;
+    padding: 4px 8px;
+    font-size: 11px;
+  }
+  .family-notif-trigger-label {
+    display: none;
+  }
+  .family-eval-home-trimesters-grid,
+  .family-eval-grades-layout,
+  .family-eval-fields-grid,
+  .family-eval-indicators-groups,
+  .family-eval-messages-list {
+    grid-template-columns: 1fr !important;
+  }
+  .family-eval-trimester-tabs {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 6px !important;
+  }
+  .family-eval-trim-tab {
+    padding: 8px 6px !important;
+    align-items: center !important;
+    text-align: center !important;
+  }
+  .family-eval-trim-tab-title {
+    font-size: 13px !important;
+  }
+  .family-eval-trim-tab-meta {
+    font-size: 10.5px !important;
+  }
+  .family-eval-report-banner {
+    padding: 16px !important;
+  }
+  .family-eval-student-name {
+    font-size: 18px !important;
+  }
+  .family-btn-download-pdf {
+    width: 100% !important;
+  }
+  .family-eval-home-cta {
+    width: 100% !important;
+  }
+  .family-eval-ind-row {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+  }
+  /* Tabla comparativa adaptable en celular sin desbordamiento horizontal */
+  .family-eval-annual-table thead {
+    display: none;
+  }
+  .family-eval-annual-table,
+  .family-eval-annual-table tbody,
+  .family-eval-annual-table tfoot,
+  .family-eval-annual-table tr,
+  .family-eval-annual-table td,
+  .family-eval-annual-table th {
+    display: block;
+    width: 100%;
+    box-sizing: border-box;
+  }
+  .family-eval-annual-table tr {
+    border: 1px solid #dbe7ee;
+    border-radius: 12px;
+    margin-bottom: 10px;
+    padding: 8px 12px;
+    background: #ffffff;
+  }
+  .family-eval-annual-table td,
+  .family-eval-annual-table tfoot th {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 6px 0;
+    border-bottom: 1px solid #f1f5f9;
+    text-align: right;
+  }
+  .family-eval-annual-table td::before {
+    content: attr(data-label);
+    font-size: 12px;
+    font-weight: 700;
+    color: #64748b;
+    text-align: left;
+  }
+  .family-eval-annual-table td.col-field {
+    display: block;
+    text-align: left;
+    font-size: 14px;
+    color: #07284b;
+    padding-bottom: 8px;
+    border-bottom: 1px solid #dbe7ee;
+  }
+  .family-eval-annual-table td.col-field::before {
+    display: none;
+  }
+  .family-eval-annual-table td:last-child {
+    border-bottom: 0;
+  }
+  .family-eval-annual-total-row {
+    background: #f0fdfa !important;
+    border-color: #99e2dc !important;
+  }
+  .family-eval-annual-total-row th {
+    background: transparent;
+    border: 0;
+    border-bottom: 1px solid #99e2dc;
+    text-align: left;
+  }
+}
+
+@media (max-width: 1060px) and (min-width: 769px) {
+  .family-student-label-group {
+    white-space: nowrap;
+    flex-shrink: 1;
+    min-width: 0;
+  }
+  .family-student-label-group .student-name {
+    font-size: 13px !important;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .family-student-label-group .group-pill {
+    white-space: nowrap;
+    font-size: 12px !important;
+  }
+  .family-top-tabs-desktop {
+    gap: 4px !important;
+  }
+  .family-top-tab-btn {
+    padding: 6px 10px !important;
+    font-size: 12.5px !important;
+    white-space: nowrap !important;
+  }
+}
+
+@media (max-width: 960px) and (min-width: 769px) {
+  .family-eval-grades-layout {
+    grid-template-columns: 1fr !important;
+  }
+  .family-eval-messages-list {
+    grid-template-columns: 1fr !important;
+  }
+}

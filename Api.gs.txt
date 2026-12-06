@@ -16,9 +16,10 @@
  *   3. Registro de Clases y Evaluaciones: getClassRecord_, saveClassRecord_, deleteClassRecords_.
  *   4. Estilos de Aprendizaje VAK: configurarEstilosVAK_, syncLearningStyles_.
  *   5. Número Oficial de Lista: parseOfficialRosterNumber_, validateOfficialRosterNumber_.
- *   6. Módulo Evaluaciones Trimestrales (ETAPAS 7A, 7B y 7C): Puentes de enlace getTrimesterEvaluationBundle_,
+ *   6. Módulo Evaluaciones Trimestrales (ETAPAS 7A, 7B, 7C y 8): Puentes de enlace getTrimesterEvaluationBundle_,
  *      syncTrimesterEvaluationBatch_, closeStudentEvaluation_, closeTrimesterBatch_,
- *      reopenStudentEvaluation_, getEvaluationHistory_ y publishTrimesterGroup_.
+ *      reopenStudentEvaluation_, getEvaluationHistory_, publishTrimesterGroup_,
+ *      getFamilyEvaluationsPortalData_, markFamilyEvalNotificationRead_ y getFamilyPublishedReportForPdf_.
  * 
  * FUNCIONES PRINCIPALES:
  *   getBootstrapData_, getBootstrapDataLite_, ensureInstalled_, listStudents_,
@@ -33,13 +34,15 @@
  *   getDeletionStatus_, parseOfficialRosterNumber_, validateOfficialRosterNumber_,
  *   getTrimesterEvaluationBundle_, syncTrimesterEvaluationBatch_,
  *   closeStudentEvaluation_, closeTrimesterBatch_, reopenStudentEvaluation_,
- *   getEvaluationHistory_, publishTrimesterGroup_.
+ *   getEvaluationHistory_, publishTrimesterGroup_,
+ *   getFamilyEvaluationsPortalData_, markFamilyEvalNotificationRead_, getFamilyPublishedReportForPdf_.
  * 
  * DEPENDENCIAS:
  *   Database.gs (DB, DB_EVALUACIONES, readRows_, upsertObjectsBatch_).
  *   EvaluacionesTrimestrales.gs (getTrimesterEvaluationBundle, syncTrimesterEvaluationBatch,
  *   closeStudentEvaluation, closeTrimesterBatch, reopenStudentEvaluation, getEvaluationHistory,
- *   publishTrimesterGroup).
+ *   publishTrimesterGroup, getFamilyEvaluationsPortalData, markFamilyEvalNotificationRead,
+ *   getFamilyPublishedReportForPdf).
  * 
  * HISTORIAL ACUMULATIVO DE MODIFICACIONES:
  *   - Fecha de creación no registrada: Implementación de servicios académicos y bootstrap.
@@ -56,6 +59,10 @@
  *     * Se incorporó el puente de enlace 'publishTrimesterGroup_' en la Sección 6, delegando
  *       de forma desacoplada en 'publishTrimesterGroup' de EvaluacionesTrimestrales.gs con
  *       transmisión íntegra de payload y sessionToken.
+ *   - 06/12/2026 (Modificación funcional y documental - Etapa 8 Integración Portal Familiar):
+ *     * Se incorporaron los puentes familiares 'getFamilyEvaluationsPortalData_',
+ *       'markFamilyEvalNotificationRead_' y 'getFamilyPublishedReportForPdf_' delegando
+ *       en EvaluacionesTrimestrales.gs bajo validación Zero-Trust de sesión familiar.
  * ============================================================================
  */
 /**
@@ -2202,6 +2209,114 @@ function getEvaluationHistory_(payload, sessionToken) {
 function publishTrimesterGroup_(payload, sessionToken) {
   if (typeof publishTrimesterGroup === 'function') {
     return publishTrimesterGroup(payload, sessionToken);
+  }
+  throw new Error('Módulo EvaluacionesTrimestrales.gs no encontrado o no inicializado.');
+}
+
+/**
+ * TÍTULO: Puente API para consulta de Evaluaciones Trimestrales en Portal Familiar (Etapa 8)
+ * NOMBRE TÉCNICO: getFamilyEvaluationsPortalData_
+ * FECHA DE CREACIÓN: 06/12/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 06/12/2026
+ *
+ * QUÉ HACE:
+ *   Delega la solicitud autenticada del Portal Familiar hacia 'getFamilyEvaluationsPortalData'
+ *   en EvaluacionesTrimestrales.gs transmitiendo payload y familySessionToken.
+ *
+ * PARA QUÉ SIRVE:
+ *   Entregar al tutor únicamente los informes publicados, estado de periodos, tabla anual
+ *   y notificaciones de sus hijos autorizados.
+ *
+ * POR QUÉ SE CREÓ:
+ *   Mantener el aislamiento modular de Evaluaciones Trimestrales respecto a Api.gs (Etapa 8).
+ *
+ * PARÁMETROS:
+ *   @param {Object} payload { alumnoId }
+ *   @param {string} familySessionToken Token de sesión del Portal Familiar.
+ *
+ * RESULTADO:
+ *   @return {Object} Respuesta { ok: true, data: Object }.
+ *
+ * DEPENDENCIAS:
+ *   EvaluacionesTrimestrales.gs (getFamilyEvaluationsPortalData).
+ *
+ * HISTORIAL DE MODIFICACIONES:
+ *   - 06/12/2026 (Modificación funcional — Etapa 8): Creación del puente familiar.
+ */
+function getFamilyEvaluationsPortalData_(payload, familySessionToken) {
+  if (typeof getFamilyEvaluationsPortalData === 'function') {
+    return getFamilyEvaluationsPortalData(payload, familySessionToken);
+  }
+  throw new Error('Módulo EvaluacionesTrimestrales.gs no encontrado o no inicializado.');
+}
+
+/**
+ * TÍTULO: Puente API para marcar como leída una notificación familiar de evaluación (Etapa 8)
+ * NOMBRE TÉCNICO: markFamilyEvalNotificationRead_
+ * FECHA DE CREACIÓN: 06/12/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 06/12/2026
+ *
+ * QUÉ HACE:
+ *   Delega en 'markFamilyEvalNotificationRead' dentro de EvaluacionesTrimestrales.gs.
+ *
+ * PARA QUÉ SIRVE:
+ *   Persistir el estado leído/no leído en SolicitudesOperacion sin crear hojas nuevas.
+ *
+ * POR QUÉ SE CREÓ:
+ *   Mantener el patrón desacoplado de puentes en Api.gs (Etapa 8).
+ *
+ * PARÁMETROS:
+ *   @param {Object} payload { notificationId }
+ *   @param {string} familySessionToken Token de sesión del Portal Familiar.
+ *
+ * RESULTADO:
+ *   @return {Object} Respuesta { ok: true, data: Object }.
+ *
+ * DEPENDENCIAS:
+ *   EvaluacionesTrimestrales.gs (markFamilyEvalNotificationRead).
+ *
+ * HISTORIAL DE MODIFICACIONES:
+ *   - 06/12/2026 (Modificación funcional — Etapa 8): Creación del puente familiar.
+ */
+function markFamilyEvalNotificationRead_(payload, familySessionToken) {
+  if (typeof markFamilyEvalNotificationRead === 'function') {
+    return markFamilyEvalNotificationRead(payload, familySessionToken);
+  }
+  throw new Error('Módulo EvaluacionesTrimestrales.gs no encontrado o no inicializado.');
+}
+
+/**
+ * TÍTULO: Puente API para validación autoritativa de descarga PDF de informe trimestral (Etapa 8)
+ * NOMBRE TÉCNICO: getFamilyPublishedReportForPdf_
+ * FECHA DE CREACIÓN: 06/12/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 06/12/2026
+ *
+ * QUÉ HACE:
+ *   Delega en 'getFamilyPublishedReportForPdf' dentro de EvaluacionesTrimestrales.gs para
+ *   revalidar en servidor el permiso tutor-alumno antes de generar el PDF en el navegador.
+ *
+ * PARA QUÉ SIRVE:
+ *   Evitar descargas de PDF de alumnos no autorizados o de trimestres sin publicación.
+ *
+ * POR QUÉ SE CREÓ:
+ *   Cumplir las Secciones 9 y 13 de la Etapa 8 manteniendo separación modular.
+ *
+ * PARÁMETROS:
+ *   @param {Object} payload { alumnoId, trimestre }
+ *   @param {string} familySessionToken Token de sesión del Portal Familiar.
+ *
+ * RESULTADO:
+ *   @return {Object} Respuesta { ok: true, data: Object }.
+ *
+ * DEPENDENCIAS:
+ *   EvaluacionesTrimestrales.gs (getFamilyPublishedReportForPdf).
+ *
+ * HISTORIAL DE MODIFICACIONES:
+ *   - 06/12/2026 (Modificación funcional — Etapa 8): Creación del puente familiar.
+ */
+function getFamilyPublishedReportForPdf_(payload, familySessionToken) {
+  if (typeof getFamilyPublishedReportForPdf === 'function') {
+    return getFamilyPublishedReportForPdf(payload, familySessionToken);
   }
   throw new Error('Módulo EvaluacionesTrimestrales.gs no encontrado o no inicializado.');
 }

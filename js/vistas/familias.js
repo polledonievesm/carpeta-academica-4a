@@ -1,4 +1,55 @@
 
+/**
+ * ============================================================================
+ * ARCHIVO: js/vistas/familias.js
+ * MÓDULO: Familias — Directorio, Accesos Familiares y Portal Familiar
+ * PROPÓSITO GENERAL:
+ *   Gestiona tanto la administración docente del directorio y accesos familiares
+ *   como la interfaz moderna del Portal Familiar (Resumen/Inicio, Tareas,
+ *   Calificaciones continuas, Evaluaciones Trimestrales publicadas, Datos familiares,
+ *   Mi cuenta, notificaciones internas y generación local de PDF del informe).
+ *
+ * FECHA DE CREACIÓN: Fecha de creación no registrada (Código base del proyecto).
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 06/12/2026
+ *
+ * ÍNDICE DE SECCIONES:
+ *   1. Utilidades de fechas (America/Cancun), QR y administración de accesos familiares.
+ *   2. Ciclo de sesión familiar (startFamilyPortal, familyLogin, loadFamilyProfile, familyLogout).
+ *   3. Motor moderno del Portal Familiar (shell, navegación, Inicio, Tareas, Calificaciones, Perfil, Cuenta).
+ *   4. Integración de Evaluaciones Trimestrales en Portal Familiar (Etapa 8):
+ *      - Estado aislado en memoria sin persistencia en localStorage.
+ *      - Indicador del trimestre actual en Inicio.
+ *      - Nueva pestaña «Evaluaciones» (T1/T2/T3, 4 campos, 23 indicadores, 3 mensajes, tabla comparativa anual).
+ *      - Bandeja de notificaciones internas y selector multi-hijo.
+ *      - Generador local puro de PDF 1.4 institucional sin dependencias externas.
+ *
+ * FUNCIONES PRINCIPALES:
+ *   startFamilyPortal, familyLogin, loadFamilyProfile, familyLogout,
+ *   ensureModernShell, showFamilyViewModern, renderModernOverview, renderModernEvaluaciones,
+ *   loadFamilyEvaluationsPortalData, resetFamilyEvaluationsState,
+ *   renderFamilyHomeTrimesterCardHtml, renderFamilyNotificationsPanelHtml,
+ *   downloadFamilyEvaluationPdf, buildFamilyEvaluationPdfBytes.
+ *
+ * DEPENDENCIAS:
+ *   js/core/state-api.js (familyServer, apiRequest, storeFamilySession),
+ *   css/familias.css, EvaluacionesTrimestrales.gs (getFamilyEvaluationsPortalData,
+ *   markFamilyEvalNotificationRead, getFamilyPublishedReportForPdf).
+ *
+ * HISTORIAL ACUMULATIVO DE MODIFICACIONES:
+ *   - Fecha no registrada: Implementación base de Directorio, Accesos y Portal Familiar moderno.
+ *   - 06/12/2026 (Modificación funcional y documental — Etapa 8 Integración Evaluaciones Trimestrales):
+ *     * Incorporación del indicador automático del trimestre actual en Inicio.
+ *     * Incorporación de la pestaña «Evaluaciones» con selector T1/T2/T3, 4 campos oficiales,
+ *       promedio general destacado, 23 indicadores con semáforo accesible y leyenda, 3 mensajes
+ *       íntegros y tabla comparativa «Resumen del ciclo escolar».
+ *     * Incorporación de bandeja de notificaciones internas (publicación y actualizaciones)
+ *       con estado leído/no leído, prevención de duplicados y selector multi-hijo autorizado.
+ *     * Incorporación de generador local puro de PDF 1.4 institucional («Descargar informe»)
+ *       con validación previa autoritativa en servidor y leyenda oficial obligatoria.
+ *     * Aislamiento estricto de sesión, purga de memoria al cerrar/cambiar usuario y cero PII en localStorage.
+ * ============================================================================
+ */
+
 function getStudentFirstNameForNotice(student, profile) {
   const namesStr = profile?.alumnoNombres || '';
   let raw = '';
@@ -1292,7 +1343,7 @@ let groupSearchTimer=0;function searchGroupStudents(){clearTimeout(groupSearchTi
 function selectGroupStudent(id,name){const form=$('#familyGroupRegisterForm');form.elements.studentId.value=id;$('#familyGroupStudent').textContent='Cuenta para '+name;form.classList.remove('hidden-control');form.scrollIntoView({behavior:'smooth'})}
 async function registerGroupFamilyAccount(e){e.preventDefault();const payload=formData(e.currentTarget);payload.groupToken=familyGroupToken;familyMessage('Creando la cuenta…');try{const result=await apiRequest('registerGroupFamilyAccount',[payload],'');storeFamilySession(result.token,false);familyGroupToken='';history.replaceState({},'',siteBaseUrl()+'?familia=acceso');await loadFamilyProfile()}catch(error){familyMessage(error.message,true)}}
 async function registerFamilyAccount(e){e.preventDefault();const payload=formData(e.currentTarget);payload.invitationToken=familyInvitationToken;familyMessage('Creando la cuenta…');try{const result=await apiRequest('registerFamilyAccount',[payload],'');storeFamilySession(result.token,false);familyInvitationToken='';history.replaceState({},'',siteBaseUrl()+'?familia=acceso');await loadFamilyProfile()}catch(error){familyMessage(error.message,true)}}
-async function familyLogin(e){e.preventDefault();const form=e.currentTarget,data=formData(form),remember=Boolean(form.elements.remember?.checked);familyMessage('Comprobando el acceso…');try{const result=await apiRequest('familyLogin',[data.email,data.password],'');if(typeof window.resetFamilyCurrentDate==='function')window.resetFamilyCurrentDate();sessionStorage.removeItem('family_demo_week');storeFamilySession(result.token,remember);await loadFamilyProfile()}catch(error){familyMessage(error.message,true)}}
+async function familyLogin(e){e.preventDefault();const form=e.currentTarget,data=formData(form),remember=Boolean(form.elements.remember?.checked);familyMessage('Comprobando el acceso…');try{const result=await apiRequest('familyLogin',[data.email,data.password],'');if(typeof window.resetFamilyEvaluationsState==='function')window.resetFamilyEvaluationsState();if(typeof window.resetFamilyCurrentDate==='function')window.resetFamilyCurrentDate();sessionStorage.removeItem('family_demo_week');storeFamilySession(result.token,remember);await loadFamilyProfile()}catch(error){familyMessage(error.message,true)}}
 async function requestFamilyReset(e){e.preventDefault();const data=formData(e.currentTarget);familyMessage('Enviando el enlace…');try{const result=await apiRequest('requestFamilyPasswordReset',[data.email],'');familyMessage(result.message);showFamilyPanel('familyLoginPanel');familyMessage(result.message)}catch(error){familyMessage(error.message,true)}}
 
 function validateFamilyPasswordClient(password, confirmation) {
@@ -1337,7 +1388,7 @@ async function saveFamilyReset(e){
     familyMessage(error.message, true);
   }
 }
-async function loadFamilyProfile(){setLoading(true,'Cargando el avance académico…',()=>loadFamilyProfile());try{resetFamilyIdleTimer();familyMessage('Consultando el avance académico…');const period={type:$('#familyPeriodType')?.value||'trimester',trimester:Number($('#familyTrimester')?.value||1),reference:''};try{familyPortalData=await familyServer('getFamilyPortalInitialData',period)}catch(error){if(!/acción familiar solicitada no está permitida/i.test(String(error.message||'')))throw error;familyPortalData=await familyServer('getFamilyPortalData',period.trimester)}renderFamilyPortal();showFamilyPanel('familyAppPanel')}catch(error){familySessionToken='';localStorage.removeItem(FAMILY_SESSION_KEY);sessionStorage.removeItem(FAMILY_SESSION_KEY);showFamilyPanel('familyLoginPanel');familyMessage(error.message,true)}finally{setLoading(false)}}
+async function loadFamilyProfile(){setLoading(true,'Cargando el avance académico…',()=>loadFamilyProfile());try{resetFamilyIdleTimer();if(typeof window.resetFamilyEvaluationsState==='function')window.resetFamilyEvaluationsState();familyMessage('Consultando el avance académico…');const period={type:$('#familyPeriodType')?.value||'trimester',trimester:Number($('#familyTrimester')?.value||1),reference:''};try{familyPortalData=await familyServer('getFamilyPortalInitialData',period)}catch(error){if(!/acción familiar solicitada no está permitida/i.test(String(error.message||'')))throw error;familyPortalData=await familyServer('getFamilyPortalData',period.trimester)}renderFamilyPortal();showFamilyPanel('familyAppPanel')}catch(error){familySessionToken='';if(typeof window.resetFamilyEvaluationsState==='function')window.resetFamilyEvaluationsState();localStorage.removeItem(FAMILY_SESSION_KEY);sessionStorage.removeItem(FAMILY_SESSION_KEY);showFamilyPanel('familyLoginPanel');familyMessage(error.message,true)}finally{setLoading(false)}}
 function renderFamilyOnboarding(){const data=familyPortalData,form=$('#familyOnboardingForm'),account=data.account||{};$('#familyOnboardingStudent').textContent=data.student.name;form.elements.username.value=account.username||'';form.elements.email.value=account.email||'';form.elements.phone.value=account.phone||data.profile?.tutorTelefono||'';form.elements.password.value='';form.elements.passwordConfirmation.value='';form.elements.password.required=Boolean(account.mustChangePassword);form.elements.passwordConfirmation.required=Boolean(account.mustChangePassword);form.elements.password.closest('label').firstChild.textContent=account.mustChangePassword?'Nueva contraseña personal':'Nueva contraseña (opcional)';$('#familyOnboardingFields').innerHTML=directoryFieldsHtml(data,false)}
 async function completeFamilyOnboarding(e){e.preventDefault();const payload=directoryPayloadFromForm(e.currentTarget);familyMessage('Guardando y protegiendo la cuenta…');try{const result=await familyServer('completeFamilyOnboarding',payload);storeFamilySession(result.token,localStorage.getItem(FAMILY_REMEMBER_KEY)==='true');await loadFamilyProfile();familyMessage(result.message)}catch(error){familyMessage(error.message,true)}}
 function toggleFamilyPeriodControls(){const type=$('#familyPeriodType').value;$('#familyPeriodWeek').classList.toggle('hidden-control',type!=='week');$('#familyPeriodMonth').classList.toggle('hidden-control',type!=='month');$('#familyPeriodTrimester').classList.toggle('hidden-control',type!=='trimester');if(!$('#familyPeriodDate').value)$('#familyPeriodDate').value=todayCancun();if(!$('#familyPeriodMonthValue').value)$('#familyPeriodMonthValue').value=todayCancun().slice(0,7)}
@@ -1408,6 +1459,9 @@ function familyLogout(confirmFirst=true,message=''){
   familyPortalData=null;
   familyProfileLoading=false;
   familyProfileLoadError=null;
+  if (typeof window.resetFamilyEvaluationsState === 'function') {
+    window.resetFamilyEvaluationsState();
+  }
   clearTimeout(familyIdleTimer);
   localStorage.removeItem(FAMILY_SESSION_KEY);
   localStorage.removeItem(FAMILY_REMEMBER_KEY);
@@ -1663,30 +1717,70 @@ window.familyMessage = familyMessage;
         }
       }
 
-      // 1B. Bloque de acciones (Cerrar sesión + Último acceso)
+    // 1B. Bloque de acciones (Notificaciones + Cerrar sesión + Último acceso)
       let actions = header.querySelector('.family-header-actions');
+      const unreadCount = (familyEvalState && familyEvalState.data)
+        ? Number(familyEvalState.data.unreadNotificationsCount || 0)
+        : 0;
+      const notifBtnHtml = `
+        <button type="button"
+          class="family-notif-trigger ${familyEvalState.notificationsOpen ? 'is-open' : ''}"
+          data-action="family-toggle-notifications"
+          aria-label="Notificaciones de evaluaciones${unreadCount > 0 ? `, ${unreadCount} sin leer` : ''}"
+          aria-expanded="${familyEvalState.notificationsOpen ? 'true' : 'false'}"
+          aria-controls="familyNotificationsPanel">
+          ${familySvg('bell', 18)}
+          <span class="family-notif-trigger-label">Avisos</span>
+          ${unreadCount > 0 ? `<span class="family-notif-badge" aria-hidden="true">${unreadCount > 99 ? '99+' : unreadCount}</span>` : ''}
+        </button>
+      `;
+
       if (!actions) {
         actions = document.createElement('div');
         actions.className = 'family-header-actions';
         actions.innerHTML = `
-          <button type="button" class="family-logout-btn" data-action="family-logout">
-            ${familySvg('logout', 16)} <span>Cerrar sesión</span>
-          </button>
+          <div class="family-header-actions-row">
+            ${notifBtnHtml}
+            <button type="button" class="family-logout-btn" data-action="family-logout">
+              ${familySvg('logout', 16)} <span>Cerrar sesión</span>
+            </button>
+          </div>
           <span class="family-header-last-access">${escapeHtml(lastAccessText)}</span>
         `;
         header.appendChild(actions);
       } else {
-        let lastAccessEl = actions.querySelector('.family-header-last-access');
-        if (!lastAccessEl) {
-          lastAccessEl = document.createElement('span');
-          lastAccessEl.className = 'family-header-last-access';
-          actions.appendChild(lastAccessEl);
+        let actionsRow = actions.querySelector('.family-header-actions-row');
+        if (!actionsRow) {
+          actions.innerHTML = `
+            <div class="family-header-actions-row">
+              ${notifBtnHtml}
+              <button type="button" class="family-logout-btn" data-action="family-logout">
+                ${familySvg('logout', 16)} <span>Cerrar sesión</span>
+              </button>
+            </div>
+            <span class="family-header-last-access">${escapeHtml(lastAccessText)}</span>
+          `;
+        } else {
+          const existingNotifBtn = actionsRow.querySelector('.family-notif-trigger');
+          if (existingNotifBtn) {
+            existingNotifBtn.outerHTML = notifBtnHtml;
+          } else {
+            actionsRow.insertAdjacentHTML('afterbegin', notifBtnHtml);
+          }
+          let lastAccessEl = actions.querySelector('.family-header-last-access');
+          if (!lastAccessEl) {
+            lastAccessEl = document.createElement('span');
+            lastAccessEl.className = 'family-header-last-access';
+            actions.appendChild(lastAccessEl);
+          }
+          lastAccessEl.textContent = lastAccessText;
         }
-        lastAccessEl.textContent = lastAccessText;
       }
+
+      renderFamilyNotificationsPanelHost();
     }
 
-    // 2. TOP BAR 2: Barra del alumno + 5 pestañas desktop (48px)
+    // 2. TOP BAR 2: Barra del alumno (+ selector multi-hijo si aplica) + 6 pestañas desktop
     let studentNavTopBar = $('#familyStudentNavTopBar');
     if (!studentNavTopBar) {
       studentNavTopBar = document.createElement('div');
@@ -1699,26 +1793,68 @@ window.familyMessage = familyMessage;
       }
     }
 
-    const studentName = familyPortalData?.student?.name || 'Alumno(a)';
-    const groupName = familyPortalData?.school?.group || '4.º A';
+    const authorizedStudents = (familyEvalState.data && Array.isArray(familyEvalState.data.authorizedStudents))
+      ? familyEvalState.data.authorizedStudents
+      : [];
+    const activeEvalStudent = (familyEvalState.data && familyEvalState.data.activeStudent)
+      ? familyEvalState.data.activeStudent
+      : null;
+    const studentName = activeEvalStudent?.name || familyPortalData?.student?.name || 'Alumno(a)';
+    const groupName = familyEvalState.data?.school?.group || familyPortalData?.school?.group || '4.º A';
+    const hasPublishedEval = Boolean(
+      familyEvalState.data &&
+      familyEvalState.data.trimesters &&
+      [1, 2, 3].some(t => familyEvalState.data.trimesters[t]?.published)
+    );
 
-    studentNavTopBar.innerHTML = `
-      <div class="family-student-nav-inner">
+    const studentIdentityHtml = authorizedStudents.length > 1
+      ? `
+        <div class="family-student-label-group family-multi-child-wrap">
+          <label class="sr-only" for="familyChildSelector">Seleccionar hijo autorizado</label>
+          <select id="familyChildSelector" class="family-child-selector" aria-label="Seleccionar hijo autorizado">
+            ${authorizedStudents.map(st => `
+              <option value="${escapeHtml(st.id)}" ${String(st.id) === String(activeEvalStudent?.id || familyEvalState.selectedStudentId || '') ? 'selected' : ''}>
+                ${escapeHtml(st.name)}
+              </option>
+            `).join('')}
+          </select>
+          <span class="group-pill">· ${escapeHtml(groupName)}</span>
+        </div>
+      `
+      : `
         <div class="family-student-label-group">
           <span class="student-name">${escapeHtml(studentName)}</span>
           <span class="group-pill">· ${escapeHtml(groupName)}</span>
         </div>
+      `;
+
+    studentNavTopBar.innerHTML = `
+      <div class="family-student-nav-inner">
+        ${studentIdentityHtml}
         <nav class="family-top-tabs-desktop" aria-label="Navegación principal">
           <button type="button" class="family-top-tab-btn ${familyActiveTab === 'familyOverview' ? 'active' : ''}" data-action="family-tab-click" data-view="familyOverview">Resumen</button>
           <button type="button" class="family-top-tab-btn ${familyActiveTab === 'familyTasks' ? 'active' : ''}" data-action="family-tab-click" data-view="familyTasks">Tareas</button>
           <button type="button" class="family-top-tab-btn ${familyActiveTab === 'familyGrades' ? 'active' : ''}" data-action="family-tab-click" data-view="familyGrades">Calificaciones</button>
+          <button type="button" class="family-top-tab-btn family-top-tab-eval ${familyActiveTab === 'familyEvaluaciones' ? 'active' : ''}" data-action="family-tab-click" data-view="familyEvaluaciones">
+            <span>Evaluaciones</span>${hasPublishedEval ? '<span class="family-tab-dot" aria-label="Informe disponible"></span>' : ''}
+          </button>
           <button type="button" class="family-top-tab-btn ${familyActiveTab === 'familyProfile' ? 'active' : ''}" data-action="family-tab-click" data-view="familyProfile">Datos familiares</button>
           <button type="button" class="family-top-tab-btn ${familyActiveTab === 'familyAccount' ? 'active' : ''}" data-action="family-tab-click" data-view="familyAccount">Mi cuenta</button>
         </nav>
       </div>
     `;
 
-    // 3. BARRA INFERIOR MÓVIL (5 OPCIONES CON ICONOS SVG OUTLINE)
+    const childSelectorEl = $('#familyChildSelector');
+    if (childSelectorEl) {
+      childSelectorEl.addEventListener('change', (ev) => {
+        const nextStudentId = String(ev.target.value || '').trim();
+        if (nextStudentId) {
+          selectAuthorizedFamilyStudent(nextStudentId);
+        }
+      });
+    }
+
+    // 3. BARRA INFERIOR MÓVIL (6 OPCIONES CON ICONOS SVG OUTLINE)
     let bottomNav = $('.family-bottom-nav');
     if (!bottomNav) {
       bottomNav = document.createElement('nav');
@@ -1727,26 +1863,37 @@ window.familyMessage = familyMessage;
       $('#familyPortal')?.appendChild(bottomNav);
     }
     bottomNav.innerHTML = `
-      <div class="family-bottom-nav-inner">
+      <div class="family-bottom-nav-inner family-bottom-nav-6">
         <button type="button" class="family-bottom-nav-btn ${familyActiveTab === 'familyOverview' ? 'active' : ''}" data-action="family-tab-click" data-view="familyOverview">
-          ${familySvg('overview', 22)}<span>Resumen</span>
+          ${familySvg('overview', 20)}<span>Resumen</span>
         </button>
         <button type="button" class="family-bottom-nav-btn ${familyActiveTab === 'familyTasks' ? 'active' : ''}" data-action="family-tab-click" data-view="familyTasks">
-          ${familySvg('clipboardCheck', 22)}<span>Tareas</span>
+          ${familySvg('clipboardCheck', 20)}<span>Tareas</span>
         </button>
         <button type="button" class="family-bottom-nav-btn ${familyActiveTab === 'familyGrades' ? 'active' : ''}" data-action="family-tab-click" data-view="familyGrades">
-          ${familySvg('grades', 22)}<span>Calificaciones</span>
+          ${familySvg('grades', 20)}<span>Calif.</span>
+        </button>
+        <button type="button" class="family-bottom-nav-btn ${familyActiveTab === 'familyEvaluaciones' ? 'active' : ''}" data-action="family-tab-click" data-view="familyEvaluaciones">
+          ${familySvg('award', 20)}<span>Evaluaciones</span>
         </button>
         <button type="button" class="family-bottom-nav-btn ${familyActiveTab === 'familyProfile' ? 'active' : ''}" data-action="family-tab-click" data-view="familyProfile">
-          ${familySvg('users', 22)}<span>Datos familiares</span>
+          ${familySvg('users', 20)}<span>Datos</span>
         </button>
         <button type="button" class="family-bottom-nav-btn ${familyActiveTab === 'familyAccount' ? 'active' : ''}" data-action="family-tab-click" data-view="familyAccount">
-          ${familySvg('shieldCheck', 22)}<span>Mi cuenta</span>
+          ${familySvg('shieldCheck', 20)}<span>Cuenta</span>
         </button>
       </div>
     `;
 
-    // 4. ASEGURAR VISTA DE REPORTE SEMANAL EN EL DOM
+    // 4. ASEGURAR VISTA DE EVALUACIONES TRIMESTRALES Y REPORTE SEMANAL EN EL DOM
+    let evalView = $('#familyEvaluaciones');
+    if (!evalView) {
+      evalView = document.createElement('div');
+      evalView.id = 'familyEvaluaciones';
+      evalView.className = 'family-view';
+      app.appendChild(evalView);
+    }
+
     let reportView = $('#familyWeeklyReport');
     if (!reportView) {
       reportView = document.createElement('div');
@@ -1820,7 +1967,12 @@ window.familyMessage = familyMessage;
       lock: `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>`,
       mail: `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>`,
       eye: `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>`,
-      eyeOff: `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/><line x1="2" x2="22" y1="2" y2="22"/></svg>`
+      eyeOff: `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/><line x1="2" x2="22" y1="2" y2="22"/></svg>`,
+      award: `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="6"/><path d="M15.477 12.89 17 22l-5-3-5 3 1.523-9.11"/></svg>`,
+      bell: `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>`,
+      download: `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>`,
+      alertCircle: `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/></svg>`,
+      refreshCw: `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg>`
     };
 
     return svgs[name] || svgs.overview;
@@ -1840,6 +1992,7 @@ window.familyMessage = familyMessage;
     familyOverview: 'resumen',
     familyTasks: 'tareas',
     familyGrades: 'calificaciones',
+    familyEvaluaciones: 'evaluaciones',
     familyProfile: 'datos',
     familyAccount: 'cuenta',
     familyWeeklyReport: 'reporte'
@@ -1849,6 +2002,7 @@ window.familyMessage = familyMessage;
     resumen: 'familyOverview',
     tareas: 'familyTasks',
     calificaciones: 'familyGrades',
+    evaluaciones: 'familyEvaluaciones',
     datos: 'familyProfile',
     cuenta: 'familyAccount',
     reporte: 'familyWeeklyReport'
@@ -2088,7 +2242,7 @@ window.familyMessage = familyMessage;
 
   function renderPeriodSelectorHtml(viewId) {
     // Requisito: Mostrar únicamente en Resumen, Tareas y Calificaciones
-    if (viewId === 'familyProfile' || viewId === 'familyAccount' || viewId === 'familyWeeklyReport') {
+    if (viewId === 'familyProfile' || viewId === 'familyAccount' || viewId === 'familyWeeklyReport' || viewId === 'familyEvaluaciones') {
       return '';
     }
 
@@ -2288,6 +2442,7 @@ window.familyMessage = familyMessage;
       }
 
       host.innerHTML = `
+        ${renderFamilyHomeTrimesterCardHtml()}
         ${periodHtml}
         ${dateBarHtml}
 
@@ -2368,6 +2523,7 @@ window.familyMessage = familyMessage;
     const observationText = academic.observation || 'Muestra una actitud participativa y responsable en clase. Continúa reforzando la entrega puntual de sus tareas.';
 
     host.innerHTML = `
+      ${renderFamilyHomeTrimesterCardHtml()}
       ${periodHtml}
       ${dateBarHtml}
 
@@ -3666,6 +3822,12 @@ window.familyMessage = familyMessage;
     if (id === 'familyOverview') renderModernOverview();
     else if (id === 'familyTasks') renderModernTasks();
     else if (id === 'familyGrades') renderModernGrades();
+    else if (id === 'familyEvaluaciones') {
+      if (!familyEvalState.data && !familyEvalState.loading) {
+        loadFamilyEvaluationsPortalData(familyEvalState.selectedStudentId || '');
+      }
+      renderModernEvaluaciones();
+    }
     else if (id === 'familyProfile') {
       if (typeof window !== 'undefined' && window.innerWidth < 900 && familyProfileEditingSection === -1) {
         familyProfileMobileOpenSection = -1;
@@ -3725,6 +3887,12 @@ window.familyMessage = familyMessage;
     }
 
     ensureModernShell();
+
+    // Iniciar carga de Evaluaciones Trimestrales del Portal Familiar (en memoria, sin PII en localStorage)
+    const activeTokenKey = String((typeof familySessionToken !== 'undefined' && familySessionToken) ? familySessionToken : (window.__familyDemoActive ? 'demo-session' : ''));
+    if (activeTokenKey && (!familyEvalState.data || familyEvalState.sessionKey !== activeTokenKey) && !familyEvalState.loading) {
+      loadFamilyEvaluationsPortalData(familyEvalState.selectedStudentId || '');
+    }
 
     if (window.__familyDemoActive && typeof window.setDemoWeek === 'function') {
       const p = getPeriodForDate(familyCurrentDate);
@@ -4091,11 +4259,1561 @@ window.familyMessage = familyMessage;
     }
   };
 
+  // ========================================================================
+  // SECCIÓN 4: INTEGRACIÓN DE EVALUACIONES TRIMESTRALES EN PORTAL FAMILIAR (ETAPA 8)
+  // ========================================================================
+
+  const FAMILY_EVAL_FIELDS = [
+    { key: 'Lenguajes', short: 'Lenguajes', icon: 'bookOpen', iconClass: 'lenguajes' },
+    { key: 'Saberes y Pensamiento Científico', short: 'Saberes y Pensamiento Científico', icon: 'flaskConical', iconClass: 'saberes' },
+    { key: 'Ética, Naturaleza y Sociedades', short: 'Ética, Naturaleza y Sociedades', icon: 'leaf', iconClass: 'etica' },
+    { key: 'De lo Humano y lo Comunitario', short: 'De lo Humano y lo Comunitario', icon: 'usersRound', iconClass: 'humano' }
+  ];
+
+  const FAMILY_EVAL_SECTIONS = [
+    { id: 'academico', title: 'Desempeño académico', count: 4 },
+    { id: 'habitos', title: 'Hábitos y responsabilidad escolar', count: 9 },
+    { id: 'conducta', title: 'Conducta y convivencia', count: 8 },
+    { id: 'asistencia', title: 'Asistencia y puntualidad', count: 2 }
+  ];
+
+  const FAMILY_EVAL_INDICATORS = [
+    // Desempeño académico — 4 indicadores
+    { id: 'acad_lectura', numero: 1, nombre: 'Lectura y comprensión', categoria: 'academico' },
+    { id: 'acad_escritura', numero: 2, nombre: 'Escritura y ortografía', categoria: 'academico' },
+    { id: 'acad_matematicas', numero: 3, nombre: 'Habilidades matemáticas', categoria: 'academico' },
+    { id: 'acad_contenidos', numero: 4, nombre: 'Comprensión de contenidos', categoria: 'academico' },
+    // Hábitos y responsabilidad escolar — 9 indicadores
+    { id: 'hab_tareas', numero: 5, nombre: 'Cumplimiento de tareas', categoria: 'habitos' },
+    { id: 'hab_actividades', numero: 6, nombre: 'Finalización de actividades', categoria: 'habitos' },
+    { id: 'hab_completos', numero: 7, nombre: 'Entrega de trabajos completos', categoria: 'habitos' },
+    { id: 'hab_materiales', numero: 8, nombre: 'Materiales escolares completos', categoria: 'habitos' },
+    { id: 'hab_limpieza', numero: 9, nombre: 'Limpieza y presentación de trabajos', categoria: 'habitos' },
+    { id: 'hab_indicaciones', numero: 10, nombre: 'Seguimiento de indicaciones', categoria: 'habitos' },
+    { id: 'hab_autonomia', numero: 11, nombre: 'Organización y autonomía', categoria: 'habitos' },
+    { id: 'hab_concentracion', numero: 12, nombre: 'Atención y concentración', categoria: 'habitos' },
+    { id: 'hab_participacion', numero: 13, nombre: 'Participación activa', categoria: 'habitos' },
+    // Conducta y convivencia — 8 indicadores
+    { id: 'cond_companeros', numero: 14, nombre: 'Respeto a sus compañeros', categoria: 'conducta' },
+    { id: 'cond_docente', numero: 15, nombre: 'Respeto al docente', categoria: 'conducta' },
+    { id: 'cond_acuerdos', numero: 16, nombre: 'Cumplimiento de acuerdos', categoria: 'conducta' },
+    { id: 'cond_autorregulacion', numero: 17, nombre: 'Autorregulación emocional y conductual', categoria: 'conducta' },
+    { id: 'cond_conflictos', numero: 18, nombre: 'Resolución pacífica de conflictos', categoria: 'conducta' },
+    { id: 'cond_colaborativo', numero: 19, nombre: 'Trabajo colaborativo', categoria: 'conducta' },
+    { id: 'cond_actitud', numero: 20, nombre: 'Actitud y disposición para aprender', categoria: 'conducta' },
+    { id: 'cond_mobiliario', numero: 21, nombre: 'Cuidado del mobiliario escolar', categoria: 'conducta' },
+    // Asistencia y puntualidad — 2 indicadores
+    { id: 'asis_regular', numero: 22, nombre: 'Asistencia regular', categoria: 'asistencia' },
+    { id: 'asis_puntualidad', numero: 23, nombre: 'Puntualidad', categoria: 'asistencia' }
+  ];
+
+  const FAMILY_EVAL_LEVELS = {
+    E: { code: 'E', label: 'Excelente', cssClass: 'level-e', rgb: [0.08, 0.50, 0.24], bgRgb: [0.86, 0.99, 0.91] },
+    B: { code: 'B', label: 'Bueno', cssClass: 'level-b', rgb: [0.63, 0.38, 0.03], bgRgb: [0.99, 0.97, 0.76] },
+    R: { code: 'R', label: 'Regular', cssClass: 'level-r', rgb: [0.76, 0.25, 0.05], bgRgb: [1.00, 0.93, 0.84] },
+    A: { code: 'A', label: 'Requiere apoyo', cssClass: 'level-a', rgb: [0.73, 0.11, 0.11], bgRgb: [0.99, 0.89, 0.89] }
+  };
+
+  const FAMILY_EVAL_DISCLAIMER = 'Informe de seguimiento sin validez oficial. La boleta oficial se entrega al finalizar el ciclo escolar';
+
+  // Estado estrictamente en memoria (PROHIBIDO persistir datos personales en localStorage)
+  const familyEvalState = {
+    sessionKey: '',
+    requestSeq: 0,
+    loading: false,
+    error: null,
+    data: null,
+    selectedTrimester: null,
+    selectedStudentId: '',
+    notificationsOpen: false,
+    downloadingPdf: false
+  };
+
+  /**
+   * TÍTULO: Purga completa en memoria del estado de Evaluaciones del Portal Familiar
+   * NOMBRE TÉCNICO: resetFamilyEvaluationsState
+   * FECHA DE CREACIÓN: 06/12/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 06/12/2026
+   *
+   * QUÉ HACE:
+   *   Invalida peticiones en vuelo incrementando requestSeq, limpia los informes, notificaciones
+   *   y selecciones en memoria y vacía los contenedores DOM asociados para impedir cualquier fuga
+   *   al cerrar sesión o cambiar de usuario.
+   *
+   * PARA QUÉ SIRVE:
+   *   Garantizar aislamiento estricto entre sesiones familiares (Sección 13, Prueba 25).
+   *
+   * POR QUÉ SE CREÓ:
+   *   Prevenir residuos de caché en memoria o respuestas tardías tras cambio de sesión.
+   *
+   * PARÁMETROS: Ninguno.
+   * RESULTADO: {void}
+   * DEPENDENCIAS: familyEvalState.
+   * HISTORIAL DE MODIFICACIONES:
+   *   - 06/12/2026 (Modificación funcional — Etapa 8): Creación inicial.
+   */
+  function resetFamilyEvaluationsState() {
+    familyEvalState.requestSeq += 1;
+    familyEvalState.sessionKey = '';
+    familyEvalState.loading = false;
+    familyEvalState.error = null;
+    familyEvalState.data = null;
+    familyEvalState.selectedTrimester = null;
+    familyEvalState.selectedStudentId = '';
+    familyEvalState.notificationsOpen = false;
+    familyEvalState.downloadingPdf = false;
+    const evalHost = document.getElementById('familyEvaluaciones');
+    if (evalHost) evalHost.innerHTML = '';
+    const notifPanel = document.getElementById('familyNotificationsPanel');
+    if (notifPanel) notifPanel.remove();
+  }
+
+  /**
+   * TÍTULO: Formato legible de fechas de periodo escolar (DD/MM/YYYY)
+   * NOMBRE TÉCNICO: formatEvalPeriodDateShort
+   * FECHA DE CREACIÓN: 06/12/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 06/12/2026
+   *
+   * QUÉ HACE: Convierte una fecha ISO YYYY-MM-DD a formato DD/MM/YYYY sin desfase horario.
+   * PARA QUÉ SIRVE: Mostrar fechas de inicio y fin de cada trimestre en Inicio y Evaluaciones.
+   * POR QUÉ SE CREÓ: Reutilizar visualización consistente de fechas en zona horaria institucional.
+   * PARÁMETROS: @param {string} iso Fecha ISO.
+   * RESULTADO: @return {string} Fecha DD/MM/YYYY o cadena vacía.
+   * DEPENDENCIAS: Ninguna.
+   * HISTORIAL: 06/12/2026 — Creación inicial (Etapa 8).
+   */
+  function formatEvalPeriodDateShort(iso) {
+    const m = String(iso || '').trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (!m) return '';
+    return `${m[3]}/${m[2]}/${m[1]}`;
+  }
+
+  /**
+   * TÍTULO: Formato de promedios numéricos en Evaluaciones del Portal Familiar
+   * NOMBRE TÉCNICO: formatFamilyEvalAvg
+   * FECHA DE CREACIÓN: 06/12/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 06/12/2026
+   *
+   * QUÉ HACE: Formatea un promedio numérico válido a 1 decimal (ej. 9.5) sin alterar la precisión interna.
+   * PARA QUÉ SIRVE: Mostrar promedios trimestrales y anuales de forma clara y legible.
+   * POR QUÉ SE CREÓ: Conservar las reglas de cálculo aprobadas sin introducir redondeos adicionales.
+   * PARÁMETROS: @param {number|null} val Valor numérico del promedio.
+   * RESULTADO: @return {string} Cadena formateada o '—'.
+   * DEPENDENCIAS: Ninguna.
+   * HISTORIAL: 06/12/2026 — Creación inicial (Etapa 8).
+   */
+  function formatFamilyEvalAvg(val) {
+    if (val === null || val === undefined || val === '') return '—';
+    const n = Number(val);
+    if (!Number.isFinite(n)) return '—';
+    return n.toFixed(1);
+  }
+
+  /**
+   * TÍTULO: Carga autenticada de datos de Evaluaciones Trimestrales para el Portal Familiar
+   * NOMBRE TÉCNICO: loadFamilyEvaluationsPortalData
+   * FECHA DE CREACIÓN: 06/12/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 06/12/2026
+   *
+   * QUÉ HACE:
+   *   Solicita al servidor 'getFamilyEvaluationsPortalData' con control de secuencia y validación
+   *   de token de sesión activa para descartar respuestas tardías o de sesiones cerradas.
+   *
+   * PARA QUÉ SIRVE:
+   *   Alimentar Inicio (indicador del trimestre), pestaña Evaluaciones, tabla comparativa anual,
+   *   selector multi-hijo y bandeja de notificaciones internas.
+   *
+   * POR QUÉ SE CREÓ:
+   *   Integrar el contrato 'portal_familiar_eval_v1' con aislamiento estricto en memoria (Etapa 8).
+   *
+   * PARÁMETROS:
+   *   @param {string} [alumnoId] Identificador del hijo autorizado (opcional; el servidor valida y asigna).
+   *   @param {Object} [opts] Opciones ({ preserveTrimester: boolean }).
+   *
+   * RESULTADO:
+   *   @return {Promise<Object|null>} Datos consolidados o null si falló o se descartó.
+   *
+   * DEPENDENCIAS:
+   *   familyServer, ensureModernShell, renderModernOverview, renderModernEvaluaciones.
+   *
+   * HISTORIAL DE MODIFICACIONES:
+   *   - 06/12/2026 (Modificación funcional — Etapa 8): Creación inicial con guardia contra respuestas tardías.
+   */
+  async function loadFamilyEvaluationsPortalData(alumnoId = '', opts = {}) {
+    const activeToken = String(
+      (typeof familySessionToken !== 'undefined' && familySessionToken)
+        ? familySessionToken
+        : (window.__familyDemoActive ? 'demo-session' : '')
+    );
+    if (!activeToken) {
+      resetFamilyEvaluationsState();
+      return null;
+    }
+
+    const reqId = ++familyEvalState.requestSeq;
+    familyEvalState.loading = true;
+    familyEvalState.error = null;
+    familyEvalState.sessionKey = activeToken;
+
+    if (familyActiveTab === 'familyEvaluaciones') {
+      renderModernEvaluaciones();
+    }
+
+    try {
+      const payload = {};
+      if (alumnoId) payload.alumnoId = String(alumnoId);
+      const rawRes = await familyServer('getFamilyEvaluationsPortalData', payload);
+
+      // Guardia estricta contra respuestas tardías tras cambio de sesión o cierre de sesión
+      const currentToken = String(
+        (typeof familySessionToken !== 'undefined' && familySessionToken)
+          ? familySessionToken
+          : (window.__familyDemoActive ? 'demo-session' : '')
+      );
+      if (reqId !== familyEvalState.requestSeq || currentToken !== activeToken) {
+        return null;
+      }
+
+      const data = (rawRes && rawRes.ok === true && rawRes.data) ? rawRes.data : rawRes;
+      if (!data || !data.trimesters || !data.periodsStatus) {
+        throw new Error('No se recibió una respuesta válida de evaluaciones trimestrales.');
+      }
+
+      familyEvalState.data = data;
+      familyEvalState.loading = false;
+      familyEvalState.error = null;
+      familyEvalState.selectedStudentId = String(data.activeStudent?.id || alumnoId || '');
+
+      if (!opts.preserveTrimester || ![1, 2, 3].includes(Number(familyEvalState.selectedTrimester))) {
+        familyEvalState.selectedTrimester = Number(data.currentTrimester) || 1;
+      }
+
+      // Actualizar encabezado (notificaciones, selector multi-hijo, punto de disponibilidad)
+      ensureModernShell();
+      if (familyActiveTab === 'familyOverview') {
+        renderModernOverview();
+      } else if (familyActiveTab === 'familyEvaluaciones') {
+        renderModernEvaluaciones();
+      }
+      return data;
+    } catch (err) {
+      const currentToken = String(
+        (typeof familySessionToken !== 'undefined' && familySessionToken)
+          ? familySessionToken
+          : (window.__familyDemoActive ? 'demo-session' : '')
+      );
+      if (reqId !== familyEvalState.requestSeq || currentToken !== activeToken) {
+        return null;
+      }
+      familyEvalState.loading = false;
+      familyEvalState.error = (err && err.message) ? err.message : 'No fue posible consultar las evaluaciones trimestrales en este momento.';
+      ensureModernShell();
+      if (familyActiveTab === 'familyOverview') {
+        renderModernOverview();
+      } else if (familyActiveTab === 'familyEvaluaciones') {
+        renderModernEvaluaciones();
+      }
+      return null;
+    }
+  }
+
+  /**
+   * TÍTULO: Cambio seguro de hijo autorizado para tutores con múltiples hijos
+   * NOMBRE TÉCNICO: selectAuthorizedFamilyStudent
+   * FECHA DE CREACIÓN: 06/12/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 06/12/2026
+   *
+   * QUÉ HACE: Valida que el ID pertenezca a la lista de hijos autorizados recibida del servidor y recarga Evaluaciones.
+   * PARA QUÉ SIRVE: Permitir a tutores con varios hijos consultar exclusivamente a sus hijos vinculados.
+   * POR QUÉ SE CREÓ: Cumplir la Sección 13 (Prueba 23) de la Etapa 8.
+   * PARÁMETROS: @param {string} studentId ID del hijo autorizado seleccionado.
+   * RESULTADO: @return {Promise<void>}
+   * DEPENDENCIAS: familyEvalState, loadFamilyEvaluationsPortalData.
+   * HISTORIAL: 06/12/2026 — Creación inicial (Etapa 8).
+   */
+  async function selectAuthorizedFamilyStudent(studentId) {
+    const allowed = (familyEvalState.data && Array.isArray(familyEvalState.data.authorizedStudents))
+      ? familyEvalState.data.authorizedStudents
+      : [];
+    const target = allowed.find(s => String(s.id) === String(studentId));
+    if (!target) return;
+    familyEvalState.selectedStudentId = String(target.id);
+    await loadFamilyEvaluationsPortalData(target.id, { preserveTrimester: true });
+  }
+
+  /**
+   * TÍTULO: Construcción del apartado compacto de trimestre actual en Inicio (Sección 3)
+   * NOMBRE TÉCNICO: renderFamilyHomeTrimesterCardHtml
+   * FECHA DE CREACIÓN: 06/12/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 06/12/2026
+   *
+   * QUÉ HACE:
+   *   Renderiza el bloque compacto en la pantalla de Inicio mostrando el trimestre actual
+   *   (ej. «Estamos en el segundo trimestre»), ciclo escolar, estado de T1/T2/T3 (Próximamente,
+   *   En curso, Finalizado), fechas configuradas e indicación separada de publicación.
+   *
+   * PARA QUÉ SIRVE:
+   *   Dar visibilidad inmediata del periodo trimestral actual y acceso rápido a Evaluaciones.
+   *
+   * POR QUÉ SE CREÓ:
+   *   Cumplir la Sección 3 de la Etapa 8 sin rediseñar el resto de Inicio.
+   *
+   * PARÁMETROS: Ninguno.
+   * RESULTADO: @return {string} HTML del bloque compacto.
+   * DEPENDENCIAS: familyEvalState, formatEvalPeriodDateShort, familySvg, escapeHtml.
+   * HISTORIAL: 06/12/2026 — Creación inicial (Etapa 8).
+   */
+  function renderFamilyHomeTrimesterCardHtml() {
+    if (familyEvalState.loading && !familyEvalState.data) {
+      return `
+        <section class="family-eval-home-card is-loading" aria-label="Indicador del trimestre escolar">
+          <div class="family-eval-home-top">
+            <div class="family-eval-home-title-wrap">
+              <span class="family-eval-home-icon">${familySvg('award', 22)}</span>
+              <div>
+                <span class="family-eval-home-eyebrow">Evaluaciones trimestrales</span>
+                <h3 class="family-eval-home-headline">Consultando periodo escolar actual…</h3>
+              </div>
+            </div>
+          </div>
+        </section>
+      `;
+    }
+
+    if (familyEvalState.error && !familyEvalState.data) {
+      return `
+        <section class="family-eval-home-card is-error" aria-label="Indicador del trimestre escolar">
+          <div class="family-eval-home-top">
+            <div class="family-eval-home-title-wrap">
+              <span class="family-eval-home-icon is-warn">${familySvg('alertCircle', 22)}</span>
+              <div>
+                <span class="family-eval-home-eyebrow">Evaluaciones trimestrales</span>
+                <h3 class="family-eval-home-headline">No fue posible consultar el periodo actual</h3>
+                <p class="family-eval-home-sub">${escapeHtml(familyEvalState.error)}</p>
+              </div>
+            </div>
+            <button type="button" class="family-eval-home-cta" data-action="family-eval-retry">
+              ${familySvg('refreshCw', 16)} <span>Reintentar</span>
+            </button>
+          </div>
+        </section>
+      `;
+    }
+
+    const d = familyEvalState.data;
+    if (!d) return '';
+
+    const cycleLabel = d.school?.cycle || d.cicloEscolar || '2026-2027';
+    const currentTrim = Number(d.currentTrimester) || 1;
+    const trimesters = d.trimesters || {};
+    const curPeriod = trimesters[currentTrim] || d.periodsStatus?.[currentTrim] || {};
+    const curStart = formatEvalPeriodDateShort(curPeriod.fechaInicio);
+    const curEnd = formatEvalPeriodDateShort(curPeriod.fechaFin);
+    const curRange = (curStart && curEnd) ? `Del ${curStart} al ${curEnd}` : '';
+
+    const pillsHtml = [1, 2, 3].map(t => {
+      const info = trimesters[t] || d.periodsStatus?.[t] || {};
+      const st = info.periodStatus || 'proximamente';
+      const stLabel = info.periodStatusLabel || (st === 'en_curso' ? 'En curso' : (st === 'finalizado' ? 'Finalizado' : 'Próximamente'));
+      const dStart = formatEvalPeriodDateShort(info.fechaInicio);
+      const dEnd = formatEvalPeriodDateShort(info.fechaFin);
+      const dateText = (dStart && dEnd) ? `${dStart} – ${dEnd}` : 'Fechas por definir';
+      const isPublished = Boolean(info.published);
+      const pubText = isPublished ? 'Informe publicado' : 'Sin publicación';
+
+      return `
+        <button type="button"
+          class="family-eval-home-trim-item is-${escapeHtml(st)} ${t === currentTrim ? 'is-current' : ''}"
+          data-action="family-eval-go"
+          data-trimester="${t}">
+          <div class="family-eval-home-trim-row">
+            <strong>Trimestre ${t}</strong>
+            <span class="family-eval-period-badge is-${escapeHtml(st)}">${escapeHtml(stLabel)}</span>
+          </div>
+          <span class="family-eval-home-trim-dates">${escapeHtml(dateText)}</span>
+          <span class="family-eval-pub-micro ${isPublished ? 'is-published' : 'is-pending'}">${escapeHtml(pubText)}</span>
+        </button>
+      `;
+    }).join('');
+
+    return `
+      <section class="family-eval-home-card" id="familyHomeTrimesterIndicator" aria-label="Indicador del trimestre actual">
+        <div class="family-eval-home-top">
+          <div class="family-eval-home-title-wrap">
+            <span class="family-eval-home-icon">${familySvg('award', 22)}</span>
+            <div>
+              <span class="family-eval-home-eyebrow">Ciclo escolar ${escapeHtml(cycleLabel)}${curRange ? ` · ${escapeHtml(curRange)}` : ''}</span>
+              <h3 class="family-eval-home-headline">${escapeHtml(d.currentTrimesterHeadline || `Estamos en el trimestre ${currentTrim}`)}</h3>
+            </div>
+          </div>
+          <button type="button" class="family-eval-home-cta" data-action="family-eval-go" data-trimester="${currentTrim}">
+            ${familySvg('fileText', 16)} <span>Ver evaluaciones</span>
+          </button>
+        </div>
+        <div class="family-eval-home-trimesters-grid">
+          ${pillsHtml}
+        </div>
+      </section>
+    `;
+  }
+
+  /**
+   * TÍTULO: Renderizado del panel flotante de notificaciones internas de Evaluaciones (Secciones 10 y 11)
+   * NOMBRE TÉCNICO: renderFamilyNotificationsPanelHost
+   * FECHA DE CREACIÓN: 06/12/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 06/12/2026
+   *
+   * QUÉ HACE:
+   *   Inserta o actualiza el cajón/panel accesible de notificaciones de evaluaciones publicadas y
+   *   actualizaciones de informes, mostrando fecha/hora, alumno autorizado, trimestre, versión y
+   *   estado leído o no leído.
+   *
+   * PARA QUÉ SIRVE:
+   *   Permitir al tutor revisar avisos y navegar directamente al informe correspondiente.
+   *
+   * POR QUÉ SE CREÓ:
+   *   Implementar las Secciones 10 y 11 de la Etapa 8 dentro de la estructura existente del Portal Familiar.
+   *
+   * PARÁMETROS: Ninguno.
+   * RESULTADO: {void}
+   * DEPENDENCIAS: familyEvalState, formatCancunDateTime, escapeHtml, familySvg.
+   * HISTORIAL: 06/12/2026 — Creación inicial (Etapa 8).
+   */
+  function renderFamilyNotificationsPanelHost() {
+    const portal = document.getElementById('familyPortal');
+    if (!portal) return;
+
+    let panel = document.getElementById('familyNotificationsPanel');
+    if (!familyEvalState.notificationsOpen) {
+      if (panel) panel.classList.add('hidden-control');
+      return;
+    }
+
+    if (!panel) {
+      panel = document.createElement('aside');
+      panel.id = 'familyNotificationsPanel';
+      panel.className = 'family-notif-panel';
+      panel.setAttribute('role', 'region');
+      panel.setAttribute('aria-label', 'Notificaciones de evaluaciones trimestrales');
+      portal.appendChild(panel);
+    }
+    panel.classList.remove('hidden-control');
+
+    const notifications = (familyEvalState.data && Array.isArray(familyEvalState.data.notifications))
+      ? familyEvalState.data.notifications
+      : [];
+    const unread = notifications.filter(n => !n.leido).length;
+
+    const listHtml = notifications.length
+      ? notifications.map(n => {
+          const formattedDate = n.fechaHora
+            ? formatCancunDateTime(n.fechaHora, { dateStyle: 'medium', timeStyle: 'short' })
+            : 'Reciente';
+          return `
+            <button type="button"
+              class="family-notif-item ${n.leido ? 'is-read' : 'is-unread'}"
+              data-action="family-notif-open"
+              data-notif-id="${escapeHtml(n.id)}"
+              data-student-id="${escapeHtml(n.alumnoId)}"
+              data-trimester="${escapeHtml(String(n.trimestre))}">
+              <div class="family-notif-item-head">
+                <span class="family-notif-status-pill ${n.leido ? 'is-read' : 'is-unread'}">
+                  ${n.leido ? 'Leída' : 'Nueva'}
+                </span>
+                <span class="family-notif-meta-tag">Trimestre ${escapeHtml(String(n.trimestre))} · v${escapeHtml(String(n.versionPublicada || 1))}</span>
+              </div>
+              <strong class="family-notif-item-title">${escapeHtml(n.titulo)}</strong>
+              <p class="family-notif-item-msg">${escapeHtml(n.mensaje)}</p>
+              <div class="family-notif-item-foot">
+                <span>${escapeHtml(n.alumnoNombre || '')}</span>
+                <span>${escapeHtml(formattedDate)}</span>
+              </div>
+            </button>
+          `;
+        }).join('')
+      : `
+        <div class="family-notif-empty">
+          ${familySvg('bell', 26)}
+          <p>No tienes notificaciones de evaluaciones trimestrales por el momento.</p>
+        </div>
+      `;
+
+    panel.innerHTML = `
+      <div class="family-notif-panel-head">
+        <div>
+          <h4>Notificaciones</h4>
+          <span>${unread > 0 ? `${unread} sin leer` : 'Al día'}</span>
+        </div>
+        <button type="button" class="family-notif-close-btn" data-action="family-close-notifications" aria-label="Cerrar notificaciones">✕</button>
+      </div>
+      <div class="family-notif-list">
+        ${listHtml}
+      </div>
+    `;
+  }
+
+  /**
+   * TÍTULO: Apertura de notificación y marcado persistente como leída
+   * NOMBRE TÉCNICO: openFamilyEvaluationNotification
+   * FECHA DE CREACIÓN: 06/12/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 06/12/2026
+   *
+   * QUÉ HACE:
+   *   Marca la notificación como leída mediante 'markFamilyEvalNotificationRead' en servidor,
+   *   cambia al hijo autorizado correspondiente si aplica, selecciona el trimestre indicado,
+   *   cierra la bandeja y navega directamente a la pestaña «Evaluaciones».
+   *
+   * PARA QUÉ SIRVE:
+   *   Cumplir la Sección 10 y 11 de la Etapa 8 (navegación directa y estado leído persistente).
+   *
+   * POR QUÉ SE CREÓ:
+   *   Integrar el flujo completo de lectura de avisos familiares.
+   *
+   * PARÁMETROS:
+   *   @param {string} notifId ID determinista de la notificación.
+   *   @param {string} studentId ID del alumno autorizado.
+   *   @param {number} trimester Trimestre destino (1, 2 o 3).
+   *
+   * RESULTADO: @return {Promise<void>}
+   * DEPENDENCIAS: familyEvalState, familyServer, selectAuthorizedFamilyStudent, showFamilyViewModern.
+   * HISTORIAL: 06/12/2026 — Creación inicial (Etapa 8).
+   */
+  async function openFamilyEvaluationNotification(notifId, studentId, trimester) {
+    const t = Number(trimester) || 1;
+    familyEvalState.notificationsOpen = false;
+    familyEvalState.selectedTrimester = t;
+
+    if (familyEvalState.data && Array.isArray(familyEvalState.data.notifications)) {
+      const target = familyEvalState.data.notifications.find(n => String(n.id) === String(notifId));
+      if (target && !target.leido) {
+        target.leido = true;
+        familyEvalState.data.unreadNotificationsCount = familyEvalState.data.notifications.filter(n => !n.leido).length;
+        try {
+          await familyServer('markFamilyEvalNotificationRead', { notificationId: String(notifId) });
+        } catch (err) {
+          // Conserva la navegación sin bloquear al tutor si hay latencia temporal
+        }
+      }
+    }
+
+    if (studentId && String(studentId) !== String(familyEvalState.selectedStudentId)) {
+      await selectAuthorizedFamilyStudent(studentId);
+      familyEvalState.selectedTrimester = t;
+    }
+
+    ensureModernShell();
+    showFamilyViewModern('familyEvaluaciones', true);
+  }
+
+  /**
+   * TÍTULO: Renderizado de la tabla comparativa anual «Resumen del ciclo escolar» (Sección 8)
+   * NOMBRE TÉCNICO: renderFamilyAnnualComparisonHtml
+   * FECHA DE CREACIÓN: 06/12/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 06/12/2026
+   *
+   * QUÉ HACE:
+   *   Genera la tabla comparativa de los 4 campos formativos a lo largo de T1, T2 y T3,
+   *   mostrando «—» / «Pendiente» en trimestres no publicados (jamás 0) y habilitando el
+   *   promedio anual por campo y promedio general del ciclo únicamente con los 3 trimestres publicados.
+   *
+   * PARA QUÉ SIRVE:
+   *   Permitir a los tutores consultar la evolución del ciclo escolar completo de forma clara.
+   *
+   * POR QUÉ SE CREÓ:
+   *   Cumplir la Sección 8 (Pruebas 12 y 13) de la Etapa 8.
+   *
+   * PARÁMETROS:
+   *   @param {Object} annual Objeto annualComparison provisto por el servidor.
+   *   @param {string} cycleLabel Etiqueta del ciclo escolar.
+   *
+   * RESULTADO: @return {string} HTML de la tabla comparativa.
+   * DEPENDENCIAS: formatFamilyEvalAvg, escapeHtml.
+   * HISTORIAL: 06/12/2026 — Creación inicial (Etapa 8).
+   */
+  function renderFamilyAnnualComparisonHtml(annual, cycleLabel) {
+    if (!annual || !Array.isArray(annual.rows)) return '';
+    const allThree = Boolean(annual.allThreePublished);
+    const promTrim = annual.promedioGeneralTrimestre || {};
+
+    const renderGradeCell = (val, isAvg = false) => {
+      if (val === null || val === undefined || val === '') {
+        return `<span class="family-eval-cell-pending" title="Pendiente de publicación">— <small>Pendiente</small></span>`;
+      }
+      const text = isAvg ? formatFamilyEvalAvg(val) : String(Number(val));
+      return `<strong class="family-eval-cell-grade">${escapeHtml(text)}</strong>`;
+    };
+
+    return `
+      <section class="family-eval-section-card family-eval-annual-card" id="familyEvalAnnualSummary" aria-label="Resumen del ciclo escolar">
+        <div class="family-eval-section-head">
+          <div>
+            <h3>Resumen del ciclo escolar</h3>
+            <p>Comparativa de calificaciones oficiales publicadas · Ciclo ${escapeHtml(cycleLabel)}</p>
+          </div>
+          <span class="family-eval-annual-status ${allThree ? 'is-complete' : 'is-partial'}">
+            ${allThree ? 'Ciclo completo (3 de 3 trimestres)' : `${Number(annual.publishedTrimestersCount || 0)} de 3 trimestres publicados`}
+          </span>
+        </div>
+
+        <div class="family-eval-table-wrap">
+          <table class="family-eval-annual-table">
+            <thead>
+              <tr>
+                <th scope="col">Campo formativo</th>
+                <th scope="col">Trimestre 1</th>
+                <th scope="col">Trimestre 2</th>
+                <th scope="col">Trimestre 3</th>
+                <th scope="col">Promedio anual</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${annual.rows.map(row => `
+                <tr>
+                  <td class="col-field" data-label="Campo formativo">${escapeHtml(row.campoFormativo)}</td>
+                  <td data-label="Trimestre 1">${renderGradeCell(row.t1, false)}</td>
+                  <td data-label="Trimestre 2">${renderGradeCell(row.t2, false)}</td>
+                  <td data-label="Trimestre 3">${renderGradeCell(row.t3, false)}</td>
+                  <td class="col-annual" data-label="Promedio anual">${allThree ? renderGradeCell(row.promedioAnualOficial, true) : `<span class="family-eval-cell-pending">— <small>Pendiente</small></span>`}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+            <tfoot>
+              <tr class="family-eval-annual-total-row">
+                <th scope="row" data-label="Concepto">Promedio general del ciclo escolar</th>
+                <td data-label="Trimestre 1">${renderGradeCell(promTrim[1], true)}</td>
+                <td data-label="Trimestre 2">${renderGradeCell(promTrim[2], true)}</td>
+                <td data-label="Trimestre 3">${renderGradeCell(promTrim[3], true)}</td>
+                <td class="col-annual-total" data-label="Promedio del ciclo">
+                  ${allThree && annual.promedioGeneralCicloOficial !== null
+                    ? `<strong class="family-eval-cycle-avg-pill">${escapeHtml(formatFamilyEvalAvg(annual.promedioGeneralCicloOficial))}</strong>`
+                    : `<span class="family-eval-cell-pending">— <small>Pendiente</small></span>`}
+                </td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+
+        ${!allThree ? `
+          <p class="family-eval-annual-note">
+            El promedio anual por campo y el promedio general del ciclo escolar estarán disponibles únicamente cuando los tres trimestres hayan sido publicados.
+          </p>
+        ` : ''}
+      </section>
+    `;
+  }
+
+  /**
+   * TÍTULO: Renderizado principal de la nueva pestaña «Evaluaciones» (Secciones 4 a 8)
+   * NOMBRE TÉCNICO: renderModernEvaluaciones
+   * FECHA DE CREACIÓN: 06/12/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 06/12/2026
+   *
+   * QUÉ HACE:
+   *   Construye la vista completa de Evaluaciones Trimestrales para el tutor:
+   *   - Selector de Trimestre 1, Trimestre 2 y Trimestre 3 con indicación de informes disponibles.
+   *   - Mensajes exactos cuando un trimestre está finalizado sin publicación, en curso sin
+   *     publicación o todavía no iniciado (jamás muestra ceros ni datos ficticios).
+   *   - Informe publicado: datos autorizados del alumno, fecha/versión de publicación, botón
+   *     «Descargar informe», 4 calificaciones oficiales + promedio general destacado, 23 indicadores
+   *     en 4 secciones con semáforo accesible y leyenda visible, y 3 mensajes íntegros del docente.
+   *   - Tabla comparativa «Resumen del ciclo escolar».
+   *
+   * PARA QUÉ SIRVE:
+   *   Permitir a los tutores consultar exclusivamente la información oficial publicada de sus hijos.
+   *
+   * POR QUÉ SE CREÓ:
+   *   Cumplir las Secciones 4, 5, 6, 7, 8, 9 y 14 de la Etapa 8.
+   *
+   * PARÁMETROS: Ninguno.
+   * RESULTADO: {void}
+   * DEPENDENCIAS:
+   *   familyEvalState, FAMILY_EVAL_FIELDS, FAMILY_EVAL_SECTIONS, FAMILY_EVAL_INDICATORS,
+   *   FAMILY_EVAL_LEVELS, renderFamilyAnnualComparisonHtml, formatCancunDateTime, familySvg.
+   *
+   * HISTORIAL DE MODIFICACIONES:
+   *   - 06/12/2026 (Modificación funcional — Etapa 8): Creación inicial.
+   */
+  function renderModernEvaluaciones() {
+    const host = $('#familyEvaluaciones');
+    if (!host) return;
+    host.className = 'family-view family-eval-view' + (familyActiveTab === 'familyEvaluaciones' ? ' active' : '');
+
+    if (familyEvalState.loading && !familyEvalState.data) {
+      host.innerHTML = `
+        <div class="family-eval-state-box">
+          <div class="family-eval-spinner" aria-hidden="true"></div>
+          <h3>Cargando evaluaciones trimestrales…</h3>
+          <p>Verificando informes oficiales publicados para tu cuenta familiar.</p>
+        </div>
+      `;
+      return;
+    }
+
+    if (familyEvalState.error && !familyEvalState.data) {
+      host.innerHTML = `
+        <div class="family-eval-state-box is-error" role="alert">
+          <span class="family-eval-state-icon is-error">${familySvg('alertCircle', 32)}</span>
+          <h3>No fue posible consultar las evaluaciones</h3>
+          <p>${escapeHtml(familyEvalState.error)}</p>
+          <button type="button" class="family-btn-solid-teal" data-action="family-eval-retry">
+            ${familySvg('refreshCw', 16)} <span>Reintentar</span>
+          </button>
+        </div>
+      `;
+      return;
+    }
+
+    const data = familyEvalState.data;
+    if (!data) {
+      host.innerHTML = `
+        <div class="family-eval-state-box">
+          <span class="family-eval-state-icon">${familySvg('award', 32)}</span>
+          <h3>Evaluaciones trimestrales</h3>
+          <p>Inicia sesión o presiona actualizar para consultar los informes publicados.</p>
+          <button type="button" class="family-btn-solid-teal" data-action="family-eval-retry">
+            ${familySvg('refreshCw', 16)} <span>Actualizar</span>
+          </button>
+        </div>
+      `;
+      return;
+    }
+
+    const activeT = [1, 2, 3].includes(Number(familyEvalState.selectedTrimester))
+      ? Number(familyEvalState.selectedTrimester)
+      : (Number(data.currentTrimester) || 1);
+    familyEvalState.selectedTrimester = activeT;
+
+    const student = data.activeStudent || familyPortalData?.student || {};
+    const school = data.school || familyPortalData?.school || {};
+    const cycleLabel = school.cycle || data.cicloEscolar || '2026-2027';
+    const groupLabel = school.group || data.grupo || '4.º A';
+    const trimData = (data.trimesters && data.trimesters[activeT]) ? data.trimesters[activeT] : null;
+    const report = trimData && trimData.published ? trimData.report : null;
+
+    const priorPublishedNotice = [1, 2, 3]
+      .filter(t => t !== activeT && data.trimesters?.[t]?.published)
+      .map(t => `<button type="button" class="family-eval-quick-pill" data-action="family-eval-select-trimester" data-trimester="${t}">Consultar Trimestre ${t} disponible</button>`)
+      .join('');
+
+    const trimesterSelectorHtml = `
+      <div class="family-eval-trimester-tabs" role="tablist" aria-label="Seleccionar trimestre">
+        ${[1, 2, 3].map(t => {
+          const tInfo = data.trimesters?.[t] || {};
+          const isSelected = (t === activeT);
+          const isPub = Boolean(tInfo.published);
+          const pStatus = tInfo.periodStatus || 'proximamente';
+          const pLabel = tInfo.periodStatusLabel || '';
+          return `
+            <button type="button"
+              role="tab"
+              aria-selected="${isSelected ? 'true' : 'false'}"
+              class="family-eval-trim-tab ${isSelected ? 'active' : ''} ${isPub ? 'has-report' : ''}"
+              data-action="family-eval-select-trimester"
+              data-trimester="${t}">
+              <span class="family-eval-trim-tab-title">Trimestre ${t}</span>
+              <span class="family-eval-trim-tab-meta">
+                <span class="family-eval-trim-dot is-${escapeHtml(pStatus)}" aria-hidden="true"></span>
+                <span>${escapeHtml(isPub ? 'Disponible' : pLabel)}</span>
+              </span>
+            </button>
+          `;
+        }).join('')}
+      </div>
+    `;
+
+    let bodyHtml = '';
+
+    if (!report) {
+      const pStatus = trimData?.periodStatus || 'proximamente';
+      const pStatusLabel = trimData?.periodStatusLabel || 'Próximamente';
+      const startStr = formatEvalPeriodDateShort(trimData?.fechaInicio);
+      const endStr = formatEvalPeriodDateShort(trimData?.fechaFin);
+      const datesLabel = (startStr && endStr) ? `Periodo escolar: del ${startStr} al ${endStr}` : '';
+      let exactMsg = trimData?.emptyMessage || '';
+      if (!exactMsg) {
+        if (pStatus === 'finalizado') {
+          exactMsg = 'El trimestre ha finalizado. Las evaluaciones estarán disponibles cuando el docente publique los informes';
+        } else if (pStatus === 'en_curso') {
+          exactMsg = 'Estamos trabajando en las evaluaciones de este trimestre. Podrás consultar los resultados cuando sean publicados';
+        } else {
+          exactMsg = 'Este trimestre aún no ha iniciado';
+        }
+      }
+
+      bodyHtml = `
+        <section class="family-eval-empty-card is-${escapeHtml(pStatus)}" id="familyEvalEmptyState" aria-live="polite">
+          <div class="family-eval-empty-badges">
+            <span class="family-eval-period-badge is-${escapeHtml(pStatus)}">Periodo: ${escapeHtml(pStatusLabel)}</span>
+            <span class="family-eval-pub-badge is-pending">Informe: Sin publicación</span>
+          </div>
+          <span class="family-eval-state-icon">${familySvg(pStatus === 'finalizado' ? 'clock' : 'calendarDays', 34)}</span>
+          <h3>Trimestre ${activeT}</h3>
+          <p class="family-eval-empty-message">${escapeHtml(exactMsg)}</p>
+          ${datesLabel ? `<p class="family-eval-empty-dates">${escapeHtml(datesLabel)}</p>` : ''}
+          ${priorPublishedNotice ? `<div class="family-eval-quick-links">${priorPublishedNotice}</div>` : ''}
+        </section>
+      `;
+    } else {
+      const pubMeta = report.publicacion || {};
+      const pubDateText = pubMeta.publicadoEn
+        ? formatCancunDateTime(pubMeta.publicadoEn, { dateStyle: 'medium', timeStyle: 'short' })
+        : '—';
+      const pubVersion = Number(pubMeta.versionPublicada || 1);
+      const califs = report.calificaciones || {};
+      const avgOficial = report.promedioGeneral ? report.promedioGeneral.oficial : null;
+      const indicatorsMap = report.desempenoIntegral?.indicadores || {};
+      const messages = Array.isArray(report.mensajesFamiliares) ? report.mensajesFamiliares : [];
+
+      bodyHtml = `
+        <!-- Encabezado del informe publicado -->
+        <section class="family-eval-report-banner" id="familyEvalPublishedHeader">
+          <div class="family-eval-banner-main">
+            <div class="family-eval-banner-pills">
+              <span class="family-eval-pub-badge is-published">✓ Publicado</span>
+              <span class="family-eval-version-pill">Versión v${escapeHtml(String(pubVersion))}</span>
+              <span class="family-eval-period-badge is-${escapeHtml(trimData?.periodStatus || 'finalizado')}">Periodo: ${escapeHtml(trimData?.periodStatusLabel || '')}</span>
+            </div>
+            <h3 class="family-eval-student-name">${escapeHtml(student.name || 'Alumno(a)')}</h3>
+            <p class="family-eval-meta-line">
+              <strong>Grado y grupo:</strong> ${escapeHtml(groupLabel)}
+              <span>·</span>
+              <strong>Ciclo escolar:</strong> ${escapeHtml(cycleLabel)}
+              <span>·</span>
+              <strong>Trimestre ${activeT}</strong>
+            </p>
+            <p class="family-eval-pub-date">Fecha de publicación: ${escapeHtml(pubDateText)}</p>
+          </div>
+          <div class="family-eval-banner-actions">
+            <button type="button"
+              class="family-btn-download-pdf"
+              data-action="family-download-eval-pdf"
+              data-student-id="${escapeHtml(student.id || '')}"
+              data-trimester="${activeT}"
+              ${familyEvalState.downloadingPdf ? 'disabled' : ''}>
+              ${familySvg('download', 18)}
+              <span>${familyEvalState.downloadingPdf ? 'Generando PDF…' : 'Descargar informe'}</span>
+            </button>
+          </div>
+        </section>
+
+        <!-- 1. Calificaciones por campo formativo + Promedio general -->
+        <section class="family-eval-section-card" id="familyEvalGradesSection" aria-label="Calificaciones por campo formativo">
+          <div class="family-eval-section-head">
+            <div>
+              <h3>Calificaciones por campo formativo</h3>
+              <p>Calificaciones oficiales publicadas para el Trimestre ${activeT}</p>
+            </div>
+          </div>
+
+          <div class="family-eval-grades-layout">
+            <div class="family-eval-fields-grid">
+              ${FAMILY_EVAL_FIELDS.map(f => {
+                const cObj = califs[f.key];
+                const gradeVal = (cObj && cObj.calificacionOficial !== null && cObj.calificacionOficial !== undefined)
+                  ? String(Number(cObj.calificacionOficial))
+                  : '—';
+                const numVal = Number(gradeVal);
+                const tone = Number.isFinite(numVal)
+                  ? (numVal >= 9 ? 'is-high' : (numVal >= 7 ? 'is-mid' : 'is-low'))
+                  : 'is-neutral';
+                return `
+                  <article class="family-eval-field-card ${tone}">
+                    <div class="family-eval-field-info">
+                      <span class="family-field-icon-wrap ${f.iconClass}">${familySvg(f.icon, 22)}</span>
+                      <h4>${escapeHtml(f.key)}</h4>
+                    </div>
+                    <strong class="family-eval-grade-number" aria-label="Calificación ${escapeHtml(gradeVal)}">${escapeHtml(gradeVal)}</strong>
+                  </article>
+                `;
+              }).join('')}
+            </div>
+
+            <aside class="family-eval-average-box" aria-label="Promedio general del trimestre">
+              <span class="family-eval-average-label">PROMEDIO GENERAL</span>
+              <strong class="family-eval-average-value">${escapeHtml(formatFamilyEvalAvg(avgOficial))}</strong>
+              <span class="family-eval-average-sub">Trimestre ${activeT} · 4 campos formativos</span>
+            </aside>
+          </div>
+        </section>
+
+        <!-- 2. Desempeño integral (23 indicadores en 4 secciones con semáforo accesible) -->
+        <section class="family-eval-section-card" id="familyEvalIndicatorsSection" aria-label="Desempeño integral">
+          <div class="family-eval-section-head">
+            <div>
+              <h3>Desempeño integral</h3>
+              <p>23 indicadores de seguimiento formativo (solo consulta)</p>
+            </div>
+          </div>
+
+          <div class="family-eval-legend" role="note" aria-label="Leyenda del semáforo de desempeño">
+            <span class="family-eval-legend-title">Escala de valoración:</span>
+            ${['E', 'B', 'R', 'A'].map(code => {
+              const lv = FAMILY_EVAL_LEVELS[code];
+              return `
+                <span class="family-eval-level-chip ${lv.cssClass}">
+                  <strong>${lv.code}</strong>
+                  <span>${escapeHtml(lv.label)}</span>
+                </span>
+              `;
+            }).join('')}
+          </div>
+
+          <div class="family-eval-indicators-groups">
+            ${FAMILY_EVAL_SECTIONS.map(sec => {
+              const secIndicators = FAMILY_EVAL_INDICATORS.filter(ind => ind.categoria === sec.id);
+              return `
+                <div class="family-eval-ind-group">
+                  <div class="family-eval-ind-group-head">
+                    <h4>${escapeHtml(sec.title)}</h4>
+                    <span>${secIndicators.length} indicadores</span>
+                  </div>
+                  <ul class="family-eval-ind-list">
+                    ${secIndicators.map(ind => {
+                      const code = String(indicatorsMap[ind.id] || '').toUpperCase();
+                      const lv = FAMILY_EVAL_LEVELS[code] || null;
+                      return `
+                        <li class="family-eval-ind-row">
+                          <span class="family-eval-ind-name">
+                            <span class="family-eval-ind-num">${ind.numero}.</span>
+                            ${escapeHtml(ind.nombre)}
+                          </span>
+                          ${lv
+                            ? `<span class="family-eval-level-badge ${lv.cssClass}" aria-label="${escapeHtml(ind.nombre)}: ${lv.code} - ${escapeHtml(lv.label)}"><strong>${lv.code}</strong><span>${escapeHtml(lv.label)}</span></span>`
+                            : `<span class="family-eval-level-badge is-empty">Sin valoración</span>`}
+                        </li>
+                      `;
+                    }).join('')}
+                  </ul>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </section>
+
+        <!-- 3. Mensajes del docente (3 mensajes íntegros) -->
+        <section class="family-eval-section-card" id="familyEvalMessagesSection" aria-label="Mensajes del docente">
+          <div class="family-eval-section-head">
+            <div>
+              <h3>Mensajes del docente</h3>
+              <p>Observaciones y recomendaciones publicadas para el acompañamiento en casa</p>
+            </div>
+          </div>
+
+          <div class="family-eval-messages-list">
+            ${[0, 1, 2].map(idx => {
+              const txt = String(messages[idx] || '');
+              return `
+                <article class="family-eval-message-card">
+                  <div class="family-eval-message-head">
+                    <span class="family-eval-message-badge">Mensaje ${idx + 1}</span>
+                  </div>
+                  <p class="family-eval-message-body">${escapeHtml(txt)}</p>
+                </article>
+              `;
+            }).join('')}
+          </div>
+        </section>
+
+        <div class="family-eval-official-disclaimer" role="note">
+          ${familySvg('alertCircle', 18)}
+          <span>${escapeHtml(FAMILY_EVAL_DISCLAIMER)}</span>
+        </div>
+      `;
+    }
+
+    const annualHtml = renderFamilyAnnualComparisonHtml(data.annualComparison, cycleLabel);
+
+    host.innerHTML = `
+      <div class="family-eval-container">
+        <div class="family-eval-page-header">
+          <div>
+            <h2>Evaluaciones trimestrales</h2>
+            <p>Consulta los informes oficiales publicados por trimestre · Ciclo escolar ${escapeHtml(cycleLabel)}</p>
+          </div>
+          ${familyEvalState.error ? `<span class="family-eval-inline-warn">${escapeHtml(familyEvalState.error)}</span>` : ''}
+        </div>
+
+        ${trimesterSelectorHtml}
+        ${bodyHtml}
+        ${annualHtml}
+      </div>
+    `;
+  }
+
+  // ========================================================================
+  // GENERADOR LOCAL PURO DE PDF 1.4 INSTITUCIONAL (CERO DEPENDENCIAS EXTERNAS)
+  // ========================================================================
+
+  /**
+   * TÍTULO: Codificación segura de texto español en WinAnsi para cadenas PDF 1.4
+   * NOMBRE TÉCNICO: encodePdfWinAnsiLiteral
+   * FECHA DE CREACIÓN: 06/12/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 06/12/2026
+   *
+   * QUÉ HACE:
+   *   Convierte texto Unicode en español a literales escapados compatibles con /WinAnsiEncoding
+   *   en PDF 1.4 usando secuencias octales para caracteres acentuados y puntuación tipográfica.
+   *
+   * PARA QUÉ SIRVE:
+   *   Asegurar que acentos (áéíóúñÁÉÍÓÚÑ), signos (¡¿°º) y comillas («») se impriman sin errores.
+   *
+   * POR QUÉ SE CREÓ:
+   *   Evitar dependencias externas o servicios en la nube para generar PDFs con datos de alumnos.
+   *
+   * PARÁMETROS: @param {string} str Cadena de entrada.
+   * RESULTADO: @return {string} Cadena lista para envolver entre paréntesis PDF '(...)'.
+   * DEPENDENCIAS: Ninguna.
+   * HISTORIAL: 06/12/2026 — Creación inicial (Etapa 8).
+   */
+  function encodePdfWinAnsiLiteral(str) {
+    const specialMap = {
+      0x2013: 0x96, // en-dash –
+      0x2014: 0x97, // em-dash —
+      0x2018: 0x91, // ‘
+      0x2019: 0x92, // ’
+      0x201C: 0x93, // “
+      0x201D: 0x94, // ”
+      0x2022: 0x95, // •
+      0x2026: 0x85, // …
+      0x20AC: 0x80  // €
+    };
+    const input = String(str === null || str === undefined ? '' : str);
+    let out = '';
+    for (let i = 0; i < input.length; i++) {
+      const code = input.charCodeAt(i);
+      if (code === 0x5C) { out += '\\\\'; continue; }
+      if (code === 0x28) { out += '\\('; continue; }
+      if (code === 0x29) { out += '\\)'; continue; }
+      if (code >= 0x20 && code <= 0x7E) {
+        out += input.charAt(i);
+      } else if (code >= 0xA0 && code <= 0xFF) {
+        out += '\\' + code.toString(8).padStart(3, '0');
+      } else if (specialMap[code]) {
+        out += '\\' + specialMap[code].toString(8).padStart(3, '0');
+      } else if (code === 0x09) {
+        out += '  ';
+      } else {
+        out += ' ';
+      }
+    }
+    return out;
+  }
+
+  /**
+   * TÍTULO: Ajuste de líneas de texto para PDF conservando saltos de línea autorizados
+   * NOMBRE TÉCNICO: wrapPdfParagraphLines
+   * FECHA DE CREACIÓN: 06/12/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 06/12/2026
+   *
+   * QUÉ HACE: Divide un texto en líneas respetando saltos explícitos (\n) y un máximo de caracteres por línea.
+   * PARA QUÉ SIRVE: Renderizar los 3 mensajes familiares íntegros sin truncar ni desbordar márgenes del PDF.
+   * POR QUÉ SE CREÓ: Cumplir las Secciones 7 y 9 de la Etapa 8.
+   * PARÁMETROS: @param {string} text Texto original. @param {number} maxChars Ancho máximo por línea.
+   * RESULTADO: @return {Array<string>} Arreglo de líneas ajustadas.
+   * DEPENDENCIAS: Ninguna.
+   * HISTORIAL: 06/12/2026 — Creación inicial (Etapa 8).
+   */
+  function wrapPdfParagraphLines(text, maxChars = 92) {
+    const raw = String(text || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+    const paragraphs = raw.split('\n');
+    const lines = [];
+    paragraphs.forEach(para => {
+      if (!para.trim()) {
+        lines.push('');
+        return;
+      }
+      const words = para.split(/\s+/);
+      let current = '';
+      words.forEach(word => {
+        if (!current) {
+          current = word;
+        } else if ((current.length + 1 + word.length) <= maxChars) {
+          current += ' ' + word;
+        } else {
+          lines.push(current);
+          current = word;
+        }
+      });
+      if (current) lines.push(current);
+    });
+    return lines.length ? lines : [''];
+  }
+
+  /**
+   * TÍTULO: Generador binario local de PDF 1.4 para el informe trimestral oficial del Portal Familiar
+   * NOMBRE TÉCNICO: buildFamilyEvaluationPdfBytes
+   * FECHA DE CREACIÓN: 06/12/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 06/12/2026
+   *
+   * QUÉ HACE:
+   *   Construye en memoria (100% en el navegador, sin librerías ni servidores externos) un archivo
+   *   PDF 1.4 válido en tamaño Carta (612x792 pt) a partir de la versión publicada verificada por el
+   *   servidor, incluyendo encabezado institucional, datos autorizados del alumno, 4 calificaciones
+   *   oficiales, promedio general, los 23 indicadores de desempeño integral con semáforo y leyenda,
+   *   los 3 mensajes familiares íntegros, fecha y versión de publicación y la leyenda obligatoria.
+   *
+   * PARA QUÉ SIRVE:
+   *   Habilitar la descarga directa e inmediata del informe trimestral en PDF legible en celular e impresión.
+   *
+   * POR QUÉ SE CREÓ:
+   *   Cumplir estrictamente la Sección 9 de la Etapa 8 sin dependencias externas ni enlaces públicos.
+   *
+   * PARÁMETROS:
+   *   @param {Object} pdfPayload { school, student, report, leyendaOficial, generadoEn }
+   *
+   * RESULTADO:
+   *   @return {Uint8Array} Bytes binarios del documento PDF 1.4 listo para descargar como Blob.
+   *
+   * DEPENDENCIAS:
+   *   encodePdfWinAnsiLiteral, wrapPdfParagraphLines, FAMILY_EVAL_FIELDS, FAMILY_EVAL_SECTIONS,
+   *   FAMILY_EVAL_INDICATORS, FAMILY_EVAL_LEVELS, FAMILY_EVAL_DISCLAIMER, formatCancunDateTime.
+   *
+   * HISTORIAL DE MODIFICACIONES:
+   *   - 06/12/2026 (Modificación funcional — Etapa 8): Creación inicial del generador PDF 1.4 puro.
+   */
+  function buildFamilyEvaluationPdfBytes(pdfPayload) {
+    if (!pdfPayload || !pdfPayload.report) {
+      throw new Error('No hay datos de informe publicado para construir el PDF.');
+    }
+    const school = pdfPayload.school || {};
+    const student = pdfPayload.student || {};
+    const report = pdfPayload.report;
+    const pub = report.publicacion || {};
+    const califs = report.calificaciones || {};
+    const indicators = report.desempenoIntegral?.indicadores || {};
+    const messages = Array.isArray(report.mensajesFamiliares) ? report.mensajesFamiliares : [];
+    const disclaimer = pdfPayload.leyendaOficial || FAMILY_EVAL_DISCLAIMER;
+
+    const schoolName = school.name || 'Escuela Primaria Francisco Hoil Torres T.V.';
+    const cct = school.cct || '23DPR0136V';
+    const shift = school.shift || 'Turno vespertino';
+    const groupLabel = school.group || report.grupo || '4.º A';
+    const cycleLabel = school.cycle || report.cicloEscolar || '2026-2027';
+    const trimester = Number(report.trimestre) || 1;
+    const pubVer = Number(pub.versionPublicada || 1);
+    const pubDateStr = pub.publicadoEn
+      ? formatCancunDateTime(pub.publicadoEn, { dateStyle: 'medium', timeStyle: 'short' })
+      : '—';
+    const avgStr = formatFamilyEvalAvg(report.promedioGeneral?.oficial);
+
+    const PAGE_W = 612;
+    const PAGE_H = 792;
+    const M = 34;
+    const CONTENT_W = PAGE_W - (M * 2);
+
+    const pages = [];
+    let cmds = [];
+
+    const startNewPage = () => {
+      if (cmds.length) pages.push(cmds.join('\n'));
+      cmds = [];
+    };
+
+    const setFill = (r, g, b) => cmds.push(`${r.toFixed(3)} ${g.toFixed(3)} ${b.toFixed(3)} rg`);
+    const setStroke = (r, g, b) => cmds.push(`${r.toFixed(3)} ${g.toFixed(3)} ${b.toFixed(3)} RG`);
+    const drawRect = (x, yBottom, w, h, mode = 'f') => cmds.push(`${x.toFixed(1)} ${yBottom.toFixed(1)} ${w.toFixed(1)} ${h.toFixed(1)} re ${mode}`);
+    const drawLine = (x1, y1, x2, y2, width = 0.6) => {
+      cmds.push(`${width.toFixed(2)} w ${x1.toFixed(1)} ${y1.toFixed(1)} m ${x2.toFixed(1)} ${y2.toFixed(1)} l S`);
+    };
+    const drawText = (x, y, text, size = 9, bold = false, rgb = [0.06, 0.14, 0.25]) => {
+      setFill(rgb[0], rgb[1], rgb[2]);
+      cmds.push(`BT /${bold ? 'F2' : 'F1'} ${size.toFixed(1)} Tf 1 0 0 1 ${x.toFixed(1)} ${y.toFixed(1)} Tm (${encodePdfWinAnsiLiteral(text)}) Tj ET`);
+    };
+
+    // ==================== PÁGINA 1 ====================
+    let y = PAGE_H - M;
+
+    // 1. Encabezado institucional
+    const headerH = 54;
+    setFill(0.043, 0.192, 0.365); // #0b315d
+    drawRect(M, y - headerH, CONTENT_W, headerH, 'f');
+    setFill(0.059, 0.463, 0.431); // #0f766e acento inferior
+    drawRect(M, y - headerH, CONTENT_W, 5, 'f');
+
+    drawText(M + 14, y - 20, schoolName, 12.5, true, [1, 1, 1]);
+    drawText(M + 14, y - 34, `C.C.T. ${cct}  ·  ${shift}  ·  Ciclo escolar ${cycleLabel}`, 8.5, false, [0.85, 0.93, 0.96]);
+    drawText(M + 14, y - 46, 'INFORME TRIMESTRAL DE EVALUACIÓN Y DESEMPEÑO INTEGRAL', 8.0, true, [0.70, 0.96, 0.92]);
+
+    // Distintivo derecho del trimestre
+    setFill(0.08, 0.33, 0.50);
+    drawRect(PAGE_W - M - 108, y - 42, 96, 30, 'f');
+    drawText(PAGE_W - M - 96, y - 24, `TRIMESTRE ${trimester}`, 10, true, [1, 1, 1]);
+    drawText(PAGE_W - M - 96, y - 36, `Versión v${pubVer}`, 8, false, [0.85, 0.96, 0.95]);
+
+    y -= (headerH + 10);
+
+    // 2. Ficha de datos autorizados del alumno y publicación
+    const metaH = 44;
+    setFill(0.953, 0.969, 0.984);
+    setStroke(0.80, 0.85, 0.90);
+    cmds.push('0.7 w');
+    drawRect(M, y - metaH, CONTENT_W, metaH, 'B');
+
+    drawText(M + 10, y - 15, 'ALUMNO(A):', 7.5, true, [0.35, 0.45, 0.55]);
+    drawText(M + 62, y - 15, String(student.name || 'Alumno autorizado'), 9.5, true, [0.04, 0.15, 0.28]);
+    drawText(M + 360, y - 15, 'GRADO Y GRUPO:', 7.5, true, [0.35, 0.45, 0.55]);
+    drawText(M + 432, y - 15, `${groupLabel}${student.numeroLista ? `  ·  Lista #${student.numeroLista}` : ''}`, 9, true, [0.04, 0.15, 0.28]);
+
+    drawText(M + 10, y - 32, 'ESTADO:', 7.5, true, [0.35, 0.45, 0.55]);
+    drawText(M + 52, y - 32, `Publicado (v${pubVer})`, 8.5, true, [0.08, 0.48, 0.24]);
+    drawText(M + 165, y - 32, 'FECHA DE PUBLICACIÓN:', 7.5, true, [0.35, 0.45, 0.55]);
+    drawText(M + 266, y - 32, pubDateStr, 8.5, false, [0.12, 0.20, 0.30]);
+    drawText(M + 420, y - 32, 'CICLO:', 7.5, true, [0.35, 0.45, 0.55]);
+    drawText(M + 452, y - 32, cycleLabel, 8.5, true, [0.04, 0.15, 0.28]);
+
+    y -= (metaH + 12);
+
+    // 3. Calificaciones por campo formativo + Promedio general
+    setFill(0.043, 0.192, 0.365);
+    drawRect(M, y - 16, CONTENT_W, 16, 'f');
+    drawText(M + 8, y - 11.5, '1. CALIFICACIONES OFICIALES POR CAMPO FORMATIVO', 8.5, true, [1, 1, 1]);
+    y -= 20;
+
+    const gradesTableW = CONTENT_W - 134;
+    const rowH = 19;
+    const avgBoxH = rowH * 4;
+
+    FAMILY_EVAL_FIELDS.forEach((f, idx) => {
+      const rY = y - ((idx + 1) * rowH);
+      setFill(idx % 2 === 0 ? 1 : 0.97, idx % 2 === 0 ? 1 : 0.985, idx % 2 === 0 ? 1 : 0.995);
+      setStroke(0.84, 0.88, 0.92);
+      cmds.push('0.5 w');
+      drawRect(M, rY, gradesTableW, rowH, 'B');
+      drawText(M + 10, rY + 6, f.key, 9, false, [0.08, 0.16, 0.26]);
+
+      const cObj = califs[f.key];
+      const gVal = (cObj && cObj.calificacionOficial !== null && cObj.calificacionOficial !== undefined)
+        ? String(Number(cObj.calificacionOficial))
+        : '—';
+      drawText(M + gradesTableW - 32, rY + 6, gVal, 10.5, true, [0.043, 0.192, 0.365]);
+    });
+
+    // Caja destacada de Promedio general
+    const avgX = M + gradesTableW + 10;
+    const avgW = 124;
+    setFill(0.91, 0.975, 0.968);
+    setStroke(0.059, 0.463, 0.431);
+    cmds.push('1.0 w');
+    drawRect(avgX, y - avgBoxH, avgW, avgBoxH, 'B');
+    drawText(avgX + 16, y - 18, 'PROMEDIO GENERAL', 8, true, [0.059, 0.463, 0.431]);
+    drawText(avgX + 41, y - 47, avgStr, 22, true, [0.043, 0.192, 0.365]);
+    drawText(avgX + 20, y - 64, `Trimestre ${trimester} · 4 campos`, 7.5, false, [0.30, 0.42, 0.50]);
+
+    y -= (avgBoxH + 12);
+
+    // 4. Desempeño integral (23 indicadores en 2 columnas ordenadas + leyenda)
+    setFill(0.043, 0.192, 0.365);
+    drawRect(M, y - 16, CONTENT_W, 16, 'f');
+    drawText(M + 8, y - 11.5, '2. DESEMPEÑO INTEGRAL (23 INDICADORES)', 8.5, true, [1, 1, 1]);
+    y -= 20;
+
+    // Barra de leyenda visible
+    setFill(0.975, 0.985, 0.992);
+    setStroke(0.85, 0.89, 0.93);
+    cmds.push('0.5 w');
+    drawRect(M, y - 16, CONTENT_W, 16, 'B');
+    drawText(M + 8, y - 11, 'Escala:', 7.5, true, [0.25, 0.35, 0.45]);
+    const legendPositions = [
+      { code: 'E', x: M + 52 },
+      { code: 'B', x: M + 168 },
+      { code: 'R', x: M + 276 },
+      { code: 'A', x: M + 388 }
+    ];
+    legendPositions.forEach(item => {
+      const lv = FAMILY_EVAL_LEVELS[item.code];
+      setFill(lv.bgRgb[0], lv.bgRgb[1], lv.bgRgb[2]);
+      drawRect(item.x, y - 14, 14, 12, 'f');
+      drawText(item.x + 4, y - 10.5, lv.code, 7.5, true, lv.rgb);
+      drawText(item.x + 18, y - 10.5, lv.label, 7.5, false, [0.15, 0.22, 0.32]);
+    });
+    y -= 22;
+
+    const colGap = 12;
+    const colW = (CONTENT_W - colGap) / 2;
+    const leftSections = ['academico', 'habitos']; // 4 + 9 = 13 indicadores
+    const rightSections = ['conducta', 'asistencia']; // 8 + 2 = 10 indicadores
+
+    const renderIndicatorColumn = (secIds, colX, startY) => {
+      let cy = startY;
+      secIds.forEach(secId => {
+        const sec = FAMILY_EVAL_SECTIONS.find(s => s.id === secId);
+        const list = FAMILY_EVAL_INDICATORS.filter(ind => ind.categoria === secId);
+        setFill(0.90, 0.94, 0.97);
+        drawRect(colX, cy - 14, colW, 14, 'f');
+        drawText(colX + 6, cy - 10, `${sec.title} (${list.length})`, 7.8, true, [0.043, 0.192, 0.365]);
+        cy -= 15;
+
+        list.forEach((ind, idx) => {
+          const rH = 14.5;
+          setFill(idx % 2 === 0 ? 1 : 0.982, idx % 2 === 0 ? 1 : 0.988, idx % 2 === 0 ? 1 : 0.994);
+          setStroke(0.90, 0.93, 0.95);
+          cmds.push('0.4 w');
+          drawRect(colX, cy - rH, colW, rH, 'B');
+          drawText(colX + 5, cy - 10.3, `${ind.numero}. ${ind.nombre}`, 7.3, false, [0.12, 0.20, 0.30]);
+
+          const code = String(indicators[ind.id] || '').toUpperCase();
+          const lv = FAMILY_EVAL_LEVELS[code];
+          if (lv) {
+            const pillW = 74;
+            const pillX = colX + colW - pillW - 3;
+            setFill(lv.bgRgb[0], lv.bgRgb[1], lv.bgRgb[2]);
+            drawRect(pillX, cy - rH + 1.8, pillW, rH - 3.6, 'f');
+            drawText(pillX + 4, cy - 10.2, `${lv.code} · ${lv.label}`, 6.8, true, lv.rgb);
+          } else {
+            drawText(colX + colW - 40, cy - 10.2, '—', 7.3, false, [0.5, 0.55, 0.6]);
+          }
+          cy -= rH;
+        });
+        cy -= 5;
+      });
+      return cy;
+    };
+
+    const leftEndY = renderIndicatorColumn(leftSections, M, y);
+    const rightEndY = renderIndicatorColumn(rightSections, M + colW + colGap, y);
+    y = Math.min(leftEndY, rightEndY) - 6;
+
+    // 5. Mensajes familiares del docente (3 mensajes íntegros)
+    const wrappedMessages = [0, 1, 2].map(i => wrapPdfParagraphLines(messages[i] || '', 96));
+    const totalMsgHeight = 20 + wrappedMessages.reduce((acc, lines) => acc + (18 + lines.length * 10.5 + 8), 0);
+    const disclaimerHeight = 42;
+
+    if (y - totalMsgHeight - disclaimerHeight < M) {
+      // Saltar a Página 2 si el bloque de mensajes y leyenda requiere espacio completo
+      drawText(M, M - 8, `${schoolName} · Trimestre ${trimester} · Versión v${pubVer} · Página 1`, 7, false, [0.45, 0.53, 0.60]);
+      startNewPage();
+      y = PAGE_H - M;
+      setFill(0.043, 0.192, 0.365);
+      drawRect(M, y - 24, CONTENT_W, 24, 'f');
+      drawText(M + 10, y - 15, `${schoolName} · ${student.name || ''} · Trimestre ${trimester} (v${pubVer})`, 8.5, true, [1, 1, 1]);
+      y -= 34;
+    }
+
+    setFill(0.043, 0.192, 0.365);
+    drawRect(M, y - 16, CONTENT_W, 16, 'f');
+    drawText(M + 8, y - 11.5, '3. MENSAJES DEL DOCENTE PARA LA FAMILIA', 8.5, true, [1, 1, 1]);
+    y -= 22;
+
+    wrappedMessages.forEach((lines, idx) => {
+      const boxH = 16 + (lines.length * 10.8) + 6;
+      setFill(0.985, 0.992, 0.998);
+      setStroke(0.82, 0.87, 0.92);
+      cmds.push('0.6 w');
+      drawRect(M, y - boxH, CONTENT_W, boxH, 'B');
+      setFill(0.059, 0.463, 0.431);
+      drawRect(M, y - boxH, 3.5, boxH, 'f');
+
+      drawText(M + 10, y - 11.5, `Mensaje ${idx + 1}`, 8, true, [0.059, 0.463, 0.431]);
+      lines.forEach((line, lIdx) => {
+        drawText(M + 10, y - 23 - (lIdx * 10.8), line, 8.3, false, [0.10, 0.18, 0.28]);
+      });
+      y -= (boxH + 6);
+    });
+
+    // 6. Leyenda institucional obligatoria y pie de documento
+    const discY = Math.max(M + 16, y - 34);
+    setFill(1.0, 0.984, 0.922);
+    setStroke(0.92, 0.70, 0.15);
+    cmds.push('0.8 w');
+    drawRect(M, discY, CONTENT_W, 28, 'B');
+    drawText(M + 10, discY + 17, 'AVISO IMPORTANTE:', 7.5, true, [0.58, 0.34, 0.04]);
+    drawText(M + 10, discY + 6.5, disclaimer, 8.0, true, [0.45, 0.26, 0.04]);
+
+    drawLine(M, discY - 6, PAGE_W - M, discY - 6, 0.4);
+    drawText(M, discY - 15, `Versión publicada v${pubVer} · Publicado: ${pubDateStr} · Portal Familiar · Carpeta Académica`, 7.0, false, [0.42, 0.50, 0.58]);
+
+    pages.push(cmds.join('\n'));
+
+    // Ensamblado binario PDF 1.4 con tabla XREF exacta
+    const objects = [];
+    const addObj = (body) => {
+      objects.push(body);
+      return objects.length;
+    };
+
+    const catalogId = addObj(''); // #1
+    const pagesId = addObj('');   // #2
+    const fontRegularId = addObj('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>'); // #3
+    const fontBoldId = addObj('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>'); // #4
+
+    const pageObjIds = [];
+    pages.forEach(streamStr => {
+      const contentId = addObj(`<< /Length ${streamStr.length} >>\nstream\n${streamStr}\nendstream`);
+      const pageId = addObj(
+        `<< /Type /Page /Parent ${pagesId} 0 R /MediaBox [0 0 ${PAGE_W} ${PAGE_H}] ` +
+        `/Resources << /Font << /F1 ${fontRegularId} 0 R /F2 ${fontBoldId} 0 R >> >> ` +
+        `/Contents ${contentId} 0 R >>`
+      );
+      pageObjIds.push(pageId);
+    });
+
+    objects[catalogId - 1] = `<< /Type /Catalog /Pages ${pagesId} 0 R >>`;
+    objects[pagesId - 1] = `<< /Type /Pages /Kids [${pageObjIds.map(id => `${id} 0 R`).join(' ')}] /Count ${pageObjIds.length} >>`;
+
+    const chunks = ['%PDF-1.4\n%CarpetaAcademica\n'];
+    const offsets = [0];
+    let byteOffset = chunks[0].length;
+
+    objects.forEach((body, idx) => {
+      offsets.push(byteOffset);
+      const entry = `${idx + 1} 0 obj\n${body}\nendobj\n`;
+      chunks.push(entry);
+      byteOffset += entry.length;
+    });
+
+    const xrefStart = byteOffset;
+    let xref = `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+    for (let i = 1; i <= objects.length; i++) {
+      xref += `${String(offsets[i]).padStart(10, '0')} 00000 n \n`;
+    }
+    const trailer = `trailer\n<< /Size ${objects.length + 1} /Root ${catalogId} 0 R >>\nstartxref\n${xrefStart}\n%%EOF\n`;
+    chunks.push(xref, trailer);
+
+    const pdfAscii = chunks.join('');
+    const bytes = new Uint8Array(pdfAscii.length);
+    for (let i = 0; i < pdfAscii.length; i++) {
+      bytes[i] = pdfAscii.charCodeAt(i) & 0xFF;
+    }
+    return bytes;
+  }
+
+  /**
+   * TÍTULO: Descarga autorizada del informe trimestral en PDF desde el Portal Familiar
+   * NOMBRE TÉCNICO: downloadFamilyEvaluationPdf
+   * FECHA DE CREACIÓN: 06/12/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 06/12/2026
+   *
+   * QUÉ HACE:
+   *   Solicita primero la validación autoritativa al servidor ('getFamilyPublishedReportForPdf')
+   *   para confirmar sesión, vínculo tutor-alumno y publicación vigente; genera el PDF binario
+   *   localmente en memoria y dispara la descarga directa sin subir archivos ni crear enlaces públicos.
+   *
+   * PARA QUÉ SIRVE:
+   *   Cumplir las Secciones 9 y 13 (Pruebas 14, 15 y 24) de la Etapa 8.
+   *
+   * POR QUÉ SE CREÓ:
+   *   Garantizar que todo PDF descargado coincida exactamente con la última versión publicada autorizada.
+   *
+   * PARÁMETROS:
+   *   @param {string} studentId Identificador del alumno autorizado.
+   *   @param {number} trimester Trimestre (1, 2 o 3).
+   *
+   * RESULTADO: @return {Promise<boolean>} true si la descarga se generó correctamente.
+   * DEPENDENCIAS: familyServer, buildFamilyEvaluationPdfBytes, toast.
+   * HISTORIAL: 06/12/2026 — Creación inicial (Etapa 8).
+   */
+  async function downloadFamilyEvaluationPdf(studentId, trimester) {
+    if (familyEvalState.downloadingPdf) return false;
+    familyEvalState.downloadingPdf = true;
+    renderModernEvaluaciones();
+
+    try {
+      const rawRes = await familyServer('getFamilyPublishedReportForPdf', {
+        alumnoId: String(studentId || familyEvalState.selectedStudentId || ''),
+        trimestre: Number(trimester || familyEvalState.selectedTrimester || 1)
+      });
+      const pdfData = (rawRes && rawRes.ok === true && rawRes.data) ? rawRes.data : rawRes;
+      if (!pdfData || !pdfData.report) {
+        throw new Error('No se pudo verificar el informe publicado para descargar el PDF.');
+      }
+
+      const bytes = buildFamilyEvaluationPdfBytes(pdfData);
+      const blob = new Blob([bytes], { type: 'application/pdf' });
+      const pubVer = Number(pdfData.report.publicacion?.versionPublicada || 1);
+      const tNum = Number(pdfData.report.trimestre || trimester || 1);
+      const safeCycle = String(pdfData.report.cicloEscolar || '2026-2027').replace(/[^0-9A-Za-z_-]/g, '-');
+      const fileName = `Informe_Evaluacion_T${tNum}_v${pubVer}_${safeCycle}.pdf`;
+
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = fileName;
+      link.style.display = 'none';
+      document.body.appendChild(link);
+      link.click();
+      setTimeout(() => {
+        try { document.body.removeChild(link); } catch (_) {}
+        try { URL.revokeObjectURL(url); } catch (_) {}
+      }, 250);
+
+      if (typeof toast === 'function') {
+        toast(`Informe del Trimestre ${tNum} (v${pubVer}) descargado en PDF.`);
+      }
+      return true;
+    } catch (err) {
+      const msg = (err && err.message) ? err.message : 'No fue posible generar el informe en PDF.';
+      if (typeof toast === 'function') toast(msg, true);
+      else if (typeof familyMessage === 'function') familyMessage(msg, true);
+      return false;
+    } finally {
+      familyEvalState.downloadingPdf = false;
+      renderModernEvaluaciones();
+    }
+  }
+
+  // Registro de acciones desacopladas Etapa 8 (Regla #2 GEMINI.md)
+  window.actions['family-eval-select-trimester'] = (btn) => {
+    const t = Number(btn?.dataset?.trimester);
+    if ([1, 2, 3].includes(t)) {
+      familyEvalState.selectedTrimester = t;
+      renderModernEvaluaciones();
+    }
+  };
+
+  window.actions['family-eval-go'] = (btn) => {
+    const t = Number(btn?.dataset?.trimester);
+    if ([1, 2, 3].includes(t)) {
+      familyEvalState.selectedTrimester = t;
+    }
+    showFamilyViewModern('familyEvaluaciones', true);
+  };
+
+  window.actions['family-eval-retry'] = () => {
+    loadFamilyEvaluationsPortalData(familyEvalState.selectedStudentId || '', { preserveTrimester: true });
+  };
+
+  window.actions['family-download-eval-pdf'] = (btn) => {
+    const sid = btn?.dataset?.studentId || familyEvalState.selectedStudentId || '';
+    const t = Number(btn?.dataset?.trimester || familyEvalState.selectedTrimester || 1);
+    downloadFamilyEvaluationPdf(sid, t);
+  };
+
+  window.actions['family-toggle-notifications'] = () => {
+    familyEvalState.notificationsOpen = !familyEvalState.notificationsOpen;
+    ensureModernShell();
+  };
+
+  window.actions['family-close-notifications'] = () => {
+    familyEvalState.notificationsOpen = false;
+    ensureModernShell();
+  };
+
+  window.actions['family-notif-open'] = (btn) => {
+    const notifId = btn?.dataset?.notifId || '';
+    const sid = btn?.dataset?.studentId || '';
+    const t = Number(btn?.dataset?.trimester || 1);
+    openFamilyEvaluationNotification(notifId, sid, t);
+  };
+
   // Reemplazar / conectar funciones globales
   window.renderFamilyPortal = renderFamilyPortalModern;
   window.renderFamilyAcademic = renderFamilyPortalModern;
   window.showFamilyView = showFamilyViewModern;
   window.renderFamilyWeeklyReport = renderModernWeeklyReport;
   window.setFamilyDateModern = setFamilyDateModern;
+  window.resetFamilyEvaluationsState = resetFamilyEvaluationsState;
+  window.loadFamilyEvaluationsPortalData = loadFamilyEvaluationsPortalData;
+  window.renderModernEvaluaciones = renderModernEvaluaciones;
+  window.buildFamilyEvaluationPdfBytes = buildFamilyEvaluationPdfBytes;
+  window.downloadFamilyEvaluationPdf = downloadFamilyEvaluationPdf;
+  window.getFamilyEvaluationsState = () => ({
+    loading: familyEvalState.loading,
+    error: familyEvalState.error,
+    selectedTrimester: familyEvalState.selectedTrimester,
+    selectedStudentId: familyEvalState.selectedStudentId,
+    notificationsOpen: familyEvalState.notificationsOpen,
+    hasData: Boolean(familyEvalState.data),
+    unreadNotificationsCount: familyEvalState.data ? Number(familyEvalState.data.unreadNotificationsCount || 0) : 0
+  });
 
 })();

@@ -35,6 +35,17 @@
  *      - evalBuildPublishedStudentReport_ (Construcción sanitizada del informe publicado por alumno sin datos privados).
  *      - getPublishedTrimesterReportForStudent_ (Contrato de consulta por alumno autorizado preparado para Etapa 8).
  *      - publishTrimesterGroup (Publicación y republicación grupal atómica en dos fases con idempotencia).
+ *   3.3. Integración con Portal Familiar: Periodos, Notificaciones y PDF (Etapa 8):
+ *      - evalGetInstitutionalConfig_ (Lectura de metadatos institucionales desde Configuracion).
+ *      - evalGetTodayCancunIso_ (Fecha actual en zona horaria institucional America/Cancun).
+ *      - evalValidateFamilySession_ (Validación Zero-Trust de sesión familiar y vínculo multi-hijo).
+ *      - evalComputeTrimesterPeriodsStatus_ (Estado automático de T1/T2/T3 e independencia respecto a publicación).
+ *      - evalBuildReportChangeFingerprint_ (Huella determinista para detectar cambios reales en republicaciones).
+ *      - evalComputeFamilyNotifications_ (Derivación de notificaciones sin nuevas hojas y lectura de leídos en SolicitudesOperacion).
+ *      - evalBuildAnnualComparison_ (Tabla comparativa anual de 4 campos; promedio anual únicamente con 3 trimestres publicados).
+ *      - getFamilyEvaluationsPortalData (Servicio consolidado para Inicio, Evaluaciones y Notificaciones del Portal Familiar).
+ *      - markFamilyEvalNotificationRead (Persistencia idempotente de estado leído en SolicitudesOperacion).
+ *      - getFamilyPublishedReportForPdf (Validación autoritativa en servidor previa a generación de PDF).
  *   4. Funciones de Instalación Controlada (Paso a paso):
  *      - migrateEvaluacionesTrimestralesSchema_ (Creación idempotente de tablas faltantes).
  *      - verificarInstalacionEvaluacionesTrimestrales (Inspección de SOLO LECTURA, 0 escrituras).
@@ -50,6 +61,10 @@
  *   closeTrimesterBatch, reopenStudentEvaluation, getEvaluationHistory,
  *   evalGetLatestPublishedVersion_, evalBuildPublishedStudentReport_,
  *   getPublishedTrimesterReportForStudent_, publishTrimesterGroup,
+ *   evalGetInstitutionalConfig_, evalGetTodayCancunIso_, evalValidateFamilySession_,
+ *   evalComputeTrimesterPeriodsStatus_, evalBuildReportChangeFingerprint_,
+ *   evalComputeFamilyNotifications_, evalBuildAnnualComparison_,
+ *   getFamilyEvaluationsPortalData, markFamilyEvalNotificationRead, getFamilyPublishedReportForPdf,
  *   migrateEvaluacionesTrimestralesSchema_, verificarInstalacionEvaluacionesTrimestrales,
  *   aplicarInstalacionEvaluacionesTrimestrales.
  * 
@@ -163,6 +178,20 @@
  *       en los 3 mensajes), preservar en instantáneas de 'EvalVersiones', respetar sincronizaciones parciales y permitir
  *       eliminaciones explícitas sujetas a bloqueos de cierre/periodo.
  *   - 06/12/2026 (Modificación funcional — Etapa 7C Publicación Grupal a Tutores):
+ *     * Incorporación de 'evalGetLatestPublishedVersion_', 'evalBuildPublishedStudentReport_',
+ *       'getPublishedTrimesterReportForStudent_' (contrato 'portal_familiar_eval_v1') y 'publishTrimesterGroup'
+ *       para publicación y republicación exclusivamente grupal con atomicidad en dos fases.
+ *   - 06/12/2026 (Modificación funcional — Etapa 8 Integración con Portal Familiar):
+ *     * Incorporación de la Sección 3.3 reutilizando 'portal_familiar_eval_v1' y la autenticación real del Portal
+ *       Familiar ('ejecutarAccionDirectorioPublica_' / validador familiar existente), con soporte multi-hijo.
+ *     * Determinación automática del trimestre actual y estado de los 3 periodos a partir de 'EvalConfig' /
+ *       'PeriodosEvaluacion' en zona horaria 'America/Cancun', respetando ajustes administrativos e independencia
+ *       entre periodo escolar y publicación.
+ *     * Notificaciones internas de publicación y de actualización únicamente para alumnos afectados al comparar
+ *       versiones consolidadas en 'EvalVersiones', persistiendo estado leído en 'SolicitudesOperacion' sin crear
+ *       nuevas hojas ni columnas.
+ *     * Tabla comparativa anual de 4 campos (promedio anual habilitado exclusivamente con 3 trimestres publicados)
+ *       y servicio autoritativo 'getFamilyPublishedReportForPdf' para generación segura del informe PDF.
  *     * Reutilización exclusiva de las 7 hojas existentes de DB_EVALUACIONES (sin nuevas hojas ni columnas)
  *       incorporando la Sección 3.2: 'evalGetLatestPublishedVersion_', 'evalBuildPublishedStudentReport_',
  *       'getPublishedTrimesterReportForStudent_' (contrato Portal Familiar v1 para Etapa 8) y 'publishTrimesterGroup'.
@@ -4444,6 +4473,1084 @@ function publishTrimesterGroup(payload, sessionToken) {
       }
     };
   });
+}
+
+// ============================================================================
+// SECCIÓN 3.3: INTEGRACIÓN CON PORTAL FAMILIAR — PERIODOS, NOTIFICACIONES Y PDF (ETAPA 8)
+// ============================================================================
+
+var EVAL_PORTAL_ORDINAL_TRIMESTER_ = {
+  1: 'primer',
+  2: 'segundo',
+  3: 'tercer'
+};
+
+var EVAL_PORTAL_PDF_DISCLAIMER_ = 'Informe de seguimiento sin validez oficial. La boleta oficial se entrega al finalizar el ciclo escolar';
+
+/**
+ * TÍTULO: Lectura de metadatos institucionales desde la hoja Configuracion
+ * NOMBRE TÉCNICO: evalGetInstitutionalConfig_
+ * FECHA DE CREACIÓN: 06/12/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 06/12/2026
+ *
+ * QUÉ HACE:
+ *   Consulta la tabla existente 'Configuracion' para obtener nombre de la escuela, ciclo escolar,
+ *   grado/grupo, C.C.T., turno y docente titular sin hardcodear datos personales de alumnos.
+ *
+ * PARA QUÉ SIRVE:
+ *   Entregar al Portal Familiar y al generador de PDF el encabezado institucional real del grupo.
+ *
+ * POR QUÉ SE CREÓ:
+ *   Evitar duplicar configuraciones institucionales y reutilizar la hoja 'Configuracion' existente (Etapa 8).
+ *
+ * PARÁMETROS:
+ *   Ninguno.
+ *
+ * RESULTADO:
+ *   @return {Object} { name, cycle, cycleNorm, group, groupNorm, cct, shift, teacher }
+ *
+ * DEPENDENCIAS:
+ *   readRows_, evalNormalizeCycle_, evalNormalizeGroup_.
+ *
+ * HISTORIAL DE MODIFICACIONES:
+ *   - 06/12/2026 (Modificación funcional — Etapa 8): Creación inicial.
+ */
+function evalGetInstitutionalConfig_() {
+  var cfg = {};
+  try {
+    var rows = (typeof readRows_ === 'function') ? readRows_('Configuracion') : [];
+    if (Array.isArray(rows)) {
+      rows.forEach(function (r) {
+        if (r && r.clave !== undefined && r.clave !== null) {
+          cfg[String(r.clave).trim()] = r.valor !== undefined && r.valor !== null ? String(r.valor).trim() : '';
+        }
+      });
+    }
+  } catch (e) {}
+
+  var rawCycle = cfg.cicloEscolar || cfg.ciclo || '2026-2027';
+  var rawGroup = cfg.gradoGrupo || cfg.grupo || '4.º A';
+  return {
+    name: cfg.escuela || cfg.nombreEscuela || 'Escuela Primaria Francisco Hoil Torres T.V.',
+    cycle: rawCycle,
+    cycleNorm: evalNormalizeCycle_(rawCycle),
+    group: rawGroup,
+    groupNorm: evalNormalizeGroup_(rawGroup),
+    cct: cfg.cct || '23DPR0136V',
+    shift: cfg.turno || 'Turno vespertino',
+    teacher: cfg.docente || cfg.maestro || ''
+  };
+}
+
+/**
+ * TÍTULO: Obtención de la fecha institucional actual en zona horaria America/Cancun
+ * NOMBRE TÉCNICO: evalGetTodayCancunIso_
+ * FECHA DE CREACIÓN: 06/12/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 06/12/2026
+ *
+ * QUÉ HACE:
+ *   Calcula la fecha calendario actual (YYYY-MM-DD) estrictamente en la zona horaria
+ *   institucional 'America/Cancun'. Únicamente permite sobrescritura controlada cuando
+ *   la bandera de pruebas sintéticas '__EVAL_ALLOW_DATE_OVERRIDE__' está habilitada.
+ *
+ * PARA QUÉ SIRVE:
+ *   Determinar automáticamente qué trimestre está en curso, finalizado o próximamente.
+ *
+ * POR QUÉ SE CREÓ:
+ *   Cumplir la Sección 3 de la Etapa 8 (respeto a la zona horaria institucional y pruebas deterministas).
+ *
+ * PARÁMETROS:
+ *   @param {string} [testDateOverride] Fecha YYYY-MM-DD aceptada solo en entorno de pruebas sintéticas.
+ *
+ * RESULTADO:
+ *   @return {string} Fecha en formato ISO 'YYYY-MM-DD'.
+ *
+ * DEPENDENCIAS:
+ *   Utilities (Apps Script) o Intl.DateTimeFormat (entorno JS).
+ *
+ * HISTORIAL DE MODIFICACIONES:
+ *   - 06/12/2026 (Modificación funcional — Etapa 8): Creación inicial.
+ */
+function evalGetTodayCancunIso_(testDateOverride) {
+  if (testDateOverride &&
+      /^\d{4}-\d{2}-\d{2}$/.test(String(testDateOverride).trim()) &&
+      typeof __EVAL_ALLOW_DATE_OVERRIDE__ !== 'undefined' &&
+      __EVAL_ALLOW_DATE_OVERRIDE__ === true) {
+    return String(testDateOverride).trim();
+  }
+  try {
+    if (typeof Utilities !== 'undefined' && typeof Utilities.formatDate === 'function') {
+      return Utilities.formatDate(new Date(), 'America/Cancun', 'yyyy-MM-dd');
+    }
+  } catch (e) {}
+  try {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Cancun',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit'
+    }).format(new Date());
+  } catch (e2) {
+    return new Date().toISOString().slice(0, 10);
+  }
+}
+
+/**
+ * TÍTULO: Validación Zero-Trust de sesión familiar y resolución de hijos autorizados
+ * NOMBRE TÉCNICO: evalValidateFamilySession_
+ * FECHA DE CREACIÓN: 06/12/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 06/12/2026
+ *
+ * QUÉ HACE:
+ *   Valida el token de sesión familiar delegando en el mecanismo auténtico del Portal Familiar
+ *   existente en Apps Script ('directoryRequireFamilySession_', 'requireFamilySession_',
+ *   'validarSesionFamilia_' o 'ejecutarAccionDirectorioPublica_("getFamilyProfile", [], token)'),
+ *   comprueba en 'CuentasFamilia' que la cuenta siga activa y no revocada, y resuelve todos los
+ *   alumnos activos vinculados al mismo tutor (soporte multi-hijo) validados contra 'Alumnos'.
+ *
+ * PARA QUÉ SIRVE:
+ *   Impedir accesos anónimos, tokens revocados o suplantación de identificadores de otros alumnos.
+ *
+ * POR QUÉ SE CREÓ:
+ *   Cumplir estrictamente la Sección 13 de Etapa 8 y la Regla 7.3 de GEMINI.md reutilizando la
+ *   autenticación real del Portal Familiar sin duplicar mecanismos ni credenciales.
+ *
+ * PARÁMETROS:
+ *   @param {string} familySessionToken Token de sesión del Portal Familiar.
+ *
+ * RESULTADO:
+ *   @return {Object} Contexto autorizado { ok, accountKey, accountId, tutorUsuario, cicloEscolar, grupo, school, authorizedStudentIds, authorizedStudents }.
+ *   @throws {Error} Si no existe sesión válida, la cuenta está revocada/inactiva o no tiene alumnos autorizados.
+ *
+ * DEPENDENCIAS:
+ *   ejecutarAccionDirectorioPublica_ (o validador familiar nativo), readRows_,
+ *   evalGetInstitutionalConfig_, evalGetAuthorizedStudentsMap_.
+ *
+ * HISTORIAL DE MODIFICACIONES:
+ *   - 06/12/2026 (Modificación funcional — Etapa 8): Creación inicial con política Zero-Trust y soporte multi-hijo.
+ */
+function evalValidateFamilySession_(familySessionToken) {
+  if (!familySessionToken || typeof familySessionToken !== 'string' || !familySessionToken.trim()) {
+    throw new Error('SESION_FAMILIAR_REQUERIDA: Debes iniciar sesión en el Portal Familiar para consultar las evaluaciones.');
+  }
+
+  var token = familySessionToken.trim();
+  var verifiedPayload = null;
+
+  try {
+    if (typeof directoryRequireFamilySession_ === 'function') {
+      verifiedPayload = directoryRequireFamilySession_(token);
+    } else if (typeof requireFamilySession_ === 'function') {
+      verifiedPayload = requireFamilySession_(token);
+    } else if (typeof validarSesionFamilia_ === 'function') {
+      verifiedPayload = validarSesionFamilia_(token);
+    } else if (typeof ejecutarAccionDirectorioPublica_ === 'function') {
+      verifiedPayload = ejecutarAccionDirectorioPublica_('getFamilyProfile', [], token);
+    } else {
+      throw new Error('SESION_FAMILIAR_NO_VERIFICABLE: No existe un validador de sesión familiar activo en el servidor.');
+    }
+  } catch (err) {
+    var msg = err && err.message ? err.message : 'Sesión familiar inválida o expirada.';
+    if (/SESION_FAMILIAR_/i.test(msg)) throw err;
+    throw new Error('SESION_FAMILIAR_INVALIDA: ' + msg);
+  }
+
+  if (!verifiedPayload || typeof verifiedPayload !== 'object') {
+    throw new Error('SESION_FAMILIAR_INVALIDA: No fue posible confirmar la identidad de la sesión familiar.');
+  }
+
+  var verifiedAccount = verifiedPayload.account || verifiedPayload.cuenta || verifiedPayload;
+  var verifiedStudent = verifiedPayload.student || verifiedPayload.alumno || null;
+
+  var primaryStudentId = String(
+    (verifiedStudent && (verifiedStudent.id || verifiedStudent.alumnoId)) ||
+    (verifiedAccount && (verifiedAccount.alumnoId || verifiedAccount.studentId)) ||
+    verifiedPayload.alumnoId ||
+    verifiedPayload.studentId ||
+    ''
+  ).trim();
+
+  var accountId = String((verifiedAccount && (verifiedAccount.id || verifiedAccount.cuentaId)) || '').trim();
+  var accountUser = String((verifiedAccount && (verifiedAccount.usuario || verifiedAccount.username)) || '').trim().toLowerCase();
+  var accountEmail = String((verifiedAccount && (verifiedAccount.correo || verifiedAccount.email)) || '').trim().toLowerCase();
+
+  var schoolCfg = evalGetInstitutionalConfig_();
+  var ciclo = schoolCfg.cycleNorm || '2026-2027';
+  var grupo = schoolCfg.groupNorm || '4A';
+
+  // Validar cuenta activa y resolver todos los hijos vinculados en CuentasFamilia
+  var familyAccounts = [];
+  try {
+    var rawAccounts = (typeof readRows_ === 'function') ? readRows_('CuentasFamilia') : [];
+    if (Array.isArray(rawAccounts)) familyAccounts = rawAccounts;
+  } catch (e) {
+    familyAccounts = [];
+  }
+
+  var candidateStudentIdsMap = {};
+  if (primaryStudentId) {
+    candidateStudentIdsMap[primaryStudentId] = true;
+  }
+  if (Array.isArray(verifiedPayload.authorizedStudentIds)) {
+    verifiedPayload.authorizedStudentIds.forEach(function (id) {
+      if (id) candidateStudentIdsMap[String(id).trim()] = true;
+    });
+  }
+  if (Array.isArray(verifiedPayload.students)) {
+    verifiedPayload.students.forEach(function (st) {
+      if (st && st.id) candidateStudentIdsMap[String(st.id).trim()] = true;
+    });
+  }
+
+  if (familyAccounts.length > 0) {
+    var matchedPrimaryRow = familyAccounts.find(function (row) {
+      if (!row) return false;
+      if (accountId && String(row.id || '').trim() === accountId) return true;
+      if (primaryStudentId && String(row.alumnoId || '').trim() === primaryStudentId) {
+        if (!accountUser || String(row.usuario || '').trim().toLowerCase() === accountUser) return true;
+      }
+      if (accountUser && String(row.usuario || '').trim().toLowerCase() === accountUser) return true;
+      return false;
+    });
+
+    if (matchedPrimaryRow) {
+      if (matchedPrimaryRow.activo === false || String(matchedPrimaryRow.activo).toLowerCase() === 'false') {
+        throw new Error('SESION_FAMILIAR_INACTIVA: La cuenta familiar se encuentra desactivada.');
+      }
+      if (matchedPrimaryRow.accesoRevocadoEn && String(matchedPrimaryRow.accesoRevocadoEn).trim() !== '') {
+        throw new Error('SESION_FAMILIAR_REVOCADA: El acceso de esta cuenta familiar fue revocado.');
+      }
+      if (!accountId && matchedPrimaryRow.id) accountId = String(matchedPrimaryRow.id).trim();
+      if (!accountUser && matchedPrimaryRow.usuario) accountUser = String(matchedPrimaryRow.usuario).trim().toLowerCase();
+      if (!accountEmail && matchedPrimaryRow.correo) accountEmail = String(matchedPrimaryRow.correo).trim().toLowerCase();
+      if (matchedPrimaryRow.alumnoId) candidateStudentIdsMap[String(matchedPrimaryRow.alumnoId).trim()] = true;
+    }
+
+    // Soporte multi-hijo: reunir todas las cuentas activas y no revocadas con mismo correo válido o mismo usuario
+    var hasValidSharedEmail = Boolean(accountEmail && accountEmail.indexOf('@') > 0 && !/example\.invalid|sin-correo|demo/i.test(accountEmail));
+    familyAccounts.forEach(function (row) {
+      if (!row || !row.alumnoId) return;
+      if (row.activo === false || String(row.activo).toLowerCase() === 'false') return;
+      if (row.accesoRevocadoEn && String(row.accesoRevocadoEn).trim() !== '') return;
+
+      var rUser = String(row.usuario || '').trim().toLowerCase();
+      var rEmail = String(row.correo || '').trim().toLowerCase();
+      var sameTutorByUser = Boolean(accountUser && rUser && rUser === accountUser);
+      var sameTutorByEmail = Boolean(hasValidSharedEmail && rEmail && rEmail === accountEmail);
+      if (sameTutorByUser || sameTutorByEmail) {
+        candidateStudentIdsMap[String(row.alumnoId).trim()] = true;
+      }
+    });
+  }
+
+  // Contrastar todos los alumnos candidatos contra el padrón autorizado del grupo
+  var authorizedRoster = evalGetAuthorizedStudentsMap_(grupo);
+  var authorizedStudents = [];
+  var authorizedIds = [];
+
+  for (var candId in candidateStudentIdsMap) {
+    if (!Object.prototype.hasOwnProperty.call(candidateStudentIdsMap, candId)) continue;
+    var rosterRow = authorizedRoster[candId];
+    if (!rosterRow) continue;
+    var displayName = String(
+      rosterRow.nombreCompleto ||
+      [rosterRow.apellidoPaterno, rosterRow.apellidoMaterno, rosterRow.nombres].filter(Boolean).join(' ') ||
+      (verifiedStudent && String(verifiedStudent.id) === candId ? verifiedStudent.name : '')
+    ).trim();
+
+    authorizedIds.push(candId);
+    authorizedStudents.push({
+      id: candId,
+      name: displayName,
+      numeroLista: rosterRow.numeroLista || null,
+      group: schoolCfg.group,
+      cycle: schoolCfg.cycle
+    });
+  }
+
+  authorizedStudents.sort(function (a, b) {
+    return (Number(a.numeroLista) || 999) - (Number(b.numeroLista) || 999);
+  });
+  authorizedIds = authorizedStudents.map(function (s) { return s.id; });
+
+  if (authorizedIds.length === 0) {
+    throw new Error('ACCESO_DENEGADO_ALUMNO: La sesión familiar no cuenta con alumnos activos autorizados en este grupo.');
+  }
+
+  var canonicalAccountKey = accountId || accountUser || ('ALU_' + authorizedIds[0]);
+
+  return {
+    ok: true,
+    accountKey: String(canonicalAccountKey).replace(/[^A-Za-z0-9_.-]/g, '_'),
+    accountId: accountId,
+    tutorUsuario: accountUser,
+    cicloEscolar: ciclo,
+    grupo: grupo,
+    school: schoolCfg,
+    authorizedStudentIds: authorizedIds,
+    authorizedStudents: authorizedStudents
+  };
+}
+
+/**
+ * TÍTULO: Determinación automática del periodo escolar y estado de los tres trimestres
+ * NOMBRE TÉCNICO: evalComputeTrimesterPeriodsStatus_
+ * FECHA DE CREACIÓN: 06/12/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 06/12/2026
+ *
+ * QUÉ HACE:
+ *   Consulta las fechas configuradas para T1, T2 y T3 en 'EvalConfig' (último lote consolidado)
+ *   y como respaldo en 'PeriodosEvaluacion', respetando ajustes administrativos autorizados en
+ *   'ajustesAdminJson' y la zona horaria institucional 'America/Cancun'.
+ *   Calcula el estado de cada periodo ('proximamente', 'en_curso', 'finalizado') de manera
+ *   estrictamente independiente del estado de publicación del informe.
+ *
+ * PARA QUÉ SIRVE:
+ *   Alimentar el indicador de trimestre actual en Inicio y los mensajes de estado en la pestaña Evaluaciones.
+ *
+ * POR QUÉ SE CREÓ:
+ *   Cumplir las Secciones 3 y 4 de la Etapa 8 sin definir fechas fijas en el código fuente.
+ *
+ * PARÁMETROS:
+ *   @param {string} ciclo Ciclo escolar normalizado.
+ *   @param {string} grupo Grupo escolar normalizado.
+ *   @param {string} todayIso Fecha actual en America/Cancun ('YYYY-MM-DD').
+ *
+ * RESULTADO:
+ *   @return {Object} { todayIso, currentTrimester, currentTrimesterHeadline, periods: { 1, 2, 3 } }
+ *
+ * DEPENDENCIAS:
+ *   readRows_, evalNormalizeCycle_, evalNormalizeGroup_, evalParseJsonField_.
+ *
+ * HISTORIAL DE MODIFICACIONES:
+ *   - 06/12/2026 (Modificación funcional — Etapa 8): Creación inicial con separación estricta periodo vs publicación.
+ */
+function evalComputeTrimesterPeriodsStatus_(ciclo, grupo, todayIso) {
+  var cNorm = evalNormalizeCycle_(ciclo);
+  var gNorm = evalNormalizeGroup_(grupo);
+  var today = String(todayIso || evalGetTodayCancunIso_()).slice(0, 10);
+
+  var allVersions = (typeof readRows_ === 'function') ? readRows_('EvalVersiones') : [];
+  var allConfigs = (typeof readRows_ === 'function') ? readRows_('EvalConfig') : [];
+  var allPeriods = [];
+  try {
+    allPeriods = (typeof readRows_ === 'function') ? readRows_('PeriodosEvaluacion') : [];
+  } catch (e) {
+    allPeriods = [];
+  }
+
+  var normalizeIsoDate = function (val) {
+    if (!val) return '';
+    if (Object.prototype.toString.call(val) === '[object Date]' && !isNaN(val.getTime())) {
+      try {
+        if (typeof Utilities !== 'undefined' && typeof Utilities.formatDate === 'function') {
+          return Utilities.formatDate(val, 'America/Cancun', 'yyyy-MM-dd');
+        }
+      } catch (e) {}
+      return val.toISOString().slice(0, 10);
+    }
+    var s = String(val).trim();
+    var m = s.match(/^(\d{4}-\d{2}-\d{2})/);
+    return m ? m[1] : '';
+  };
+
+  var periods = {};
+  var activeTrimesters = [];
+
+  [1, 2, 3].forEach(function (t) {
+    var fechaInicio = '';
+    var fechaFin = '';
+    var fuenteFechas = 'sin_configurar';
+    var ajusteAdminAplicado = false;
+
+    // 1. Último lote consolidado en EvalConfig para (ciclo, grupo, t)
+    var consolidatedVers = (Array.isArray(allVersions) ? allVersions : []).filter(function (v) {
+      return evalNormalizeCycle_(v.cicloEscolar) === cNorm &&
+             evalNormalizeGroup_(v.grupo) === gNorm &&
+             parseInt(v.trimestre, 10) === t &&
+             v.estadoConsolidacion === 'consolidado';
+    });
+    consolidatedVers.sort(function (a, b) {
+      return parseInt(a.versionNueva || a.version || 0, 10) - parseInt(b.versionNueva || b.version || 0, 10);
+    });
+    var latestBatchId = consolidatedVers.length ? consolidatedVers[consolidatedVers.length - 1].batchId : null;
+
+    var cfgRows = (Array.isArray(allConfigs) ? allConfigs : []).filter(function (c) {
+      if (evalNormalizeCycle_(c.cicloEscolar) !== cNorm) return false;
+      if (evalNormalizeGroup_(c.grupo) !== gNorm) return false;
+      if (parseInt(c.trimestre, 10) !== t) return false;
+      return latestBatchId ? (c.batchId === latestBatchId) : true;
+    });
+
+    if (cfgRows.length > 0) {
+      var cfg = cfgRows[cfgRows.length - 1];
+      var baseStart = normalizeIsoDate(cfg.fechaInicio);
+      var baseEnd = normalizeIsoDate(cfg.fechaFin);
+      var ajustesAdmin = evalParseJsonField_(cfg.ajustesAdminJson, {});
+      var adjStart = normalizeIsoDate(ajustesAdmin.fechaInicioAjustada || ajustesAdmin.fechaInicio);
+      var adjEnd = normalizeIsoDate(ajustesAdmin.fechaFinAjustada || ajustesAdmin.fechaFin);
+
+      fechaInicio = adjStart || baseStart;
+      fechaFin = adjEnd || baseEnd;
+      if (adjStart || adjEnd) ajusteAdminAplicado = true;
+      if (fechaInicio || fechaFin) fuenteFechas = 'EvalConfig';
+    }
+
+    // 2. Respaldo en PeriodosEvaluacion cuando EvalConfig aún no registra fechas para ese trimestre
+    if (!fechaInicio || !fechaFin) {
+      var perRow = (Array.isArray(allPeriods) ? allPeriods : []).find(function (p) {
+        return p &&
+               parseInt(p.trimestre, 10) === t &&
+               p.activo !== false &&
+               String(p.activo).toLowerCase() !== 'false';
+      });
+      if (perRow) {
+        var pStart = normalizeIsoDate(perRow.fechaInicio);
+        var pEnd = normalizeIsoDate(perRow.fechaFin);
+        if (!fechaInicio && pStart) fechaInicio = pStart;
+        if (!fechaFin && pEnd) fechaFin = pEnd;
+        if ((fechaInicio || fechaFin) && fuenteFechas === 'sin_configurar') {
+          fuenteFechas = 'PeriodosEvaluacion';
+        }
+      }
+    }
+
+    var periodStatus = 'proximamente';
+    var periodStatusLabel = 'Próximamente';
+
+    if (fechaInicio && fechaFin) {
+      if (today < fechaInicio) {
+        periodStatus = 'proximamente';
+        periodStatusLabel = 'Próximamente';
+      } else if (today > fechaFin) {
+        periodStatus = 'finalizado';
+        periodStatusLabel = 'Finalizado';
+      } else {
+        periodStatus = 'en_curso';
+        periodStatusLabel = 'En curso';
+        activeTrimesters.push(t);
+      }
+    } else if (fechaInicio && !fechaFin) {
+      if (today >= fechaInicio) {
+        periodStatus = 'en_curso';
+        periodStatusLabel = 'En curso';
+        activeTrimesters.push(t);
+      }
+    } else if (!fechaInicio && fechaFin) {
+      if (today > fechaFin) {
+        periodStatus = 'finalizado';
+        periodStatusLabel = 'Finalizado';
+      }
+    }
+
+    periods[t] = {
+      trimestre: t,
+      nombre: 'Trimestre ' + t,
+      ordinal: EVAL_PORTAL_ORDINAL_TRIMESTER_[t],
+      fechaInicio: fechaInicio,
+      fechaFin: fechaFin,
+      periodStatus: periodStatus,
+      periodStatusLabel: periodStatusLabel,
+      fuenteFechas: fuenteFechas,
+      ajusteAdminAplicado: ajusteAdminAplicado
+    };
+  });
+
+  // Determinar trimestre actual y mensaje principal
+  var currentTrimester = 1;
+  var currentTrimesterHeadline = 'Próximo inicio: primer trimestre';
+
+  if (activeTrimesters.length > 0) {
+    currentTrimester = activeTrimesters[activeTrimesters.length - 1];
+    currentTrimesterHeadline = 'Estamos en el ' + EVAL_PORTAL_ORDINAL_TRIMESTER_[currentTrimester] + ' trimestre';
+  } else if (periods[3].periodStatus === 'finalizado') {
+    currentTrimester = 3;
+    currentTrimesterHeadline = 'El tercer trimestre ha finalizado';
+  } else if (periods[2].periodStatus === 'finalizado') {
+    currentTrimester = 3;
+    currentTrimesterHeadline = 'Próximo inicio: tercer trimestre';
+  } else if (periods[1].periodStatus === 'finalizado') {
+    currentTrimester = 2;
+    currentTrimesterHeadline = 'Próximo inicio: segundo trimestre';
+  } else {
+    currentTrimester = 1;
+    currentTrimesterHeadline = 'Próximo inicio: primer trimestre';
+  }
+
+  return {
+    todayIso: today,
+    currentTrimester: currentTrimester,
+    currentTrimesterHeadline: currentTrimesterHeadline,
+    periods: periods
+  };
+}
+
+/**
+ * TÍTULO: Huella canónica de contenido publicado de un alumno para detectar cambios reales
+ * NOMBRE TÉCNICO: evalBuildReportChangeFingerprint_
+ * FECHA DE CREACIÓN: 06/12/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 06/12/2026
+ *
+ * QUÉ HACE:
+ *   Serializa de manera determinista únicamente los datos visibles del informe publicado de un alumno
+ *   (4 calificaciones oficiales y exactas, 23 indicadores en orden canónico y 3 mensajes familiares).
+ *
+ * PARA QUÉ SIRVE:
+ *   Comparar v(N-1) vs vN en una republicación grupal para notificar EXCLUSIVAMENTE a los tutores
+ *   cuyo informe de hijo realmente cambió (Sección 11 de Etapa 8).
+ *
+ * POR QUÉ SE CREÓ:
+ *   Evitar notificaciones innecesarias a tutores no afectados durante correcciones puntuales.
+ *
+ * PARÁMETROS:
+ *   @param {Object|null} report Informe sanitizado devuelto por evalBuildPublishedStudentReport_.
+ *
+ * RESULTADO:
+ *   @return {string} Representación canónica comparable.
+ *
+ * DEPENDENCIAS:
+ *   EVAL_CAMPOS_FORMATIVOS, EVAL_INDICADORES_VALIDOS.
+ *
+ * HISTORIAL DE MODIFICACIONES:
+ *   - 06/12/2026 (Modificación funcional — Etapa 8): Creación inicial.
+ */
+function evalBuildReportChangeFingerprint_(report) {
+  if (!report || typeof report !== 'object') return '';
+  var camposOrdenados = Object.keys(EVAL_CAMPOS_FORMATIVOS).map(function (cf) {
+    var c = (report.calificaciones && report.calificaciones[cf]) ? report.calificaciones[cf] : null;
+    return [
+      cf,
+      c ? c.calificacionOficial : null,
+      c ? c.calificacionExacta : null
+    ];
+  });
+  var inds = (report.desempenoIntegral && report.desempenoIntegral.indicadores) ? report.desempenoIntegral.indicadores : {};
+  var indicadoresOrdenados = Object.keys(EVAL_INDICADORES_VALIDOS).map(function (k) {
+    return [k, inds[k] || ''];
+  });
+  var msgs = Array.isArray(report.mensajesFamiliares)
+    ? [String(report.mensajesFamiliares[0] || ''), String(report.mensajesFamiliares[1] || ''), String(report.mensajesFamiliares[2] || '')]
+    : ['', '', ''];
+  return JSON.stringify({ c: camposOrdenados, d: indicadoresOrdenados, m: msgs });
+}
+
+/**
+ * TÍTULO: Derivación segura de notificaciones internas del Portal Familiar sin nuevas hojas
+ * NOMBRE TÉCNICO: evalComputeFamilyNotifications_
+ * FECHA DE CREACIÓN: 06/12/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 06/12/2026
+ *
+ * QUÉ HACE:
+ *   Genera la bandeja interna de notificaciones del tutor directamente a partir de las publicaciones
+ *   consolidadas en 'EvalVersiones' ('publicacion_grupal' y 'republicacion_grupal'), validando
+ *   cambios reales por alumno en republicaciones y cruzando el estado leído/no leído almacenado
+ *   en la tabla existente 'SolicitudesOperacion' (accion='family_eval_notif_read').
+ *   Jamás notifica borradores, sincronizaciones, cierres ni expone motivos privados del docente.
+ *
+ * PARA QUÉ SIRVE:
+ *   Implementar las Secciones 10 y 11 de la Etapa 8 sin crear nuevas hojas ni columnas en Google Sheets.
+ *
+ * POR QUÉ SE CREÓ:
+ *   Cumplir la restricción de cero cambios de esquema y garantizar deduplicación determinista.
+ *
+ * PARÁMETROS:
+ *   @param {Object} authContext Contexto familiar validado por evalValidateFamilySession_.
+ *   @param {string} ciclo Ciclo escolar normalizado.
+ *   @param {string} grupo Grupo escolar normalizado.
+ *
+ * RESULTADO:
+ *   @return {Array<Object>} Lista ordenada (más reciente primero) de notificaciones deduplicadas.
+ *
+ * DEPENDENCIAS:
+ *   readRows_, evalNormalizeCycle_, evalNormalizeGroup_, evalGetAuthorizedStudentsMap_,
+ *   evalBuildPublishedStudentReport_, evalBuildReportChangeFingerprint_.
+ *
+ * HISTORIAL DE MODIFICACIONES:
+ *   - 06/12/2026 (Modificación funcional — Etapa 8): Creación inicial.
+ */
+function evalComputeFamilyNotifications_(authContext, ciclo, grupo) {
+  if (!authContext || authContext.ok !== true || !Array.isArray(authContext.authorizedStudents)) {
+    return [];
+  }
+  var cNorm = evalNormalizeCycle_(ciclo);
+  var gNorm = evalNormalizeGroup_(grupo);
+  var authorizedStudentsMap = evalGetAuthorizedStudentsMap_(gNorm);
+
+  // Leer estado leído/no leído desde la tabla existente SolicitudesOperacion
+  var readMap = {};
+  try {
+    var opRows = (typeof readRows_ === 'function') ? readRows_('SolicitudesOperacion') : [];
+    if (Array.isArray(opRows)) {
+      opRows.forEach(function (row) {
+        if (!row) return;
+        if (String(row.accion || '') !== 'family_eval_notif_read') return;
+        if (String(row.entidadId || '') !== String(authContext.accountKey)) return;
+        if (String(row.estado || '') !== 'leido') return;
+        var parsed = evalParseJsonField_(row.respuestaJson, {});
+        if (parsed && parsed.notificationId) {
+          readMap[String(parsed.notificationId)] = parsed.leidoEn || row.actualizadoEn || row.creadoEn || '';
+        }
+      });
+    }
+  } catch (e) {}
+
+  var allVersions = (typeof readRows_ === 'function') ? readRows_('EvalVersiones') : [];
+  var notificationsById = {};
+
+  [1, 2, 3].forEach(function (t) {
+    var pubRows = (Array.isArray(allVersions) ? allVersions : []).filter(function (v) {
+      return evalNormalizeCycle_(v.cicloEscolar) === cNorm &&
+             evalNormalizeGroup_(v.grupo) === gNorm &&
+             parseInt(v.trimestre, 10) === t &&
+             v.estadoConsolidacion === 'consolidado' &&
+             (v.tipoOperacion === 'publicacion_grupal' || v.tipoOperacion === 'republicacion_grupal');
+    });
+    if (pubRows.length === 0) return;
+
+    pubRows.sort(function (a, b) {
+      return parseInt(a.versionNueva || a.version || 0, 10) - parseInt(b.versionNueva || b.version || 0, 10);
+    });
+
+    authContext.authorizedStudents.forEach(function (st) {
+      var prevFingerprint = null;
+
+      pubRows.forEach(function (pubRow, idx) {
+        var snap = evalParseJsonField_(pubRow.snapshotJson, {});
+        var pubVer = (snap && typeof snap.publicacionVersion === 'number' && snap.publicacionVersion > 0)
+          ? snap.publicacionVersion
+          : (idx + 1);
+        var pubDate = (snap && snap.publicadoEn) ? snap.publicadoEn : (pubRow.creadoEn || '');
+        var rowMeta = {
+          publishedBatchId: pubRow.batchId,
+          publicacionVersion: pubVer,
+          versionLote: parseInt(pubRow.versionNueva || pubRow.version || 0, 10),
+          publicadoEn: pubDate,
+          publicadoPor: (snap && snap.publicadoPor) ? snap.publicadoPor : (pubRow.usuario || '')
+        };
+
+        var report = evalBuildPublishedStudentReport_(st.id, cNorm, gNorm, t, rowMeta, authorizedStudentsMap);
+        if (!report) return;
+
+        var currFingerprint = evalBuildReportChangeFingerprint_(report);
+        var notifId = 'NOTIF_EVAL_' + cNorm + '_' + gNorm + '_T' + t + '_' + st.id + '_V' + pubVer;
+
+        if (prevFingerprint === null) {
+          // Primera publicación consolidada disponible para este alumno
+          if (!notificationsById[notifId]) {
+            notificationsById[notifId] = {
+              id: notifId,
+              tipo: 'publicacion',
+              titulo: 'Evaluaciones del ' + EVAL_PORTAL_ORDINAL_TRIMESTER_[t] + ' trimestre disponibles',
+              mensaje: 'Ya puedes consultar el informe de evaluación de tu hijo en la sección Evaluaciones',
+              fechaHora: pubDate,
+              alumnoId: st.id,
+              alumnoNombre: st.name,
+              trimestre: t,
+              versionPublicada: pubVer,
+              leido: Boolean(readMap[notifId]),
+              leidoEn: readMap[notifId] || ''
+            };
+          }
+        } else if (currFingerprint !== prevFingerprint) {
+          // Republicación grupal: notificar ÚNICAMENTE si el informe de este alumno cambió
+          if (!notificationsById[notifId]) {
+            notificationsById[notifId] = {
+              id: notifId,
+              tipo: 'actualizacion',
+              titulo: 'Informe trimestral actualizado',
+              mensaje: 'El docente ha actualizado el informe de evaluación. Puedes consultar la versión más reciente en la sección Evaluaciones',
+              fechaHora: pubDate,
+              alumnoId: st.id,
+              alumnoNombre: st.name,
+              trimestre: t,
+              versionPublicada: pubVer,
+              leido: Boolean(readMap[notifId]),
+              leidoEn: readMap[notifId] || ''
+            };
+          }
+        }
+
+        prevFingerprint = currFingerprint;
+      });
+    });
+  });
+
+  var list = Object.keys(notificationsById).map(function (k) { return notificationsById[k]; });
+  list.sort(function (a, b) {
+    var tA = a.fechaHora ? Date.parse(a.fechaHora) || 0 : 0;
+    var tB = b.fechaHora ? Date.parse(b.fechaHora) || 0 : 0;
+    if (tB !== tA) return tB - tA;
+    if (b.trimestre !== a.trimestre) return b.trimestre - a.trimestre;
+    return (b.versionPublicada || 0) - (a.versionPublicada || 0);
+  });
+
+  return list;
+}
+
+/**
+ * TÍTULO: Construcción de la tabla comparativa anual «Resumen del ciclo escolar»
+ * NOMBRE TÉCNICO: evalBuildAnnualComparison_
+ * FECHA DE CREACIÓN: 06/12/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 06/12/2026
+ *
+ * QUÉ HACE:
+ *   Consolida las calificaciones publicadas de T1, T2 y T3 por cada uno de los 4 campos formativos.
+ *   Asigna null (pendiente) a trimestres no publicados sin tratarlos jamás como cero, y habilita el
+ *   promedio anual por campo y el promedio general del ciclo escolar ÚNICAMENTE cuando los tres
+ *   trimestres están publicados.
+ *
+ * PARA QUÉ SIRVE:
+ *   Alimentar el apartado «Resumen del ciclo escolar» de la pestaña Evaluaciones (Sección 8).
+ *
+ * POR QUÉ SE CREÓ:
+ *   Centralizar en el servidor las reglas de cálculo aprobadas sin introducir reglas de redondeo nuevas.
+ *
+ * PARÁMETROS:
+ *   @param {Object} reportsByTrimester Mapa { 1: report|null, 2: report|null, 3: report|null }.
+ *
+ * RESULTADO:
+ *   @return {Object} { allThreePublished, publishedTrimestersCount, rows, promedioGeneralTrimestre, promedioGeneralCicloOficial, promedioGeneralCicloExacto }
+ *
+ * DEPENDENCIAS:
+ *   EVAL_CAMPOS_FORMATIVOS.
+ *
+ * HISTORIAL DE MODIFICACIONES:
+ *   - 06/12/2026 (Modificación funcional — Etapa 8): Creación inicial.
+ */
+function evalBuildAnnualComparison_(reportsByTrimester) {
+  var r1 = reportsByTrimester && reportsByTrimester[1] ? reportsByTrimester[1] : null;
+  var r2 = reportsByTrimester && reportsByTrimester[2] ? reportsByTrimester[2] : null;
+  var r3 = reportsByTrimester && reportsByTrimester[3] ? reportsByTrimester[3] : null;
+  var publishedCount = (r1 ? 1 : 0) + (r2 ? 1 : 0) + (r3 ? 1 : 0);
+  var allThreePublished = (publishedCount === 3);
+
+  var rows = Object.keys(EVAL_CAMPOS_FORMATIVOS).map(function (campo) {
+    var c1 = r1 && r1.calificaciones && r1.calificaciones[campo] ? r1.calificaciones[campo] : null;
+    var c2 = r2 && r2.calificaciones && r2.calificaciones[campo] ? r2.calificaciones[campo] : null;
+    var c3 = r3 && r3.calificaciones && r3.calificaciones[campo] ? r3.calificaciones[campo] : null;
+
+    var t1Of = c1 ? Number(c1.calificacionOficial) : null;
+    var t2Of = c2 ? Number(c2.calificacionOficial) : null;
+    var t3Of = c3 ? Number(c3.calificacionOficial) : null;
+
+    var t1Ex = c1 ? Number(c1.calificacionExacta) : null;
+    var t2Ex = c2 ? Number(c2.calificacionExacta) : null;
+    var t3Ex = c3 ? Number(c3.calificacionExacta) : null;
+
+    var anualOf = (allThreePublished && t1Of !== null && t2Of !== null && t3Of !== null)
+      ? Number(((t1Of + t2Of + t3Of) / 3).toFixed(6))
+      : null;
+    var anualEx = (allThreePublished && t1Ex !== null && t2Ex !== null && t3Ex !== null)
+      ? Number(((t1Ex + t2Ex + t3Ex) / 3).toFixed(6))
+      : null;
+
+    return {
+      campoFormativo: campo,
+      t1: t1Of,
+      t2: t2Of,
+      t3: t3Of,
+      promedioAnualOficial: anualOf,
+      promedioAnualExacto: anualEx
+    };
+  });
+
+  var promTrim = {
+    1: r1 && r1.promedioGeneral ? Number(r1.promedioGeneral.oficial) : null,
+    2: r2 && r2.promedioGeneral ? Number(r2.promedioGeneral.oficial) : null,
+    3: r3 && r3.promedioGeneral ? Number(r3.promedioGeneral.oficial) : null
+  };
+
+  var promCicloOf = null;
+  var promCicloEx = null;
+  if (allThreePublished && promTrim[1] !== null && promTrim[2] !== null && promTrim[3] !== null) {
+    promCicloOf = Number(((promTrim[1] + promTrim[2] + promTrim[3]) / 3).toFixed(6));
+    var ex1 = Number(r1.promedioGeneral.exacto);
+    var ex2 = Number(r2.promedioGeneral.exacto);
+    var ex3 = Number(r3.promedioGeneral.exacto);
+    promCicloEx = Number(((ex1 + ex2 + ex3) / 3).toFixed(6));
+  }
+
+  return {
+    allThreePublished: allThreePublished,
+    publishedTrimestersCount: publishedCount,
+    rows: rows,
+    promedioGeneralTrimestre: promTrim,
+    promedioGeneralCicloOficial: promCicloOf,
+    promedioGeneralCicloExacto: promCicloEx
+  };
+}
+
+/**
+ * TÍTULO: Consulta consolidada de Evaluaciones Trimestrales para el Portal Familiar (Etapa 8)
+ * NOMBRE TÉCNICO: getFamilyEvaluationsPortalData
+ * FECHA DE CREACIÓN: 06/12/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 06/12/2026
+ *
+ * QUÉ HACE:
+ *   Valida la sesión familiar Zero-Trust, comprueba estrictamente que el alumno solicitado
+ *   pertenezca a los hijos vinculados del tutor, calcula el estado de los tres periodos desde
+ *   la configuración real en America/Cancun, recupera los informes publicados mediante el contrato
+ *   'portal_familiar_eval_v1' ('getPublishedTrimesterReportForStudent_'), arma la tabla comparativa
+ *   anual y deriva las notificaciones internas deduplicadas.
+ *
+ * PARA QUÉ SIRVE:
+ *   Suministrar al Portal Familiar únicamente la información autorizada y consolidada del alumno.
+ *
+ * POR QUÉ SE CREÓ:
+ *   Integrar Evaluaciones Trimestrales con el Portal Familiar (Etapa 8) con mínimo privilegio.
+ *
+ * PARÁMETROS:
+ *   @param {Object} [payload] { alumnoId, __testDateIso }
+ *   @param {string} familySessionToken Token de sesión familiar.
+ *
+ * RESULTADO:
+ *   @return {Object} { ok: true, data: { contratoVersion, school, cicloEscolar, grupo, authorizedStudents, activeStudent, currentTrimester, currentTrimesterHeadline, todayCancun, periodsStatus, trimesters, annualComparison, notifications, unreadNotificationsCount } }
+ *
+ * DEPENDENCIAS:
+ *   evalValidateFamilySession_, evalGetTodayCancunIso_, evalComputeTrimesterPeriodsStatus_,
+ *   getPublishedTrimesterReportForStudent_, evalBuildAnnualComparison_, evalComputeFamilyNotifications_.
+ *
+ * HISTORIAL DE MODIFICACIONES:
+ *   - 06/12/2026 (Modificación funcional — Etapa 8): Creación inicial del servicio de consulta familiar.
+ */
+function getFamilyEvaluationsPortalData(payload, familySessionToken) {
+  var authContext = evalValidateFamilySession_(familySessionToken);
+  var p = (payload && typeof payload === 'object') ? payload : {};
+
+  var requestedStudentId = String(p.alumnoId || '').trim();
+  var activeStudentId = requestedStudentId || authContext.authorizedStudentIds[0];
+
+  if (authContext.authorizedStudentIds.indexOf(activeStudentId) === -1) {
+    throw new Error('ACCESO_DENEGADO_ALUMNO: No tienes autorización para consultar las evaluaciones de ese alumno.');
+  }
+
+  var activeStudent = authContext.authorizedStudents.find(function (s) {
+    return String(s.id) === String(activeStudentId);
+  }) || authContext.authorizedStudents[0];
+
+  var todayIso = evalGetTodayCancunIso_(p.__testDateIso);
+  var periodsBundle = evalComputeTrimesterPeriodsStatus_(authContext.cicloEscolar, authContext.grupo, todayIso);
+
+  var trimesters = {};
+  var reportsMap = {};
+
+  [1, 2, 3].forEach(function (t) {
+    var periodInfo = periodsBundle.periods[t];
+    var reportRes = getPublishedTrimesterReportForStudent_({
+      cicloEscolar: authContext.cicloEscolar,
+      grupo: authContext.grupo,
+      trimestre: t,
+      alumnoId: activeStudentId
+    }, authContext);
+
+    var report = (reportRes && reportRes.ok && reportRes.data) ? reportRes.data : null;
+    reportsMap[t] = report;
+
+    var emptyMessage = '';
+    if (!report) {
+      if (periodInfo.periodStatus === 'finalizado') {
+        emptyMessage = 'El trimestre ha finalizado. Las evaluaciones estarán disponibles cuando el docente publique los informes';
+      } else if (periodInfo.periodStatus === 'en_curso') {
+        emptyMessage = 'Estamos trabajando en las evaluaciones de este trimestre. Podrás consultar los resultados cuando sean publicados';
+      } else {
+        emptyMessage = 'Este trimestre aún no ha iniciado';
+      }
+    }
+
+    trimesters[t] = {
+      trimestre: t,
+      nombre: periodInfo.nombre,
+      ordinal: periodInfo.ordinal,
+      fechaInicio: periodInfo.fechaInicio,
+      fechaFin: periodInfo.fechaFin,
+      periodStatus: periodInfo.periodStatus,
+      periodStatusLabel: periodInfo.periodStatusLabel,
+      published: Boolean(report),
+      publicationStatusLabel: report ? 'Publicado' : 'Sin publicación',
+      emptyMessage: emptyMessage,
+      report: report
+    };
+  });
+
+  var annualComparison = evalBuildAnnualComparison_(reportsMap);
+  var notifications = evalComputeFamilyNotifications_(authContext, authContext.cicloEscolar, authContext.grupo);
+  var unreadCount = notifications.filter(function (n) { return !n.leido; }).length;
+
+  return {
+    ok: true,
+    data: {
+      contratoVersion: 'portal_familiar_eval_v1',
+      school: authContext.school,
+      cicloEscolar: authContext.cicloEscolar,
+      grupo: authContext.grupo,
+      authorizedStudents: authContext.authorizedStudents,
+      activeStudent: activeStudent,
+      todayCancun: periodsBundle.todayIso,
+      currentTrimester: periodsBundle.currentTrimester,
+      currentTrimesterHeadline: periodsBundle.currentTrimesterHeadline,
+      periodsStatus: periodsBundle.periods,
+      trimesters: trimesters,
+      annualComparison: annualComparison,
+      notifications: notifications,
+      unreadNotificationsCount: unreadCount
+    }
+  };
+}
+
+/**
+ * TÍTULO: Marcado idempotente de notificación de evaluación como leída (Etapa 8)
+ * NOMBRE TÉCNICO: markFamilyEvalNotificationRead
+ * FECHA DE CREACIÓN: 06/12/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 06/12/2026
+ *
+ * QUÉ HACE:
+ *   Verifica la sesión familiar y confirma que la notificación solicitada pertenezca al tutor
+ *   autenticado; posteriormente registra el acuse de lectura en la tabla existente
+ *   'SolicitudesOperacion' de manera idempotente sin crear hojas ni columnas nuevas.
+ *
+ * PARA QUÉ SIRVE:
+ *   Persistir el estado leído/no leído de las notificaciones internas del Portal Familiar.
+ *
+ * POR QUÉ SE CREÓ:
+ *   Cumplir la Sección 10 de la Etapa 8 reutilizando la infraestructura de tablas existente.
+ *
+ * PARÁMETROS:
+ *   @param {Object} payload { notificationId }
+ *   @param {string} familySessionToken Token de sesión familiar.
+ *
+ * RESULTADO:
+ *   @return {Object} { ok: true, data: { notificationId, leido: true, leidoEn } }
+ *
+ * DEPENDENCIAS:
+ *   evalValidateFamilySession_, evalComputeFamilyNotifications_, evalWithScriptLock_,
+ *   upsertObjectsBatch_, upsertObject_, appendObjects_, now_.
+ *
+ * HISTORIAL DE MODIFICACIONES:
+ *   - 06/12/2026 (Modificación funcional — Etapa 8): Creación inicial.
+ */
+function markFamilyEvalNotificationRead(payload, familySessionToken) {
+  var authContext = evalValidateFamilySession_(familySessionToken);
+  var p = (payload && typeof payload === 'object') ? payload : {};
+  var notifId = String(p.notificationId || '').trim();
+  if (!notifId) {
+    throw new Error('PARAMETROS_INVALIDOS: Falta el identificador de la notificación.');
+  }
+
+  var existingList = evalComputeFamilyNotifications_(authContext, authContext.cicloEscolar, authContext.grupo);
+  var targetNotif = existingList.find(function (n) { return String(n.id) === notifId; });
+  if (!targetNotif) {
+    throw new Error('NOTIFICACION_NO_AUTORIZADA: La notificación indicada no corresponde a tu sesión familiar.');
+  }
+
+  return evalWithScriptLock_(function () {
+    var now = (typeof now_ === 'function') ? now_() : new Date().toISOString();
+    var recId = 'FAM_NOTIF_READ_' + authContext.accountKey + '_' + notifId;
+    var record = {
+      id: recId,
+      accion: 'family_eval_notif_read',
+      entidadId: authContext.accountKey,
+      estado: 'leido',
+      respuestaJson: JSON.stringify({
+        notificationId: notifId,
+        alumnoId: targetNotif.alumnoId,
+        trimestre: targetNotif.trimestre,
+        versionPublicada: targetNotif.versionPublicada,
+        leidoEn: now
+      }),
+      creadoEn: targetNotif.leidoEn || now,
+      actualizadoEn: now
+    };
+
+    if (typeof upsertObjectsBatch_ === 'function') {
+      upsertObjectsBatch_('SolicitudesOperacion', [record], 'id');
+    } else if (typeof upsertObject_ === 'function') {
+      upsertObject_('SolicitudesOperacion', record, 'id');
+    } else if (typeof appendObjects_ === 'function') {
+      appendObjects_('SolicitudesOperacion', [record]);
+    }
+    if (typeof SpreadsheetApp !== 'undefined' && typeof SpreadsheetApp.flush === 'function') {
+      SpreadsheetApp.flush();
+    }
+
+    return {
+      ok: true,
+      data: {
+        notificationId: notifId,
+        leido: true,
+        leidoEn: now
+      }
+    };
+  });
+}
+
+/**
+ * TÍTULO: Validación autoritativa en servidor previa a la generación del PDF del informe trimestral (Etapa 8)
+ * NOMBRE TÉCNICO: getFamilyPublishedReportForPdf
+ * FECHA DE CREACIÓN: 06/12/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 06/12/2026
+ *
+ * QUÉ HACE:
+ *   Revalida en servidor la sesión familiar, el vínculo autorizado tutor-alumno, el trimestre
+ *   y la existencia de una publicación consolidada vigente, devolviendo exactamente la versión
+ *   publicada y la leyenda institucional obligatoria para generar el archivo PDF en el cliente.
+ *
+ * PARA QUÉ SIRVE:
+ *   Garantizar que ningún tutor pueda descargar el PDF de un alumno ajeno ni de un trimestre
+ *   sin publicación consolidada, y que el PDF coincida exactamente con la versión publicada.
+ *
+ * POR QUÉ SE CREÓ:
+ *   Cumplir las Secciones 9 y 13 (Pruebas 14, 15 y 24) de la Etapa 8.
+ *
+ * PARÁMETROS:
+ *   @param {Object} payload { alumnoId, trimestre }
+ *   @param {string} familySessionToken Token de sesión familiar.
+ *
+ * RESULTADO:
+ *   @return {Object} { ok: true, data: { contratoVersion, school, student, report, leyendaOficial, generadoEn } }
+ *   @throws {Error} Si no hay sesión válida, el alumno no está autorizado o el trimestre no está publicado.
+ *
+ * DEPENDENCIAS:
+ *   evalValidateFamilySession_, evalValidateTrimester_, getPublishedTrimesterReportForStudent_, now_.
+ *
+ * HISTORIAL DE MODIFICACIONES:
+ *   - 06/12/2026 (Modificación funcional — Etapa 8): Creación inicial.
+ */
+function getFamilyPublishedReportForPdf(payload, familySessionToken) {
+  var authContext = evalValidateFamilySession_(familySessionToken);
+  var p = (payload && typeof payload === 'object') ? payload : {};
+  var t = evalValidateTrimester_(p.trimestre);
+  var studentId = String(p.alumnoId || authContext.authorizedStudentIds[0] || '').trim();
+
+  if (authContext.authorizedStudentIds.indexOf(studentId) === -1) {
+    throw new Error('DESCARGA_NO_AUTORIZADA: No tienes autorización para descargar el informe de ese alumno.');
+  }
+
+  var studentInfo = authContext.authorizedStudents.find(function (s) {
+    return String(s.id) === String(studentId);
+  });
+
+  var reportRes = getPublishedTrimesterReportForStudent_({
+    cicloEscolar: authContext.cicloEscolar,
+    grupo: authContext.grupo,
+    trimestre: t,
+    alumnoId: studentId
+  }, authContext);
+
+  if (!reportRes || !reportRes.ok || !reportRes.data) {
+    throw new Error('INFORME_NO_PUBLICADO: No existe un informe publicado consolidado para generar el PDF de este trimestre.');
+  }
+
+  return {
+    ok: true,
+    data: {
+      contratoVersion: 'portal_familiar_eval_v1',
+      school: authContext.school,
+      student: studentInfo,
+      report: reportRes.data,
+      leyendaOficial: EVAL_PORTAL_PDF_DISCLAIMER_,
+      generadoEn: (typeof now_ === 'function') ? now_() : new Date().toISOString()
+    }
+  };
 }
 
 // ============================================================================
