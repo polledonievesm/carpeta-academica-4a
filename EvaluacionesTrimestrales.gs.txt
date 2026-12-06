@@ -35,16 +35,19 @@
  *      - evalBuildPublishedStudentReport_ (Construcción sanitizada del informe publicado por alumno sin datos privados).
  *      - getPublishedTrimesterReportForStudent_ (Contrato de consulta por alumno autorizado preparado para Etapa 8).
  *      - publishTrimesterGroup (Publicación y republicación grupal atómica en dos fases con idempotencia).
- *   3.3. Integración con Portal Familiar: Periodos, Notificaciones y PDF (Etapa 8):
+ *   3.3. Integración con Portal Familiar: Periodos, Notificaciones, Cuenta Técnica y PDF (Etapa 8 / 8.2):
  *      - evalGetInstitutionalConfig_ (Lectura de metadatos institucionales desde Configuracion).
  *      - evalGetTodayCancunIso_ (Fecha actual en zona horaria institucional America/Cancun).
- *      - evalValidateFamilySession_ (Validación Zero-Trust de sesión familiar y vínculo multi-hijo).
+ *      - evalIsTechnicalFamilyAccount_ (Detección estricta en servidor de cuenta técnica reutilizando directoryIsTechnicalAccount_).
+ *      - evalValidateFamilySession_ (Validación Zero-Trust priorizando directoryValidateFamilySession_, relación 1:1 y aislamiento técnico).
  *      - evalComputeTrimesterPeriodsStatus_ (Estado automático de T1/T2/T3 e independencia respecto a publicación).
+ *      - evalReadTechNotifReadMap_, evalWriteTechNotifReadMap_, evalBuildTechnicalSyntheticReport_, evalBuildTechnicalSyntheticPortalData_
+ *        (Virtualización sintética exclusiva para cuenta técnica con estado leído en CacheService y 0 escrituras en Sheets).
  *      - evalBuildReportChangeFingerprint_ (Huella determinista para detectar cambios reales en republicaciones).
  *      - evalComputeFamilyNotifications_ (Derivación de notificaciones sin nuevas hojas y lectura de leídos en SolicitudesOperacion).
  *      - evalBuildAnnualComparison_ (Tabla comparativa anual de 4 campos; promedio anual únicamente con 3 trimestres publicados).
  *      - getFamilyEvaluationsPortalData (Servicio consolidado para Inicio, Evaluaciones y Notificaciones del Portal Familiar).
- *      - markFamilyEvalNotificationRead (Persistencia idempotente de estado leído en SolicitudesOperacion).
+ *      - markFamilyEvalNotificationRead (Persistencia idempotente de estado leído en SolicitudesOperacion o CacheService técnico).
  *      - getFamilyPublishedReportForPdf (Validación autoritativa en servidor previa a generación de PDF).
  *   4. Funciones de Instalación Controlada (Paso a paso):
  *      - migrateEvaluacionesTrimestralesSchema_ (Creación idempotente de tablas faltantes).
@@ -61,9 +64,11 @@
  *   closeTrimesterBatch, reopenStudentEvaluation, getEvaluationHistory,
  *   evalGetLatestPublishedVersion_, evalBuildPublishedStudentReport_,
  *   getPublishedTrimesterReportForStudent_, publishTrimesterGroup,
- *   evalGetInstitutionalConfig_, evalGetTodayCancunIso_, evalValidateFamilySession_,
- *   evalComputeTrimesterPeriodsStatus_, evalBuildReportChangeFingerprint_,
- *   evalComputeFamilyNotifications_, evalBuildAnnualComparison_,
+ *   evalGetInstitutionalConfig_, evalGetTodayCancunIso_, evalIsTechnicalFamilyAccount_,
+ *   evalValidateFamilySession_, evalComputeTrimesterPeriodsStatus_,
+ *   evalReadTechNotifReadMap_, evalWriteTechNotifReadMap_,
+ *   evalBuildTechnicalSyntheticReport_, evalBuildTechnicalSyntheticPortalData_,
+ *   evalBuildReportChangeFingerprint_, evalComputeFamilyNotifications_, evalBuildAnnualComparison_,
  *   getFamilyEvaluationsPortalData, markFamilyEvalNotificationRead, getFamilyPublishedReportForPdf,
  *   migrateEvaluacionesTrimestralesSchema_, verificarInstalacionEvaluacionesTrimestrales,
  *   aplicarInstalacionEvaluacionesTrimestrales.
@@ -192,6 +197,19 @@
  *       nuevas hojas ni columnas.
  *     * Tabla comparativa anual de 4 campos (promedio anual habilitado exclusivamente con 3 trimestres publicados)
  *       y servicio autoritativo 'getFamilyPublishedReportForPdf' para generación segura del informe PDF.
+ *   - 06/12/2026 (Modificación funcional y de seguridad — Etapa 8.2 Compatibilidad con Cuenta Técnica y Relación 1:1):
+ *     * Priorización directa de 'directoryValidateFamilySession_(token)' ('{ account, studentId }') en
+ *       'evalValidateFamilySession_', sin respaldos alternativos si el validador original rechaza la sesión.
+ *     * Reutilización de 'directoryIsTechnicalAccount_(account)' mediante 'evalIsTechnicalFamilyAccount_' validando
+ *       exclusivamente contra 'CuentasFamilia' en servidor (ignorando cualquier bandera enviada desde el navegador).
+ *     * Endurecimiento de cuentas familiares reales a la relación original 1:1 de DirectoryFamily.gs, eliminando
+ *       ampliación de permisos por coincidencia de correo, usuario o teléfono (acceso multi-hijo diferido hasta
+ *       contar con tabla/vínculo explícito autorizado en servidor).
+ *     * Incorporación de segunda barrera en 'getPublishedTrimesterReportForStudent_' bloqueando consultas reales
+ *       desde cuentas técnicas ('ACCESO_NO_AUTORIZADO_CUENTA_TECNICA').
+ *     * Virtualización sintética aislada de las 3 rutas familiares para la cuenta técnica (FAM-TECH-001 /
+ *       TECNICO-DEMO-001 / revisor.tecnico) con estado de lectura de notificaciones únicamente en CacheService,
+ *       0 lecturas de informes reales y 0 escrituras en Google Sheets.
  *     * Reutilización exclusiva de las 7 hojas existentes de DB_EVALUACIONES (sin nuevas hojas ni columnas)
  *       incorporando la Sección 3.2: 'evalGetLatestPublishedVersion_', 'evalBuildPublishedStudentReport_',
  *       'getPublishedTrimesterReportForStudent_' (contrato Portal Familiar v1 para Etapa 8) y 'publishTrimesterGroup'.
@@ -4019,10 +4037,15 @@ function evalBuildPublishedStudentReport_(studentId, ciclo, grupo, t, publishedM
  *
  * HISTORIAL DE MODIFICACIONES:
  *   - 06/12/2026 (Modificación funcional — Etapa 7C): Creación inicial del contrato preparado para Etapa 8.
+ *   - 06/12/2026 (Modificación de seguridad — Etapa 8.2): Incorporación de segunda barrera que impide a
+ *     cualquier cuenta técnica ('authContext.isTechnicalAccount === true') consultar informes reales.
  */
 function getPublishedTrimesterReportForStudent_(payload, authContext) {
   if (!authContext || authContext.ok !== true || !Array.isArray(authContext.authorizedStudentIds) || authContext.authorizedStudentIds.length === 0) {
     throw new Error('ACCESO_NO_AUTORIZADO: Se requiere una sesión autorizada con alumnos vinculados.');
+  }
+  if (authContext.isTechnicalAccount === true) {
+    throw new Error('ACCESO_NO_AUTORIZADO_CUENTA_TECNICA: Las cuentas técnicas de revisión no pueden consultar informes académicos reales.');
   }
   var p = payload || {};
   var ciclo = evalNormalizeCycle_(p.cicloEscolar || authContext.cicloEscolar || '');
@@ -4596,38 +4619,92 @@ function evalGetTodayCancunIso_(testDateOverride) {
 }
 
 /**
- * TÍTULO: Validación Zero-Trust de sesión familiar y resolución de hijos autorizados
+ * TÍTULO: Detección autoritativa en servidor de cuenta técnica familiar
+ * NOMBRE TÉCNICO: evalIsTechnicalFamilyAccount_
+ * FECHA DE CREACIÓN: 06/12/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 06/12/2026
+ *
+ * QUÉ HACE:
+ *   Determina exclusivamente a partir del registro de cuenta verificado en servidor ('CuentasFamilia')
+ *   si corresponde a una cuenta técnica de revisión, reutilizando 'directoryIsTechnicalAccount_' de
+ *   DirectoryFamily.gs cuando está disponible.
+ *
+ * PARA QUÉ SIRVE:
+ *   Garantizar aislamiento estricto entre cuentas técnicas y familias reales sin confiar jamás en
+ *   indicadores enviados desde el navegador.
+ *
+ * POR QUÉ SE CREÓ:
+ *   Cumplir las Secciones 2 y 3 de la Etapa 8.2 reutilizando la infraestructura existente.
+ *
+ * PARÁMETROS:
+ *   @param {Object|null} account Fila autoritativa de 'CuentasFamilia'.
+ *
+ * RESULTADO:
+ *   @return {boolean} true únicamente cuando el servidor confirma esCuentaTecnica.
+ *
+ * DEPENDENCIAS:
+ *   directoryIsTechnicalAccount_ (DirectoryFamily.gs, opcional con respaldo equivalente).
+ *
+ * HISTORIAL DE MODIFICACIONES:
+ *   - 06/12/2026 (Modificación funcional y de seguridad — Etapa 8.2): Creación inicial.
+ */
+function evalIsTechnicalFamilyAccount_(account) {
+  if (!account || typeof account !== 'object') return false;
+  if (typeof directoryIsTechnicalAccount_ === 'function') {
+    return Boolean(directoryIsTechnicalAccount_(account));
+  }
+  var flag = account.esCuentaTecnica;
+  if (flag === true) return true;
+  if (typeof flag === 'string') {
+    var clean = flag.trim().toLowerCase();
+    return clean === 'true' || clean === '1' || clean === 'si';
+  }
+  return false;
+}
+
+/**
+ * TÍTULO: Validación Zero-Trust de sesión familiar (1:1 real y aislamiento de cuenta técnica)
  * NOMBRE TÉCNICO: evalValidateFamilySession_
  * FECHA DE CREACIÓN: 06/12/2026
  * FECHA DE ÚLTIMA MODIFICACIÓN: 06/12/2026
  *
  * QUÉ HACE:
- *   Valida el token de sesión familiar delegando en el mecanismo auténtico del Portal Familiar
- *   existente en Apps Script ('directoryRequireFamilySession_', 'requireFamilySession_',
- *   'validarSesionFamilia_' o 'ejecutarAccionDirectorioPublica_("getFamilyProfile", [], token)'),
- *   comprueba en 'CuentasFamilia' que la cuenta siga activa y no revocada, y resuelve todos los
- *   alumnos activos vinculados al mismo tutor (soporte multi-hijo) validados contra 'Alumnos'.
+ *   Valida el token de sesión familiar priorizando directamente el validador original de
+ *   DirectoryFamily.gs ('directoryValidateFamilySession_(token)' -> '{ account, studentId }').
+ *   Si el validador original existe y rechaza la sesión, propaga el rechazo de inmediato sin
+ *   recurrir a mecanismos alternativos.
+ *   Revalida en servidor ('CuentasFamilia') que la cuenta esté activa, no revocada y con hash
+ *   vigente. Reutiliza 'directoryIsTechnicalAccount_(account)' para separar tajantemente:
+ *   - Cuenta técnica ('isTechnicalAccount: true'): acceso exclusivo a su alumno virtual (ej.
+ *     'TECNICO-DEMO-001'), sin consultar 'Alumnos' ni expandir vínculos.
+ *   - Cuenta familiar real ('isTechnicalAccount: false'): conserva la relación estricta 1:1
+ *     del sistema original, sin ampliar permisos por coincidencia de correo, usuario o teléfono,
+ *     y bloquea cualquier intento de referenciar alumnos virtuales de cuentas técnicas.
  *
  * PARA QUÉ SIRVE:
- *   Impedir accesos anónimos, tokens revocados o suplantación de identificadores de otros alumnos.
+ *   Impedir accesos anónimos, tokens revocados/expirados, manipulación de esCuentaTecnica desde
+ *   el navegador y acceso cruzado entre cuentas reales y técnicas.
  *
  * POR QUÉ SE CREÓ:
- *   Cumplir estrictamente la Sección 13 de Etapa 8 y la Regla 7.3 de GEMINI.md reutilizando la
- *   autenticación real del Portal Familiar sin duplicar mecanismos ni credenciales.
+ *   Cumplir las Secciones 2, 3 y 4 de la Etapa 8.2 y la Regla 7.3 de GEMINI.md.
  *
  * PARÁMETROS:
  *   @param {string} familySessionToken Token de sesión del Portal Familiar.
  *
  * RESULTADO:
- *   @return {Object} Contexto autorizado { ok, accountKey, accountId, tutorUsuario, cicloEscolar, grupo, school, authorizedStudentIds, authorizedStudents }.
- *   @throws {Error} Si no existe sesión válida, la cuenta está revocada/inactiva o no tiene alumnos autorizados.
+ *   @return {Object} Contexto autorizado { ok, isTechnicalAccount, accountKey, accountId, tutorUsuario, cicloEscolar, grupo, school, authorizedStudentIds, authorizedStudents }.
+ *   @throws {Error} Si no existe sesión válida, la cuenta está inactiva/revocada o el alumno no está autorizado.
  *
  * DEPENDENCIAS:
- *   ejecutarAccionDirectorioPublica_ (o validador familiar nativo), readRows_,
- *   evalGetInstitutionalConfig_, evalGetAuthorizedStudentsMap_.
+ *   directoryValidateFamilySession_, directoryIsTechnicalAccount_, evalIsTechnicalFamilyAccount_,
+ *   readRows_, evalGetInstitutionalConfig_, evalGetAuthorizedStudentsMap_.
  *
  * HISTORIAL DE MODIFICACIONES:
- *   - 06/12/2026 (Modificación funcional — Etapa 8): Creación inicial con política Zero-Trust y soporte multi-hijo.
+ *   - 06/12/2026 (Modificación funcional — Etapa 8): Creación inicial con política Zero-Trust.
+ *   - 06/12/2026 (Modificación funcional y de seguridad — Etapa 8.2):
+ *     * Priorización directa de 'directoryValidateFamilySession_(token)' sin respaldo tras rechazo.
+ *     * Soporte aislado de cuenta técnica ('esCuentaTecnica') sin registro en 'Alumnos'.
+ *     * Eliminación de ampliación de permisos por correo/usuario/teléfono; preservación estricta 1:1.
  */
 function evalValidateFamilySession_(familySessionToken) {
   if (!familySessionToken || typeof familySessionToken !== 'string' || !familySessionToken.trim()) {
@@ -4636,23 +4713,37 @@ function evalValidateFamilySession_(familySessionToken) {
 
   var token = familySessionToken.trim();
   var verifiedPayload = null;
+  var usedOriginalValidator = false;
 
-  try {
-    if (typeof directoryRequireFamilySession_ === 'function') {
-      verifiedPayload = directoryRequireFamilySession_(token);
-    } else if (typeof requireFamilySession_ === 'function') {
-      verifiedPayload = requireFamilySession_(token);
-    } else if (typeof validarSesionFamilia_ === 'function') {
-      verifiedPayload = validarSesionFamilia_(token);
-    } else if (typeof ejecutarAccionDirectorioPublica_ === 'function') {
-      verifiedPayload = ejecutarAccionDirectorioPublica_('getFamilyProfile', [], token);
-    } else {
-      throw new Error('SESION_FAMILIAR_NO_VERIFICABLE: No existe un validador de sesión familiar activo en el servidor.');
+  // 1. Priorizar el validador original directoryValidateFamilySession_(token) -> { account, studentId }
+  //    Si existe y rechaza la sesión, NO intentar mecanismos alternativos.
+  if (typeof directoryValidateFamilySession_ === 'function') {
+    usedOriginalValidator = true;
+    try {
+      verifiedPayload = directoryValidateFamilySession_(token);
+    } catch (origErr) {
+      var origMsg = origErr && origErr.message ? origErr.message : 'La sesión familiar no es válida.';
+      if (/SESION_FAMILIAR_/i.test(origMsg)) throw origErr;
+      throw new Error('SESION_FAMILIAR_INVALIDA: ' + origMsg);
     }
-  } catch (err) {
-    var msg = err && err.message ? err.message : 'Sesión familiar inválida o expirada.';
-    if (/SESION_FAMILIAR_/i.test(msg)) throw err;
-    throw new Error('SESION_FAMILIAR_INVALIDA: ' + msg);
+  } else {
+    try {
+      if (typeof directoryRequireFamilySession_ === 'function') {
+        verifiedPayload = directoryRequireFamilySession_(token);
+      } else if (typeof requireFamilySession_ === 'function') {
+        verifiedPayload = requireFamilySession_(token);
+      } else if (typeof validarSesionFamilia_ === 'function') {
+        verifiedPayload = validarSesionFamilia_(token);
+      } else if (typeof ejecutarAccionDirectorioPublica_ === 'function') {
+        verifiedPayload = ejecutarAccionDirectorioPublica_('getFamilyProfile', [], token);
+      } else {
+        throw new Error('SESION_FAMILIAR_NO_VERIFICABLE: No existe un validador de sesión familiar activo en el servidor.');
+      }
+    } catch (err) {
+      var msg = err && err.message ? err.message : 'Sesión familiar inválida o expirada.';
+      if (/SESION_FAMILIAR_/i.test(msg)) throw err;
+      throw new Error('SESION_FAMILIAR_INVALIDA: ' + msg);
+    }
   }
 
   if (!verifiedPayload || typeof verifiedPayload !== 'object') {
@@ -4663,22 +4754,21 @@ function evalValidateFamilySession_(familySessionToken) {
   var verifiedStudent = verifiedPayload.student || verifiedPayload.alumno || null;
 
   var primaryStudentId = String(
+    verifiedPayload.studentId ||
     (verifiedStudent && (verifiedStudent.id || verifiedStudent.alumnoId)) ||
     (verifiedAccount && (verifiedAccount.alumnoId || verifiedAccount.studentId)) ||
     verifiedPayload.alumnoId ||
-    verifiedPayload.studentId ||
     ''
   ).trim();
 
   var accountId = String((verifiedAccount && (verifiedAccount.id || verifiedAccount.cuentaId)) || '').trim();
   var accountUser = String((verifiedAccount && (verifiedAccount.usuario || verifiedAccount.username)) || '').trim().toLowerCase();
-  var accountEmail = String((verifiedAccount && (verifiedAccount.correo || verifiedAccount.email)) || '').trim().toLowerCase();
 
   var schoolCfg = evalGetInstitutionalConfig_();
   var ciclo = schoolCfg.cycleNorm || '2026-2027';
   var grupo = schoolCfg.groupNorm || '4A';
 
-  // Validar cuenta activa y resolver todos los hijos vinculados en CuentasFamilia
+  // 2. Revalidar cuenta autoritativa en CuentasFamilia (activa, no revocada y con passwordHash)
   var familyAccounts = [];
   try {
     var rawAccounts = (typeof readRows_ === 'function') ? readRows_('CuentasFamilia') : [];
@@ -4687,71 +4777,101 @@ function evalValidateFamilySession_(familySessionToken) {
     familyAccounts = [];
   }
 
-  var candidateStudentIdsMap = {};
-  if (primaryStudentId) {
-    candidateStudentIdsMap[primaryStudentId] = true;
-  }
-  if (Array.isArray(verifiedPayload.authorizedStudentIds)) {
-    verifiedPayload.authorizedStudentIds.forEach(function (id) {
-      if (id) candidateStudentIdsMap[String(id).trim()] = true;
-    });
-  }
-  if (Array.isArray(verifiedPayload.students)) {
-    verifiedPayload.students.forEach(function (st) {
-      if (st && st.id) candidateStudentIdsMap[String(st.id).trim()] = true;
-    });
-  }
-
+  var authoritativeRow = null;
   if (familyAccounts.length > 0) {
-    var matchedPrimaryRow = familyAccounts.find(function (row) {
+    authoritativeRow = familyAccounts.find(function (row) {
       if (!row) return false;
       if (accountId && String(row.id || '').trim() === accountId) return true;
-      if (primaryStudentId && String(row.alumnoId || '').trim() === primaryStudentId) {
+      if (!accountId && primaryStudentId && String(row.alumnoId || '').trim() === primaryStudentId) {
         if (!accountUser || String(row.usuario || '').trim().toLowerCase() === accountUser) return true;
       }
-      if (accountUser && String(row.usuario || '').trim().toLowerCase() === accountUser) return true;
       return false;
-    });
+    }) || null;
+  }
 
-    if (matchedPrimaryRow) {
-      if (matchedPrimaryRow.activo === false || String(matchedPrimaryRow.activo).toLowerCase() === 'false') {
-        throw new Error('SESION_FAMILIAR_INACTIVA: La cuenta familiar se encuentra desactivada.');
-      }
-      if (matchedPrimaryRow.accesoRevocadoEn && String(matchedPrimaryRow.accesoRevocadoEn).trim() !== '') {
-        throw new Error('SESION_FAMILIAR_REVOCADA: El acceso de esta cuenta familiar fue revocado.');
-      }
-      if (!accountId && matchedPrimaryRow.id) accountId = String(matchedPrimaryRow.id).trim();
-      if (!accountUser && matchedPrimaryRow.usuario) accountUser = String(matchedPrimaryRow.usuario).trim().toLowerCase();
-      if (!accountEmail && matchedPrimaryRow.correo) accountEmail = String(matchedPrimaryRow.correo).trim().toLowerCase();
-      if (matchedPrimaryRow.alumnoId) candidateStudentIdsMap[String(matchedPrimaryRow.alumnoId).trim()] = true;
+  // Si usamos el validador original, exigir la fila autoritativa en CuentasFamilia (o el propio account retornado por servidor)
+  var serverAccount = authoritativeRow || (usedOriginalValidator ? verifiedAccount : verifiedAccount);
+  if (!serverAccount || typeof serverAccount !== 'object') {
+    throw new Error('SESION_FAMILIAR_INVALIDA: No fue posible verificar la cuenta familiar en el servidor.');
+  }
+  if (serverAccount.activo === false || String(serverAccount.activo).toLowerCase() === 'false') {
+    throw new Error('SESION_FAMILIAR_INACTIVA: La cuenta familiar se encuentra desactivada.');
+  }
+  if (serverAccount.accesoRevocadoEn && String(serverAccount.accesoRevocadoEn).trim() !== '') {
+    throw new Error('SESION_FAMILIAR_REVOCADA: El acceso de esta cuenta familiar fue revocado.');
+  }
+  if (authoritativeRow && Object.prototype.hasOwnProperty.call(authoritativeRow, 'passwordHash') &&
+      !String(authoritativeRow.passwordHash || '').trim()) {
+    throw new Error('SESION_FAMILIAR_REVOCADA: La cuenta familiar no cuenta con una credencial activa.');
+  }
+
+  if (!accountId && serverAccount.id) accountId = String(serverAccount.id).trim();
+  if (!accountUser && serverAccount.usuario) accountUser = String(serverAccount.usuario).trim().toLowerCase();
+  if (!primaryStudentId && serverAccount.alumnoId) primaryStudentId = String(serverAccount.alumnoId).trim();
+
+  var isTech = evalIsTechnicalFamilyAccount_(serverAccount);
+
+  // 3. Rama aislada para cuenta técnica autorizada (FAM-TECH-001 / TECNICO-DEMO-001 / revisor.tecnico)
+  //    Nunca consulta Alumnos, nunca busca otros alumnos, nunca accede a informes reales.
+  if (isTech) {
+    var techStudentId = String(serverAccount.alumnoId || primaryStudentId || '').trim();
+    if (!techStudentId) {
+      throw new Error('CUENTA_TECNICA_INVALIDA: La cuenta técnica no tiene un identificador virtual asignado.');
     }
+    var techAccountKey = String(accountId || accountUser || ('TECH_' + techStudentId)).replace(/[^A-Za-z0-9_.-]/g, '_');
+    return {
+      ok: true,
+      isTechnicalAccount: true,
+      accountKey: techAccountKey,
+      accountId: accountId,
+      tutorUsuario: accountUser,
+      cicloEscolar: ciclo,
+      grupo: grupo,
+      school: schoolCfg,
+      authorizedStudentIds: [techStudentId],
+      authorizedStudents: [{
+        id: techStudentId,
+        name: 'ALUMNO DE PRUEBAS (REVISIÓN TÉCNICA)',
+        numeroLista: 0,
+        group: schoolCfg.group,
+        cycle: schoolCfg.cycle,
+        esRevisionTecnica: true
+      }]
+    };
+  }
 
-    // Soporte multi-hijo: reunir todas las cuentas activas y no revocadas con mismo correo válido o mismo usuario
-    var hasValidSharedEmail = Boolean(accountEmail && accountEmail.indexOf('@') > 0 && !/example\.invalid|sin-correo|demo/i.test(accountEmail));
-    familyAccounts.forEach(function (row) {
-      if (!row || !row.alumnoId) return;
-      if (row.activo === false || String(row.activo).toLowerCase() === 'false') return;
-      if (row.accesoRevocadoEn && String(row.accesoRevocadoEn).trim() !== '') return;
+  // 4. Rama estricta 1:1 para cuentas familiares reales
+  //    PROHIBIDO ampliar permisos por coincidencia de correo, usuario, teléfono o datos de contacto.
+  var technicalStudentIdsMap = {};
+  familyAccounts.forEach(function (row) {
+    if (row && row.alumnoId && evalIsTechnicalFamilyAccount_(row)) {
+      technicalStudentIdsMap[String(row.alumnoId).trim()] = true;
+    }
+  });
 
-      var rUser = String(row.usuario || '').trim().toLowerCase();
-      var rEmail = String(row.correo || '').trim().toLowerCase();
-      var sameTutorByUser = Boolean(accountUser && rUser && rUser === accountUser);
-      var sameTutorByEmail = Boolean(hasValidSharedEmail && rEmail && rEmail === accountEmail);
-      if (sameTutorByUser || sameTutorByEmail) {
-        candidateStudentIdsMap[String(row.alumnoId).trim()] = true;
+  var candidateStudentIds = [];
+  if (primaryStudentId) {
+    candidateStudentIds.push(primaryStudentId);
+  }
+  // Únicamente si una infraestructura futura explícita del servidor entrega vínculos autorizados en verifiedPayload
+  if (Array.isArray(verifiedPayload.explicitAuthorizedStudentIds)) {
+    verifiedPayload.explicitAuthorizedStudentIds.forEach(function (id) {
+      var cleanId = String(id || '').trim();
+      if (cleanId && candidateStudentIds.indexOf(cleanId) === -1) {
+        candidateStudentIds.push(cleanId);
       }
     });
   }
 
-  // Contrastar todos los alumnos candidatos contra el padrón autorizado del grupo
+  // Contrastar estrictamente contra el padrón autorizado del grupo (Alumnos) y excluir alumnos virtuales técnicos
   var authorizedRoster = evalGetAuthorizedStudentsMap_(grupo);
   var authorizedStudents = [];
   var authorizedIds = [];
 
-  for (var candId in candidateStudentIdsMap) {
-    if (!Object.prototype.hasOwnProperty.call(candidateStudentIdsMap, candId)) continue;
+  candidateStudentIds.forEach(function (candId) {
+    if (!candId || technicalStudentIdsMap[candId]) return;
     var rosterRow = authorizedRoster[candId];
-    if (!rosterRow) continue;
+    if (!rosterRow) return;
     var displayName = String(
       rosterRow.nombreCompleto ||
       [rosterRow.apellidoPaterno, rosterRow.apellidoMaterno, rosterRow.nombres].filter(Boolean).join(' ') ||
@@ -4766,7 +4886,7 @@ function evalValidateFamilySession_(familySessionToken) {
       group: schoolCfg.group,
       cycle: schoolCfg.cycle
     });
-  }
+  });
 
   authorizedStudents.sort(function (a, b) {
     return (Number(a.numeroLista) || 999) - (Number(b.numeroLista) || 999);
@@ -4781,6 +4901,7 @@ function evalValidateFamilySession_(familySessionToken) {
 
   return {
     ok: true,
+    isTechnicalAccount: false,
     accountKey: String(canonicalAccountKey).replace(/[^A-Za-z0-9_.-]/g, '_'),
     accountId: accountId,
     tutorUsuario: accountUser,
@@ -4815,6 +4936,7 @@ function evalValidateFamilySession_(familySessionToken) {
  *   @param {string} ciclo Ciclo escolar normalizado.
  *   @param {string} grupo Grupo escolar normalizado.
  *   @param {string} todayIso Fecha actual en America/Cancun ('YYYY-MM-DD').
+ *   @param {Object} [options] Opciones ({ technicalMode: boolean }). En modo técnico no consulta EvalVersiones.
  *
  * RESULTADO:
  *   @return {Object} { todayIso, currentTrimester, currentTrimesterHeadline, periods: { 1, 2, 3 } }
@@ -4824,13 +4946,16 @@ function evalValidateFamilySession_(familySessionToken) {
  *
  * HISTORIAL DE MODIFICACIONES:
  *   - 06/12/2026 (Modificación funcional — Etapa 8): Creación inicial con separación estricta periodo vs publicación.
+ *   - 06/12/2026 (Modificación de seguridad — Etapa 8.2): Modo técnico ('options.technicalMode') evita leer
+ *     'EvalVersiones' y utiliza exclusivamente fechas institucionales ('PeriodosEvaluacion' / 'EvalConfig').
  */
-function evalComputeTrimesterPeriodsStatus_(ciclo, grupo, todayIso) {
+function evalComputeTrimesterPeriodsStatus_(ciclo, grupo, todayIso, options) {
   var cNorm = evalNormalizeCycle_(ciclo);
   var gNorm = evalNormalizeGroup_(grupo);
   var today = String(todayIso || evalGetTodayCancunIso_()).slice(0, 10);
+  var isTechnicalMode = Boolean(options && options.technicalMode === true);
 
-  var allVersions = (typeof readRows_ === 'function') ? readRows_('EvalVersiones') : [];
+  var allVersions = (!isTechnicalMode && typeof readRows_ === 'function') ? readRows_('EvalVersiones') : [];
   var allConfigs = (typeof readRows_ === 'function') ? readRows_('EvalConfig') : [];
   var allPeriods = [];
   try {
@@ -5280,24 +5405,298 @@ function evalBuildAnnualComparison_(reportsByTrimester) {
   };
 }
 
+var EVAL_TECH_NOTIF_MEMORY_FALLBACK_ = {};
+
 /**
- * TÍTULO: Consulta consolidada de Evaluaciones Trimestrales para el Portal Familiar (Etapa 8)
+ * TÍTULO: Lectura aislada en CacheService del estado leído de notificaciones técnicas (Etapa 8.2)
+ * NOMBRE TÉCNICO: evalReadTechNotifReadMap_
+ * FECHA DE CREACIÓN: 06/12/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 06/12/2026
+ *
+ * QUÉ HACE:
+ *   Obtiene el mapa de notificaciones marcadas como leídas por una cuenta técnica exclusivamente
+ *   desde CacheService.getScriptCache() (aislado por accountKey), sin leer ni escribir en Sheets.
+ *
+ * PARA QUÉ SIRVE:
+ *   Mantener las pruebas de notificaciones de la cuenta técnica con 0 escrituras en SolicitudesOperacion.
+ *
+ * POR QUÉ SE CREÓ:
+ *   Cumplir la Sección 5 de la Etapa 8.2 alineado al patrón de directoryTechGetCachedState_.
+ *
+ * PARÁMETROS:
+ *   @param {string} accountKey Clave canónica de la cuenta técnica (ej. FAM-TECH-001).
+ *
+ * RESULTADO:
+ *   @return {Object} Mapa { [notificationId]: isoTimestamp }.
+ *
+ * DEPENDENCIAS:
+ *   CacheService (Apps Script).
+ *
+ * HISTORIAL DE MODIFICACIONES:
+ *   - 06/12/2026 (Modificación funcional — Etapa 8.2): Creación inicial.
+ */
+function evalReadTechNotifReadMap_(accountKey) {
+  var cacheKey = 'EVAL_TECH_NOTIF_READ_' + String(accountKey || 'TECH');
+  try {
+    if (typeof CacheService !== 'undefined' && typeof CacheService.getScriptCache === 'function') {
+      var raw = CacheService.getScriptCache().get(cacheKey);
+      if (raw) {
+        var parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') return parsed;
+      }
+      return {};
+    }
+  } catch (e) {}
+  return Object.assign({}, EVAL_TECH_NOTIF_MEMORY_FALLBACK_[cacheKey] || {});
+}
+
+/**
+ * TÍTULO: Escritura aislada en CacheService del estado leído de notificaciones técnicas (Etapa 8.2)
+ * NOMBRE TÉCNICO: evalWriteTechNotifReadMap_
+ * FECHA DE CREACIÓN: 06/12/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 06/12/2026
+ *
+ * QUÉ HACE:
+ *   Persiste por 6 horas (21,600 s) en CacheService.getScriptCache() el acuse de lectura de
+ *   notificaciones sintéticas para la cuenta técnica, sin realizar ninguna escritura en Google Sheets.
+ *
+ * PARA QUÉ SIRVE:
+ *   Permitir verificar la bandeja de notificaciones y su cambio de estado sin tocar SolicitudesOperacion.
+ *
+ * POR QUÉ SE CREÓ:
+ *   Cumplir la Sección 5 de la Etapa 8.2 replicando el TTL de directoryTechSaveCachedState_.
+ *
+ * PARÁMETROS:
+ *   @param {string} accountKey Clave canónica de la cuenta técnica.
+ *   @param {Object} readMap Mapa actualizado { [notificationId]: isoTimestamp }.
+ *
+ * RESULTADO:
+ *   @return {void}
+ *
+ * DEPENDENCIAS:
+ *   CacheService (Apps Script).
+ *
+ * HISTORIAL DE MODIFICACIONES:
+ *   - 06/12/2026 (Modificación funcional — Etapa 8.2): Creación inicial.
+ */
+function evalWriteTechNotifReadMap_(accountKey, readMap) {
+  var cacheKey = 'EVAL_TECH_NOTIF_READ_' + String(accountKey || 'TECH');
+  var safeMap = (readMap && typeof readMap === 'object') ? readMap : {};
+  try {
+    if (typeof CacheService !== 'undefined' && typeof CacheService.getScriptCache === 'function') {
+      CacheService.getScriptCache().put(cacheKey, JSON.stringify(safeMap), 21600);
+      return;
+    }
+  } catch (e) {}
+  EVAL_TECH_NOTIF_MEMORY_FALLBACK_[cacheKey] = Object.assign({}, safeMap);
+}
+
+/**
+ * TÍTULO: Construcción del informe trimestral sintético para revisión técnica aislada (Etapa 8.2)
+ * NOMBRE TÉCNICO: evalBuildTechnicalSyntheticReport_
+ * FECHA DE CREACIÓN: 06/12/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 06/12/2026
+ *
+ * QUÉ HACE:
+ *   Genera exclusivamente en memoria (sin consultar hojas de evaluaciones ni informes reales)
+ *   un informe sintético del Primer Trimestre para el alumno virtual de la cuenta técnica
+ *   (TECNICO-DEMO-001), con 4 calificaciones ficticias, promedio general, los 23 indicadores
+ *   canónicos y 3 mensajes rotulados explícitamente como información de revisión técnica.
+ *   Para T2 y T3 devuelve null (sin publicación).
+ *
+ * PARA QUÉ SIRVE:
+ *   Permitir al docente validar en vivo el Portal Familiar (vista Evaluaciones, tabla comparativa,
+ *   notificaciones y descarga PDF) sin acceder a datos reales ni modificar Google Sheets.
+ *
+ * POR QUÉ SE CREÓ:
+ *   Cumplir la Sección 5 de la Etapa 8.2 manteniendo separación total de datos reales.
+ *
+ * PARÁMETROS:
+ *   @param {Object} authContext Contexto técnico validado (isTechnicalAccount === true).
+ *   @param {number} trimester Trimestre solicitado (1, 2 o 3).
+ *
+ * RESULTADO:
+ *   @return {Object|null} Informe sintético para T1 o null para T2/T3.
+ *
+ * DEPENDENCIAS:
+ *   EVAL_INDICADORES_VALIDOS.
+ *
+ * HISTORIAL DE MODIFICACIONES:
+ *   - 06/12/2026 (Modificación funcional — Etapa 8.2): Creación inicial.
+ */
+function evalBuildTechnicalSyntheticReport_(authContext, trimester) {
+  if (!authContext || authContext.isTechnicalAccount !== true) return null;
+  if (Number(trimester) !== 1) return null;
+
+  var techStudentId = authContext.authorizedStudentIds[0];
+  var techLevelsCycle = ['E', 'B', 'E', 'E', 'E', 'B', 'E', 'E', 'B', 'E', 'B', 'R', 'E', 'E', 'E', 'E', 'B', 'E', 'E', 'E', 'E', 'E', 'B'];
+  var indicadores = {};
+  var indKeys = Object.keys(EVAL_INDICADORES_VALIDOS);
+  for (var i = 0; i < indKeys.length; i++) {
+    indicadores[indKeys[i]] = techLevelsCycle[i % techLevelsCycle.length];
+  }
+
+  return {
+    contratoVersion: 'portal_familiar_eval_v1',
+    esRevisionTecnica: true,
+    alumnoId: techStudentId,
+    numeroLista: 0,
+    cicloEscolar: authContext.cicloEscolar,
+    grupo: authContext.grupo,
+    trimestre: 1,
+    calificaciones: {
+      'Lenguajes': { campoFormativo: 'Lenguajes', calificacionOficial: 10, calificacionExacta: 9.65 },
+      'Saberes y Pensamiento Científico': { campoFormativo: 'Saberes y Pensamiento Científico', calificacionOficial: 9, calificacionExacta: 9.15 },
+      'Ética, Naturaleza y Sociedades': { campoFormativo: 'Ética, Naturaleza y Sociedades', calificacionOficial: 9, calificacionExacta: 8.85 },
+      'De lo Humano y lo Comunitario': { campoFormativo: 'De lo Humano y lo Comunitario', calificacionOficial: 10, calificacionExacta: 9.55 }
+    },
+    promedioGeneral: {
+      oficial: 9.5,
+      exacto: 9.3
+    },
+    desempenoIntegral: {
+      indicadores: indicadores,
+      totalIndicadores: indKeys.length
+    },
+    mensajesFamiliares: [
+      '[REVISIÓN TÉCNICA — DATOS SINTÉTICOS] Mensaje 1 de ejemplo: muestra comprensión lectora y orden en sus entregas.\nEste informe no corresponde a ningún alumno real.',
+      '[REVISIÓN TÉCNICA — DATOS SINTÉTICOS] Mensaje 2 de ejemplo: participa de forma respetuosa y colaborativa durante las actividades escolares de demostración.',
+      '[REVISIÓN TÉCNICA — DATOS SINTÉTICOS] Mensaje 3 de ejemplo: verificación controlada del Portal Familiar con datos ficticios y sin escrituras en hojas.'
+    ],
+    publicacion: {
+      versionPublicada: 1,
+      versionLote: 1,
+      publicadoEn: '2026-11-28T18:00:00Z',
+      publicadoPor: 'revision.tecnica',
+      notificacionesEnviadas: false
+    }
+  };
+}
+
+/**
+ * TÍTULO: Ensamblado del portal de Evaluaciones sintético para la cuenta técnica (Etapa 8.2)
+ * NOMBRE TÉCNICO: evalBuildTechnicalSyntheticPortalData_
+ * FECHA DE CREACIÓN: 06/12/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 06/12/2026
+ *
+ * QUÉ HACE:
+ *   Construye la respuesta completa de 'getFamilyEvaluationsPortalData' para la cuenta técnica
+ *   combinando exclusivamente las fechas institucionales reales (sin datos personales) con el
+ *   informe sintético del Primer Trimestre, la tabla anual sintética y una notificación sintética
+ *   cuyo estado leído proviene exclusivamente de CacheService.
+ *
+ * PARA QUÉ SIRVE:
+ *   Garantizar 0 lecturas de informes reales y 0 escrituras en Google Sheets durante revisiones técnicas.
+ *
+ * POR QUÉ SE CREÓ:
+ *   Cumplir las Secciones 3 y 5 de la Etapa 8.2.
+ *
+ * PARÁMETROS:
+ *   @param {Object} authContext Contexto técnico validado.
+ *   @param {Object} periodsBundle Resultado de evalComputeTrimesterPeriodsStatus_ en technicalMode.
+ *
+ * RESULTADO:
+ *   @return {Object} Payload completo compatible con portal_familiar_eval_v1.
+ *
+ * DEPENDENCIAS:
+ *   evalBuildTechnicalSyntheticReport_, evalBuildAnnualComparison_, evalReadTechNotifReadMap_.
+ *
+ * HISTORIAL DE MODIFICACIONES:
+ *   - 06/12/2026 (Modificación funcional — Etapa 8.2): Creación inicial.
+ */
+function evalBuildTechnicalSyntheticPortalData_(authContext, periodsBundle) {
+  var activeStudent = authContext.authorizedStudents[0];
+  var trimesters = {};
+  var reportsMap = {};
+
+  [1, 2, 3].forEach(function (t) {
+    var periodInfo = periodsBundle.periods[t];
+    var report = evalBuildTechnicalSyntheticReport_(authContext, t);
+    reportsMap[t] = report;
+
+    var emptyMessage = '';
+    if (!report) {
+      if (periodInfo.periodStatus === 'finalizado') {
+        emptyMessage = 'El trimestre ha finalizado. Las evaluaciones estarán disponibles cuando el docente publique los informes';
+      } else if (periodInfo.periodStatus === 'en_curso') {
+        emptyMessage = 'Estamos trabajando en las evaluaciones de este trimestre. Podrás consultar los resultados cuando sean publicados';
+      } else {
+        emptyMessage = 'Este trimestre aún no ha iniciado';
+      }
+    }
+
+    trimesters[t] = {
+      trimestre: t,
+      nombre: periodInfo.nombre,
+      ordinal: periodInfo.ordinal,
+      fechaInicio: periodInfo.fechaInicio,
+      fechaFin: periodInfo.fechaFin,
+      periodStatus: periodInfo.periodStatus,
+      periodStatusLabel: periodInfo.periodStatusLabel,
+      published: Boolean(report),
+      publicationStatusLabel: report ? 'Publicado (Revisión técnica)' : 'Sin publicación',
+      emptyMessage: emptyMessage,
+      report: report
+    };
+  });
+
+  var annualComparison = evalBuildAnnualComparison_(reportsMap);
+  var readMap = evalReadTechNotifReadMap_(authContext.accountKey);
+  var techNotifId = 'NOTIF_EVAL_TECH_' + authContext.cicloEscolar + '_' + authContext.grupo + '_T1_' + activeStudent.id + '_V1';
+  var notifications = [{
+    id: techNotifId,
+    tipo: 'publicacion',
+    esRevisionTecnica: true,
+    titulo: 'Evaluaciones del primer trimestre disponibles (Revisión técnica)',
+    mensaje: 'Informe sintético de revisión técnica disponible en la sección Evaluaciones',
+    fechaHora: '2026-11-28T18:00:00Z',
+    alumnoId: activeStudent.id,
+    alumnoNombre: activeStudent.name,
+    trimestre: 1,
+    versionPublicada: 1,
+    leido: Boolean(readMap[techNotifId]),
+    leidoEn: readMap[techNotifId] || ''
+  }];
+
+  return {
+    contratoVersion: 'portal_familiar_eval_v1',
+    esRevisionTecnica: true,
+    school: authContext.school,
+    cicloEscolar: authContext.cicloEscolar,
+    grupo: authContext.grupo,
+    authorizedStudents: authContext.authorizedStudents,
+    activeStudent: activeStudent,
+    todayCancun: periodsBundle.todayIso,
+    currentTrimester: periodsBundle.currentTrimester,
+    currentTrimesterHeadline: periodsBundle.currentTrimesterHeadline,
+    periodsStatus: periodsBundle.periods,
+    trimesters: trimesters,
+    annualComparison: annualComparison,
+    notifications: notifications,
+    unreadNotificationsCount: notifications.filter(function (n) { return !n.leido; }).length
+  };
+}
+
+/**
+ * TÍTULO: Consulta consolidada de Evaluaciones Trimestrales para el Portal Familiar (Etapa 8 / 8.2)
  * NOMBRE TÉCNICO: getFamilyEvaluationsPortalData
  * FECHA DE CREACIÓN: 06/12/2026
  * FECHA DE ÚLTIMA MODIFICACIÓN: 06/12/2026
  *
  * QUÉ HACE:
- *   Valida la sesión familiar Zero-Trust, comprueba estrictamente que el alumno solicitado
- *   pertenezca a los hijos vinculados del tutor, calcula el estado de los tres periodos desde
- *   la configuración real en America/Cancun, recupera los informes publicados mediante el contrato
- *   'portal_familiar_eval_v1' ('getPublishedTrimesterReportForStudent_'), arma la tabla comparativa
- *   anual y deriva las notificaciones internas deduplicadas.
+ *   Valida la sesión familiar Zero-Trust ignorando cualquier bandera 'esCuentaTecnica' enviada
+ *   desde el navegador.
+ *   - Si el servidor confirma cuenta técnica: valida acceso exclusivo al alumno virtual y devuelve
+ *     únicamente datos sintéticos de revisión técnica con 0 lecturas de informes reales.
+ *   - Si es cuenta familiar real: valida relación 1:1 en servidor y consulta exclusivamente la
+ *     última versión publicada consolidada mediante 'getPublishedTrimesterReportForStudent_'.
  *
  * PARA QUÉ SIRVE:
  *   Suministrar al Portal Familiar únicamente la información autorizada y consolidada del alumno.
  *
  * POR QUÉ SE CREÓ:
- *   Integrar Evaluaciones Trimestrales con el Portal Familiar (Etapa 8) con mínimo privilegio.
+ *   Integrar Evaluaciones Trimestrales con el Portal Familiar (Etapa 8) y soportar revisión técnica
+ *   aislada sin comprometer cuentas ni informes reales (Etapa 8.2).
  *
  * PARÁMETROS:
  *   @param {Object} [payload] { alumnoId, __testDateIso }
@@ -5308,10 +5707,13 @@ function evalBuildAnnualComparison_(reportsByTrimester) {
  *
  * DEPENDENCIAS:
  *   evalValidateFamilySession_, evalGetTodayCancunIso_, evalComputeTrimesterPeriodsStatus_,
- *   getPublishedTrimesterReportForStudent_, evalBuildAnnualComparison_, evalComputeFamilyNotifications_.
+ *   evalBuildTechnicalSyntheticPortalData_, getPublishedTrimesterReportForStudent_,
+ *   evalBuildAnnualComparison_, evalComputeFamilyNotifications_.
  *
  * HISTORIAL DE MODIFICACIONES:
  *   - 06/12/2026 (Modificación funcional — Etapa 8): Creación inicial del servicio de consulta familiar.
+ *   - 06/12/2026 (Modificación funcional y de seguridad — Etapa 8.2): Virtualización aislada para cuenta
+ *     técnica y rechazo explícito de cualquier manipulación de alumnoId o esCuentaTecnica desde cliente.
  */
 function getFamilyEvaluationsPortalData(payload, familySessionToken) {
   var authContext = evalValidateFamilySession_(familySessionToken);
@@ -5324,11 +5726,21 @@ function getFamilyEvaluationsPortalData(payload, familySessionToken) {
     throw new Error('ACCESO_DENEGADO_ALUMNO: No tienes autorización para consultar las evaluaciones de ese alumno.');
   }
 
+  var todayIso = evalGetTodayCancunIso_(p.__testDateIso);
+
+  // Aislamiento total para cuenta técnica: 0 lecturas de informes reales, 0 escrituras en Sheets
+  if (authContext.isTechnicalAccount === true) {
+    var techPeriodsBundle = evalComputeTrimesterPeriodsStatus_(authContext.cicloEscolar, authContext.grupo, todayIso, { technicalMode: true });
+    return {
+      ok: true,
+      data: evalBuildTechnicalSyntheticPortalData_(authContext, techPeriodsBundle)
+    };
+  }
+
   var activeStudent = authContext.authorizedStudents.find(function (s) {
     return String(s.id) === String(activeStudentId);
   }) || authContext.authorizedStudents[0];
 
-  var todayIso = evalGetTodayCancunIso_(p.__testDateIso);
   var periodsBundle = evalComputeTrimesterPeriodsStatus_(authContext.cicloEscolar, authContext.grupo, todayIso);
 
   var trimesters = {};
@@ -5398,21 +5810,24 @@ function getFamilyEvaluationsPortalData(payload, familySessionToken) {
 }
 
 /**
- * TÍTULO: Marcado idempotente de notificación de evaluación como leída (Etapa 8)
+ * TÍTULO: Marcado idempotente de notificación de evaluación como leída (Etapa 8 / 8.2)
  * NOMBRE TÉCNICO: markFamilyEvalNotificationRead
  * FECHA DE CREACIÓN: 06/12/2026
  * FECHA DE ÚLTIMA MODIFICACIÓN: 06/12/2026
  *
  * QUÉ HACE:
  *   Verifica la sesión familiar y confirma que la notificación solicitada pertenezca al tutor
- *   autenticado; posteriormente registra el acuse de lectura en la tabla existente
- *   'SolicitudesOperacion' de manera idempotente sin crear hojas ni columnas nuevas.
+ *   autenticado.
+ *   - Si es cuenta técnica: almacena el estado leído exclusivamente en CacheService (aislado por
+ *     accountKey, 0 escrituras en SolicitudesOperacion ni Google Sheets).
+ *   - Si es cuenta familiar real: registra el acuse de lectura en 'SolicitudesOperacion' de manera
+ *     idempotente sin crear hojas ni columnas nuevas.
  *
  * PARA QUÉ SIRVE:
  *   Persistir el estado leído/no leído de las notificaciones internas del Portal Familiar.
  *
  * POR QUÉ SE CREÓ:
- *   Cumplir la Sección 10 de la Etapa 8 reutilizando la infraestructura de tablas existente.
+ *   Cumplir la Sección 10 de la Etapa 8 y la Sección 5 de la Etapa 8.2.
  *
  * PARÁMETROS:
  *   @param {Object} payload { notificationId }
@@ -5422,11 +5837,13 @@ function getFamilyEvaluationsPortalData(payload, familySessionToken) {
  *   @return {Object} { ok: true, data: { notificationId, leido: true, leidoEn } }
  *
  * DEPENDENCIAS:
- *   evalValidateFamilySession_, evalComputeFamilyNotifications_, evalWithScriptLock_,
- *   upsertObjectsBatch_, upsertObject_, appendObjects_, now_.
+ *   evalValidateFamilySession_, evalReadTechNotifReadMap_, evalWriteTechNotifReadMap_,
+ *   evalComputeFamilyNotifications_, evalWithScriptLock_, upsertObjectsBatch_, now_.
  *
  * HISTORIAL DE MODIFICACIONES:
  *   - 06/12/2026 (Modificación funcional — Etapa 8): Creación inicial.
+ *   - 06/12/2026 (Modificación funcional y de seguridad — Etapa 8.2): Estado de lectura técnico
+ *     exclusivamente en CacheService sin escribir en SolicitudesOperacion.
  */
 function markFamilyEvalNotificationRead(payload, familySessionToken) {
   var authContext = evalValidateFamilySession_(familySessionToken);
@@ -5434,6 +5851,27 @@ function markFamilyEvalNotificationRead(payload, familySessionToken) {
   var notifId = String(p.notificationId || '').trim();
   if (!notifId) {
     throw new Error('PARAMETROS_INVALIDOS: Falta el identificador de la notificación.');
+  }
+
+  // Rama aislada de cuenta técnica: únicamente CacheService, 0 escrituras en Sheets
+  if (authContext.isTechnicalAccount === true) {
+    var expectedTechNotifId = 'NOTIF_EVAL_TECH_' + authContext.cicloEscolar + '_' + authContext.grupo + '_T1_' + authContext.authorizedStudentIds[0] + '_V1';
+    if (notifId !== expectedTechNotifId) {
+      throw new Error('NOTIFICACION_NO_AUTORIZADA: La notificación indicada no corresponde a tu sesión técnica.');
+    }
+    var techNow = (typeof now_ === 'function') ? now_() : new Date().toISOString();
+    var techReadMap = evalReadTechNotifReadMap_(authContext.accountKey);
+    techReadMap[notifId] = techReadMap[notifId] || techNow;
+    evalWriteTechNotifReadMap_(authContext.accountKey, techReadMap);
+    return {
+      ok: true,
+      data: {
+        notificationId: notifId,
+        leido: true,
+        leidoEn: techReadMap[notifId],
+        esRevisionTecnica: true
+      }
+    };
   }
 
   var existingList = evalComputeFamilyNotifications_(authContext, authContext.cicloEscolar, authContext.grupo);
@@ -5484,7 +5922,7 @@ function markFamilyEvalNotificationRead(payload, familySessionToken) {
 }
 
 /**
- * TÍTULO: Validación autoritativa en servidor previa a la generación del PDF del informe trimestral (Etapa 8)
+ * TÍTULO: Validación autoritativa en servidor previa a la generación del PDF del informe trimestral (Etapa 8 / 8.2)
  * NOMBRE TÉCNICO: getFamilyPublishedReportForPdf
  * FECHA DE CREACIÓN: 06/12/2026
  * FECHA DE ÚLTIMA MODIFICACIÓN: 06/12/2026
@@ -5493,13 +5931,14 @@ function markFamilyEvalNotificationRead(payload, familySessionToken) {
  *   Revalida en servidor la sesión familiar, el vínculo autorizado tutor-alumno, el trimestre
  *   y la existencia de una publicación consolidada vigente, devolviendo exactamente la versión
  *   publicada y la leyenda institucional obligatoria para generar el archivo PDF en el cliente.
+ *   Para cuentas técnicas devuelve únicamente el informe sintético del alumno virtual, rechazando
+ *   cualquier intento de descarga de alumnos reales o trimestres sin publicación.
  *
  * PARA QUÉ SIRVE:
- *   Garantizar que ningún tutor pueda descargar el PDF de un alumno ajeno ni de un trimestre
- *   sin publicación consolidada, y que el PDF coincida exactamente con la versión publicada.
+ *   Garantizar que ningún tutor ni cuenta técnica pueda descargar el PDF de un alumno no autorizado.
  *
  * POR QUÉ SE CREÓ:
- *   Cumplir las Secciones 9 y 13 (Pruebas 14, 15 y 24) de la Etapa 8.
+ *   Cumplir las Secciones 9 y 13 de la Etapa 8 y las Secciones 3 y 5 de la Etapa 8.2.
  *
  * PARÁMETROS:
  *   @param {Object} payload { alumnoId, trimestre }
@@ -5510,10 +5949,13 @@ function markFamilyEvalNotificationRead(payload, familySessionToken) {
  *   @throws {Error} Si no hay sesión válida, el alumno no está autorizado o el trimestre no está publicado.
  *
  * DEPENDENCIAS:
- *   evalValidateFamilySession_, evalValidateTrimester_, getPublishedTrimesterReportForStudent_, now_.
+ *   evalValidateFamilySession_, evalValidateTrimester_, evalBuildTechnicalSyntheticReport_,
+ *   getPublishedTrimesterReportForStudent_, now_.
  *
  * HISTORIAL DE MODIFICACIONES:
  *   - 06/12/2026 (Modificación funcional — Etapa 8): Creación inicial.
+ *   - 06/12/2026 (Modificación funcional y de seguridad — Etapa 8.2): Generación PDF sintética aislada
+ *     para cuenta técnica y rechazo estricto de descargas de alumnos reales.
  */
 function getFamilyPublishedReportForPdf(payload, familySessionToken) {
   var authContext = evalValidateFamilySession_(familySessionToken);
@@ -5528,6 +5970,26 @@ function getFamilyPublishedReportForPdf(payload, familySessionToken) {
   var studentInfo = authContext.authorizedStudents.find(function (s) {
     return String(s.id) === String(studentId);
   });
+
+  // Rama aislada para cuenta técnica: únicamente PDF sintético de su alumno virtual
+  if (authContext.isTechnicalAccount === true) {
+    var techReport = evalBuildTechnicalSyntheticReport_(authContext, t);
+    if (!techReport) {
+      throw new Error('INFORME_NO_PUBLICADO: No existe un informe sintético publicado para generar el PDF de este trimestre.');
+    }
+    return {
+      ok: true,
+      data: {
+        contratoVersion: 'portal_familiar_eval_v1',
+        esRevisionTecnica: true,
+        school: authContext.school,
+        student: studentInfo,
+        report: techReport,
+        leyendaOficial: EVAL_PORTAL_PDF_DISCLAIMER_,
+        generadoEn: (typeof now_ === 'function') ? now_() : new Date().toISOString()
+      }
+    };
+  }
 
   var reportRes = getPublishedTrimesterReportForStudent_({
     cicloEscolar: authContext.cicloEscolar,
