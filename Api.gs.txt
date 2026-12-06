@@ -8,7 +8,7 @@
  *   reportes académicos y puentes de conexión hacia módulos especializados.
  * 
  * FECHA DE CREACIÓN: Fecha de creación no registrada (Código base del proyecto).
- * FECHA DE ÚLTIMA MODIFICACIÓN: 04/12/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 06/12/2026
  * 
  * ÍNDICE DE SECCIONES:
  *   1. Bootstrap e Inicialización: getBootstrapData_, getBootstrapDataLite_, ensureInstalled_.
@@ -16,9 +16,9 @@
  *   3. Registro de Clases y Evaluaciones: getClassRecord_, saveClassRecord_, deleteClassRecords_.
  *   4. Estilos de Aprendizaje VAK: configurarEstilosVAK_, syncLearningStyles_.
  *   5. Número Oficial de Lista: parseOfficialRosterNumber_, validateOfficialRosterNumber_.
- *   6. Módulo Evaluaciones Trimestrales (ETAPAS 7A y 7B): Puentes de enlace getTrimesterEvaluationBundle_,
+ *   6. Módulo Evaluaciones Trimestrales (ETAPAS 7A, 7B y 7C): Puentes de enlace getTrimesterEvaluationBundle_,
  *      syncTrimesterEvaluationBatch_, closeStudentEvaluation_, closeTrimesterBatch_,
- *      reopenStudentEvaluation_ y getEvaluationHistory_.
+ *      reopenStudentEvaluation_, getEvaluationHistory_ y publishTrimesterGroup_.
  * 
  * FUNCIONES PRINCIPALES:
  *   getBootstrapData_, getBootstrapDataLite_, ensureInstalled_, listStudents_,
@@ -32,12 +32,14 @@
  *   createTemporaryPassword_, slug_, hash_, clearDailyObjectsByIdsBatch_, deleteClassRecords_,
  *   getDeletionStatus_, parseOfficialRosterNumber_, validateOfficialRosterNumber_,
  *   getTrimesterEvaluationBundle_, syncTrimesterEvaluationBatch_,
- *   closeStudentEvaluation_, closeTrimesterBatch_, reopenStudentEvaluation_, getEvaluationHistory_.
+ *   closeStudentEvaluation_, closeTrimesterBatch_, reopenStudentEvaluation_,
+ *   getEvaluationHistory_, publishTrimesterGroup_.
  * 
  * DEPENDENCIAS:
  *   Database.gs (DB, DB_EVALUACIONES, readRows_, upsertObjectsBatch_).
  *   EvaluacionesTrimestrales.gs (getTrimesterEvaluationBundle, syncTrimesterEvaluationBatch,
- *   closeStudentEvaluation, closeTrimesterBatch, reopenStudentEvaluation, getEvaluationHistory).
+ *   closeStudentEvaluation, closeTrimesterBatch, reopenStudentEvaluation, getEvaluationHistory,
+ *   publishTrimesterGroup).
  * 
  * HISTORIAL ACUMULATIVO DE MODIFICACIONES:
  *   - Fecha de creación no registrada: Implementación de servicios académicos y bootstrap.
@@ -50,6 +52,10 @@
  *     * Se incorporaron los cuatro puentes de enlace en la Sección 6: 'closeStudentEvaluation_',
  *       'closeTrimesterBatch_', 'reopenStudentEvaluation_' y 'getEvaluationHistory_',
  *       transmitiendo íntegramente payload y sessionToken hacia EvaluacionesTrimestrales.gs.
+ *   - 06/12/2026 (Modificación funcional y documental - Etapa 7C Publicación Grupal):
+ *     * Se incorporó el puente de enlace 'publishTrimesterGroup_' en la Sección 6, delegando
+ *       de forma desacoplada en 'publishTrimesterGroup' de EvaluacionesTrimestrales.gs con
+ *       transmisión íntegra de payload y sessionToken.
  * ============================================================================
  */
 /**
@@ -2022,7 +2028,7 @@ function syncTrimesterEvaluationBatch_(payload, sessionToken) {
  * TÍTULO: Puente API para cierre individual de evaluación trimestral
  * NOMBRE TÉCNICO: closeStudentEvaluation_
  * FECHA DE CREACIÓN: 04/12/2026
- * FECHA DE ÚLTIMA MODIFICACIÓN: 04/12/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 06/12/2026
  *
  * QUÉ HACE:
  *   Recibe la solicitud autenticada de cierre individual de un alumno y delega de forma
@@ -2059,7 +2065,7 @@ function closeStudentEvaluation_(payload, sessionToken) {
  * TÍTULO: Puente API para cierre grupal y vista previa de evaluaciones trimestrales
  * NOMBRE TÉCNICO: closeTrimesterBatch_
  * FECHA DE CREACIÓN: 04/12/2026
- * FECHA DE ÚLTIMA MODIFICACIÓN: 04/12/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 06/12/2026
  *
  * QUÉ HACE:
  *   Recibe la solicitud autenticada de cierre grupal (solo completas, trimestre completo o vista previa)
@@ -2095,7 +2101,7 @@ function closeTrimesterBatch_(payload, sessionToken) {
  * TÍTULO: Puente API para reapertura controlada individual de evaluación trimestral
  * NOMBRE TÉCNICO: reopenStudentEvaluation_
  * FECHA DE CREACIÓN: 04/12/2026
- * FECHA DE ÚLTIMA MODIFICACIÓN: 04/12/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 06/12/2026
  *
  * QUÉ HACE:
  *   Recibe la solicitud autenticada de reapertura justificada de un alumno cerrado y delega
@@ -2131,7 +2137,7 @@ function reopenStudentEvaluation_(payload, sessionToken) {
  * TÍTULO: Puente API para consulta del historial de auditoría de evaluaciones trimestrales
  * NOMBRE TÉCNICO: getEvaluationHistory_
  * FECHA DE CREACIÓN: 04/12/2026
- * FECHA DE ÚLTIMA MODIFICACIÓN: 04/12/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 06/12/2026
  *
  * QUÉ HACE:
  *   Recibe la solicitud autenticada de consulta histórica en EvalVersiones y delega de forma
@@ -2159,6 +2165,43 @@ function reopenStudentEvaluation_(payload, sessionToken) {
 function getEvaluationHistory_(payload, sessionToken) {
   if (typeof getEvaluationHistory === 'function') {
     return getEvaluationHistory(payload, sessionToken);
+  }
+  throw new Error('Módulo EvaluacionesTrimestrales.gs no encontrado o no inicializado.');
+}
+
+/**
+ * TÍTULO: Puente API para publicación grupal oficial de evaluaciones trimestrales (Etapa 7C)
+ * NOMBRE TÉCNICO: publishTrimesterGroup_
+ * FECHA DE CREACIÓN: 06/12/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 06/12/2026
+ *
+ * QUÉ HACE:
+ *   Recibe la solicitud autenticada de publicación o republicación exclusivamente grupal y delega
+ *   de forma desacoplada en 'publishTrimesterGroup' dentro de EvaluacionesTrimestrales.gs.
+ *
+ * PARA QUÉ SIRVE:
+ *   Habilitar la publicación segura de los informes trimestrales consolidados sin acoplar lógica
+ *   de evaluaciones dentro de Api.gs.
+ *
+ * POR QUÉ SE CREÓ:
+ *   Mantener el patrón modular de puentes de Evaluaciones Trimestrales (Etapa 7C).
+ *
+ * PARÁMETROS:
+ *   @param {Object} payload Datos de publicación ({ cicloEscolar, grupo, trimestre, baseVersion, operacionId, motivo, alumnosEsperados }).
+ *   @param {string} sessionToken Token de sesión docente autenticado.
+ *
+ * RESULTADO:
+ *   @return {Object} Respuesta { ok: boolean, data: Object } con la versión publicada confirmada.
+ *
+ * DEPENDENCIAS:
+ *   EvaluacionesTrimestrales.gs (publishTrimesterGroup).
+ *
+ * HISTORIAL DE MODIFICACIONES:
+ *   - 06/12/2026 (Modificación funcional - Etapa 7C Publicación Grupal): Creación del puente.
+ */
+function publishTrimesterGroup_(payload, sessionToken) {
+  if (typeof publishTrimesterGroup === 'function') {
+    return publishTrimesterGroup(payload, sessionToken);
   }
   throw new Error('Módulo EvaluacionesTrimestrales.gs no encontrado o no inicializado.');
 }

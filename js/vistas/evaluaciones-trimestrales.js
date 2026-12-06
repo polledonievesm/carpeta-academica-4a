@@ -248,6 +248,14 @@
  *       alterar contadores globales; eliminación de botones de cierre individual y bloqueo del cierre parcial en UI,
  *       restringiendo el cierre a modalidad grupal 'trimestre_completo' habilitada únicamente con 100% completos y
  *       sincronizados; botón «Enviar calificaciones a tutores» mantenido bloqueado en Etapa 7B.
+ *   - 06/12/2026 (Modificación funcional — Etapa 7C Publicación Grupal a Tutores):
+ *     * Incorporación de 'evalState.publicationStore', hidratación de 'bundle.publicacionVigente' y habilitación
+ *       controlada del botón único grupal «Enviar calificaciones a tutores» exclusivamente cuando el 100% del padrón
+ *       está completo, autorizado, cerrado, sincronizado, con versión consolidada en servidor y autorización docente.
+ *     * Ventana compacta de confirmación ('#evalGroupPublishModal', cero escrituras al abrir o cancelar),
+ *       servicio 'EvalClosureEngine.publishGroup' (invocando 'publishTrimesterGroup' con idempotencia y transición
+ *       CERRADO -> PUBLICADO únicamente tras confirmación real del servidor), metadatos de versión/fecha/usuario
+ *       publicados, prevención de envíos duplicados y soporte de nueva publicación grupal tras correcciones.
  * ============================================================================
  */
 
@@ -494,11 +502,12 @@
     bancoLevel: 'all',
     lastDesempenoUndo: null,
 
-    // Estado específico de la Etapa 7B (Cierre trimestral, bloqueo, reapertura e historial)
+    // Estado específico de la Etapa 7B y 7C (Cierre trimestral, publicación grupal, reapertura e historial)
     closureStore: { 1: {}, 2: {}, 3: {} },
+    publicationStore: { 1: null, 2: null, 3: null },
     historyStore: [],
     selectedClosureStudentId: null,
-    groupCloseMode: 'solo_completas',
+    groupCloseMode: 'trimestre_completo',
     syncVersions: {},
 
     // Estado de reorganización multidispositivo, Resumen general independiente y asistencia trimestral (Etapa 7B)
@@ -1410,9 +1419,10 @@
     evalState.bancoLevel = 'all';
     evalState.lastDesempenoUndo = null;
     evalState.closureStore = { 1: {}, 2: {}, 3: {} };
+    evalState.publicationStore = { 1: null, 2: null, 3: null };
     evalState.historyStore = [];
     evalState.selectedClosureStudentId = null;
-    evalState.groupCloseMode = 'solo_completas';
+    evalState.groupCloseMode = 'trimestre_completo';
     evalState.syncVersions = {};
     evalState.syncVersion = 0;
     evalState.latestHydrationSeqByScope = {};
@@ -1573,23 +1583,31 @@
     if (cData && cData.status === 'EN_CORRECCION') {
       return { status: 'en_correccion', isClosed: false, isCorrection: true, data: cData };
     }
+    if (cData && (cData.status === 'PUBLICADA' || cData.publicada === true)) {
+      return { status: 'publicada', isClosed: true, isPublished: true, isCorrection: false, data: cData };
+    }
     if (cData && cData.status === 'CERRADA') {
-      return { status: 'cerrada', isClosed: true, isCorrection: false, data: cData };
+      return { status: 'cerrada', isClosed: true, isPublished: false, isCorrection: false, data: cData };
     }
 
     // 2. Revisar en evalState.evaluations
     const ev = evalState.evaluations[evalKey];
     if (ev && (ev.estado === 'en_correccion' || ev.estado === 'reabierta')) {
-      return { status: 'en_correccion', isClosed: false, isCorrection: true, data: ev };
+      return { status: 'en_correccion', isClosed: false, isPublished: false, isCorrection: true, data: ev };
+    }
+    if (ev && ev.estado === 'publicada') {
+      return { status: 'publicada', isClosed: true, isPublished: true, isCorrection: false, data: ev };
     }
     if (ev && ev.estado === 'cerrada') {
-      return { status: 'cerrada', isClosed: true, isCorrection: false, data: ev };
+      return { status: 'cerrada', isClosed: true, isPublished: false, isCorrection: false, data: ev };
     }
 
-    // 3. Si el periodo completo está marcado como cerrado en la configuración del trimestre:
-    const isPeriodCompleted = (evalState.config?.periodos?.[t]?.estado === 'completed');
+    // 3. Si el periodo completo está marcado como cerrado o publicado en la configuración del trimestre:
+    const pEst = evalState.config?.periodos?.[t]?.estado;
+    const isPeriodCompleted = (pEst === 'completed' || pEst === 'cerrado' || pEst === 'published' || pEst === 'publicado');
     if (isPeriodCompleted) {
-      return { status: 'cerrada', isClosed: true, isCorrection: false, data: { periodoCerrado: true } };
+      const isPubPeriod = (pEst === 'published' || pEst === 'publicado');
+      return { status: isPubPeriod ? 'publicada' : 'cerrada', isClosed: true, isPublished: isPubPeriod, isCorrection: false, data: { periodoCerrado: true } };
     }
 
     return { status: 'abierta', isClosed: false, isCorrection: false, data: null };
@@ -3175,12 +3193,20 @@
           if (bundle.config.ajustesAdmin && typeof bundle.config.ajustesAdmin === 'object') {
             evalState.config.ajustesAdmin = Object.assign({}, evalState.config.ajustesAdmin || {}, bundle.config.ajustesAdmin);
           }
-          if (bundle.config.estadoPeriodo === 'cerrado' && evalState.config?.periodos?.[t]) {
+          if (bundle.config.estadoPeriodo === 'publicado' && evalState.config?.periodos?.[t]) {
+            evalState.config.periodos[t].estado = 'published';
+          } else if (bundle.config.estadoPeriodo === 'cerrado' && evalState.config?.periodos?.[t]) {
             evalState.config.periodos[t].estado = 'completed';
           }
         }
 
-        // 5.1. Hidratar historial consolidado en memoria si el servidor lo incluye
+        // 5.1. Hidratar metadatos de publicación grupal vigente (Etapa 7C) e historial
+        evalState.publicationStore = evalState.publicationStore || { 1: null, 2: null, 3: null };
+        if (bundle.publicacionVigente && bundle.publicacionVigente.publicada) {
+          evalState.publicationStore[t] = Object.assign({}, bundle.publicacionVigente);
+        } else {
+          evalState.publicationStore[t] = null;
+        }
         if (Array.isArray(bundle.historial)) {
           evalState.historyStore = bundle.historial.slice();
         }
@@ -9604,11 +9630,31 @@
 
     const allAcademicComplete = Boolean(totalStudents > 0 && incompleteCount === 0);
     const allClosedOrPublished = Boolean(totalStudents > 0 && (closedCount + publishedCount) === totalStudents);
+    const allPublished = Boolean(totalStudents > 0 && publishedCount === totalStudents);
     const canExecuteGroupClose = Boolean(allAcademicComplete && isSynced && !allClosedOrPublished);
 
-    // Requisitos cumplidos para Etapa 7C (cerrados grupalmente + sincronizados), pero bloqueado en Etapa 7B
+    const scopeKey = getTrimesterKey(t);
+    const confirmedScope = evalState.serverConfirmedBundleByScope?.[scopeKey] || null;
+    const activeVer = (evalState.trimester === t && typeof evalState.syncVersion === 'number' && evalState.syncVersion > 0)
+      ? evalState.syncVersion
+      : ((confirmedScope && typeof confirmedScope.version === 'number') ? confirmedScope.version : (Number(evalState.syncVersions?.[scopeKey]) || 0));
+    const hasValidServerVersion = Boolean(activeVer > 0);
+    const hasTeacherAuth = Boolean(getAuthenticatedUser());
+    const pubMeta = evalState.publicationStore?.[t] || null;
+    const isRepublication = Boolean(pubMeta && pubMeta.publicada && !allPublished && allClosedOrPublished);
+
+    // Requisitos estrictos Etapa 7C para habilitar publicación grupal (Sección 2)
+    const canPublishGroup = Boolean(
+      totalStudents > 0 &&
+      allAcademicComplete &&
+      isSynced &&
+      allClosedOrPublished &&
+      hasValidServerVersion &&
+      hasTeacherAuth &&
+      !allPublished
+    );
     const isClosedAndSyncedFor7C = Boolean(totalStudents > 0 && allClosedOrPublished && isSynced);
-    const isReadyForDelivery = false; // Etapa 7B: publicación real bloqueada hasta autorizar Etapa 7C
+    const isReadyForDelivery = canPublishGroup;
 
     let groupCloseBlockReason = '';
     if (totalStudents === 0) {
@@ -9630,21 +9676,30 @@
       progressSummaryNote = 'Todos los alumnos están completos; sincroniza con Google Sheets para habilitar el cierre grupal.';
     } else if (!allClosedOrPublished) {
       progressSummaryNote = 'Todos los alumnos están completos y sincronizados. Ya puedes ejecutar el cierre grupal.';
+    } else if (allPublished) {
+      const pVer = pubMeta?.publicacionVersion || 1;
+      progressSummaryNote = `Todos los informes del grupo están publicados (versión v${pVer}).`;
+    } else if (isRepublication) {
+      progressSummaryNote = `Correcciones cerradas y sincronizadas. Listo para emitir la nueva publicación grupal v${(pubMeta?.publicacionVersion || 1) + 1}.`;
     } else {
-      progressSummaryNote = 'Todos los informes del grupo están cerrados y sincronizados (publicación a tutores reservada para Etapa 7C).';
+      progressSummaryNote = 'Todos los informes del grupo están cerrados y sincronizados. Listo para publicación grupal a tutores.';
     }
 
     let deliveryBlockReason = '';
     if (totalStudents === 0) {
-      deliveryBlockReason = 'Sin padrón autorizado cargado.';
+      deliveryBlockReason = 'Bloqueado: sin padrón autorizado cargado.';
+    } else if (!hasTeacherAuth) {
+      deliveryBlockReason = 'Bloqueado: se requiere sesión docente autorizada.';
     } else if (incompleteCount > 0) {
       deliveryBlockReason = `Bloqueado: faltan ${incompleteCount} de ${totalStudents} alumnos por completar.`;
     } else if (!isSynced) {
       deliveryBlockReason = 'Bloqueado: existen cambios pendientes de sincronizar con Google Sheets.';
     } else if (!allClosedOrPublished) {
       deliveryBlockReason = 'Bloqueado: ejecuta primero el Cierre grupal del trimestre.';
-    } else {
-      deliveryBlockReason = 'Bloqueado en Etapa 7B: todos los informes están cerrados y sincronizados; el envío real a tutores se habilitará en la Etapa 7C.';
+    } else if (!hasValidServerVersion) {
+      deliveryBlockReason = 'Bloqueado: se requiere una versión consolidada válida en el servidor.';
+    } else if (allPublished) {
+      deliveryBlockReason = `Ya publicado (versión v${pubMeta?.publicacionVersion || 1}): no se requiere un segundo envío mientras no existan correcciones cerradas.`;
     }
 
     return {
@@ -9658,12 +9713,19 @@
       progressPct: progressPctDisplay,
       progressPctNumeric,
       isSynced,
+      hasValidServerVersion,
+      serverVersion: activeVer,
+      hasTeacherAuth,
       allAcademicComplete,
       allClosedOrPublished,
+      allPublished,
       canExecuteGroupClose,
       groupCloseBlockReason,
       progressSummaryNote,
       isClosedAndSyncedFor7C,
+      canPublishGroup,
+      isRepublication,
+      pubMeta,
       isReadyForDelivery,
       blockReason: deliveryBlockReason,
       byStudentId
@@ -9830,18 +9892,7 @@
    *   - 06/12/2026 (Modificación funcional — Etapa 7B): Mantenimiento estricto de bloqueo en Etapa 7B.
    */
   function openGroupDeliveryStageNotice() {
-    const readiness = evaluateGroupDeliveryReadiness(evalState.trimester);
-    if (!readiness.isClosedAndSyncedFor7C) {
-      if (typeof toast === 'function') toast(readiness.blockReason, true);
-      return;
-    }
-    openSectionConfirmModal({
-      title: `Entrega grupal reservada para Etapa 7C · Trimestre ${readiness.trimester}`,
-      message: `Los ${readiness.closedCount + readiness.publishedCount} de ${readiness.totalStudents} alumnos del padrón autorizado están cerrados y sincronizados con Google Sheets. Durante la Etapa 7B la publicación a tutores permanece bloqueada y no se ha publicado ningún informe ni modificado el Portal Familiar. La entrega grupal simultánea se habilitará al autorizar la Etapa 7C.`,
-      primaryLabel: 'Entendido',
-      secondaryLabel: 'Cerrar',
-      onPrimary: () => {}
-    });
+    openGroupPublishModal();
   }
 
   /**
@@ -9935,21 +9986,63 @@
       qInp.value = evalState.resumenSearch || '';
     }
 
-    // Banner de avance académico grupal y botón único de entrega (siempre sobre 100% del padrón; bloqueado en Etapa 7B)
+    // Banner de avance académico grupal y botón único de publicación grupal (Etapa 7C)
     const bannerEl = document.getElementById('evalResumenDeliveryBanner');
     if (bannerEl) {
-      const closedAndSynced = deliveryReadiness.isClosedAndSyncedFor7C;
+      const canPub = deliveryReadiness.canPublishGroup;
+      const isPublishedAll = deliveryReadiness.allPublished;
+      const pubMeta = deliveryReadiness.pubMeta;
       const syncLabel = deliveryReadiness.isSynced ? '✓ Sincronizado con Google Sheets' : '● Pendiente de sincronizar con Google Sheets';
       const extraStatusCounters =
         (deliveryReadiness.closedCount > 0 ? ` · Cerrados: <b style="color:#1d4ed8;">${deliveryReadiness.closedCount}</b>` : '') +
         (deliveryReadiness.publishedCount > 0 ? ` · Publicados: <b style="color:#15803d;">${deliveryReadiness.publishedCount}</b>` : '');
-      const stagePillText = deliveryReadiness.incompleteCount > 0
+
+      let pubMetaChipHtml = '';
+      if (pubMeta && pubMeta.publicada) {
+        const pubDateFmt = pubMeta.publicadoEn
+          ? new Date(pubMeta.publicadoEn).toLocaleString('es-MX', { timeZone: 'America/Cancun', dateStyle: 'short', timeStyle: 'short' })
+          : '—';
+        if (isPublishedAll) {
+          pubMetaChipHtml = `<span class="eval-pub-meta-chip" id="evalGroupPublishedMeta">✓ Publicado v${pubMeta.publicacionVersion} · ${pubMeta.totalPublicados || deliveryReadiness.publishedCount} informes · ${escapeHtml(pubDateFmt)} · ${escapeHtml(pubMeta.publicadoPor || '')}</span>`;
+        } else {
+          pubMetaChipHtml = `<span class="eval-pub-meta-chip is-repub-notice" id="evalGroupPublishedMeta">ℹ️ Versión visible vigente: v${pubMeta.publicacionVersion} (${escapeHtml(pubDateFmt)}) · Las correcciones no alteran lo publicado hasta confirmar una nueva publicación grupal.</span>`;
+        }
+      }
+
+      let btnClass = 'eval-btn-deliver-blocked';
+      let btnState = 'blocked';
+      let btnLabel = '🔒 Enviar calificaciones a tutores';
+      let stagePillText = deliveryReadiness.incompleteCount > 0
         ? `Bloqueado · Faltan ${deliveryReadiness.incompleteCount}`
         : (!deliveryReadiness.isSynced
           ? 'Bloqueado · Sin sincronizar'
           : (!deliveryReadiness.allClosedOrPublished
             ? 'Bloqueado · Falta cierre grupal'
-            : 'Bloqueado · Etapa 7C'));
+            : 'Bloqueado · Sin versión'));
+      let btnDisabledAttr = 'disabled aria-disabled="true"';
+      let btnTitle = deliveryReadiness.blockReason;
+
+      if (isPublishedAll) {
+        const pubV = pubMeta?.publicacionVersion || 1;
+        btnClass = 'eval-btn-deliver-published';
+        btnState = 'published';
+        btnLabel = `✓ Publicado (v${pubV})`;
+        stagePillText = `${deliveryReadiness.publishedCount}/${deliveryReadiness.totalStudents} publicados`;
+        btnDisabledAttr = 'disabled aria-disabled="true"';
+        btnTitle = deliveryReadiness.blockReason;
+      } else if (canPub) {
+        const nextPubV = (pubMeta?.publicacionVersion || 0) + 1;
+        btnClass = 'eval-btn-deliver-ready';
+        btnState = 'ready';
+        btnLabel = deliveryReadiness.isRepublication
+          ? `✓ Enviar calificaciones a tutores`
+          : '✓ Enviar calificaciones a tutores';
+        stagePillText = deliveryReadiness.isRepublication ? `Nueva publicación v${nextPubV}` : 'Listo para publicar';
+        btnDisabledAttr = '';
+        btnTitle = deliveryReadiness.isRepublication
+          ? `Abrir confirmación para emitir la nueva publicación grupal v${nextPubV}`
+          : 'Abrir ventana de confirmación para publicación grupal a tutores';
+      }
 
       bannerEl.innerHTML = `
         <div class="eval-delivery-progress-col">
@@ -9963,19 +10056,20 @@
           <div class="eval-delivery-meta">
             <span>Total: <b>${deliveryReadiness.totalStudents}</b> · Completos: <b style="color:#15803d;">${deliveryReadiness.completeCount}</b> · Incompletos: <b style="color:#b45309;">${deliveryReadiness.incompleteCount}</b>${extraStatusCounters}</span>
             <span class="${deliveryReadiness.incompleteCount === 0 && deliveryReadiness.isSynced ? 'eval-delivery-ready-note' : 'eval-delivery-block-note'}" id="evalGroupProgressNote">${escapeHtml(deliveryReadiness.progressSummaryNote)}</span>
+            ${pubMetaChipHtml}
           </div>
         </div>
         <div class="eval-delivery-cta-col">
           <button type="button"
                   id="evalBtnDeliverToTutors"
-                  class="btn eval-btn-deliver-blocked"
-                  data-delivery-state="${closedAndSynced ? 'blocked_stage_7b' : 'blocked'}"
-                  data-delivery-ready-7c="${closedAndSynced ? '1' : '0'}"
-                  data-action="eval-group-delivery-notice"
-                  disabled aria-disabled="true"
-                  title="${escapeHtml(deliveryReadiness.blockReason)}">
-            🔒 Enviar calificaciones a tutores
-            <span class="eval-stage-pill">${escapeHtml(stagePillText)}</span>
+                  class="btn ${btnClass}"
+                  data-delivery-state="${btnState}"
+                  data-publication-version="${pubMeta?.publicacionVersion || 0}"
+                  data-action="eval-open-group-publish-modal"
+                  ${btnDisabledAttr}
+                  title="${escapeHtml(btnTitle)}">
+            ${btnLabel}
+            <span class="eval-stage-pill ${canPub ? 'is-ready' : ''}">${escapeHtml(stagePillText)}</span>
           </button>
         </div>
       `;
@@ -10251,10 +10345,11 @@
       let primaryBadgeHtml = `<span class="eval-status-pill ${r.statusBadgeClass}" data-report-state="${r.generalState}" style="font-size: 11px;" title="${escapeHtml(reasonsTooltip)}">${r.statusLabel}</span>`;
 
       let actionBtnHtml = '';
-      if (lockState.isPublished) {
-        actionBtnHtml = '';
-      } else if (lockState.isLocked) {
-        actionBtnHtml = `<button type="button" class="eval-discrete-detail-btn" data-action="eval-open-reopen-modal" data-student-id="${escapeHtml(String(s.id))}" title="Evaluación cerrada · Reapertura justificada">🔓</button>`;
+      if (lockState.isPublished || lockState.isLocked) {
+        const lockTip = lockState.isPublished
+          ? 'Evaluación publicada · Reapertura justificada para corrección'
+          : 'Evaluación cerrada · Reapertura justificada';
+        actionBtnHtml = `<button type="button" class="eval-discrete-detail-btn" data-action="eval-open-reopen-modal" data-student-id="${escapeHtml(String(s.id))}" title="${lockTip}">🔓</button>`;
       } else if (r.missingFields.length === 0 && !r.anyReviewNeeded && jointState.state === 'pending_auth') {
         const hasReauth = r.unauthorizedFields.some(f => evalData.subjects[f]?.fieldData?.needsReauthorization);
         actionBtnHtml = `<button type="button" class="btn small primary eval-resumen-auth-btn" data-action="eval-authorize-student" data-id="${escapeHtml(String(s.id))}" title="${escapeHtml(jointState.title)}">${hasReauth ? 'Reautorizar' : `Autorizar (${jointState.pendingAuthFields.length})`}</button>`;
@@ -11537,9 +11632,25 @@
       const cfg = evalState.config || {};
       const rawStudents = getStudentsList();
       const sortedStudents = [...rawStudents].sort((a, b) => resolveOfficialListNumber(a) - resolveOfficialListNumber(b));
+      const periodState = String(cfg.periodos?.[t]?.estado || '').toLowerCase();
+      const isPeriodLocked = (
+        periodState === 'completed' ||
+        periodState === 'cerrado' ||
+        periodState === 'published' ||
+        periodState === 'publicado' ||
+        Boolean(evalState.publicationStore?.[t]?.publicada)
+      );
+
+      // Excluir alumnos CERRADOS/PUBLICADOS del lote ordinario (el servidor los conserva íntegros por fusión)
+      const targetStudents = sortedStudents.filter(s => {
+        const cSt = getStudentClosureStatus(s.id, t);
+        if (cSt && cSt.isClosed && !cSt.isCorrection) return false;
+        if (isPeriodLocked && (!cSt || !cSt.isCorrection)) return false;
+        return true;
+      });
 
       const calificaciones = [];
-      sortedStudents.forEach(s => {
+      targetStudents.forEach(s => {
         const num = resolveOfficialListNumber(s);
         const sEval = calculateStudentFullEvaluation(s.id, t);
         EVAL_FIELDS.forEach(f => {
@@ -11607,7 +11718,7 @@
       });
 
       const desempeno = [];
-      sortedStudents.forEach(s => {
+      targetStudents.forEach(s => {
         const num = resolveOfficialListNumber(s);
         const dStore = evalState.desempenoStore?.[t]?.[s.id] || {};
         desempeno.push({
@@ -11620,7 +11731,7 @@
       });
 
       const mensajes = [];
-      sortedStudents.forEach(s => {
+      targetStudents.forEach(s => {
         const num = resolveOfficialListNumber(s);
         const msgObj = DesempenoEngine.getStudentMessage(s.id, t);
         const mStore = evalState.mensajesStore?.[t]?.[s.id] || {};
@@ -11639,7 +11750,7 @@
       const scope = getNormalizedAcademicScope();
       const baseVer = (typeof evalState.syncVersion === 'number') ? evalState.syncVersion : 0;
 
-      return {
+      const payloadOut = {
         batchId: 'BATCH_' + Date.now() + '_' + Math.random().toString(36).slice(2, 9),
         consolidationState: 'en_preparacion',
         cicloEscolar: scope.cicloEscolar,
@@ -11648,7 +11759,14 @@
         trimestre: t,
         baseVersion: baseVer,
         version: baseVer,
-        config: {
+        calificaciones,
+        desempeno,
+        mensajes,
+        clientTimestamp: new Date().toISOString()
+      };
+      // En periodos cerrados/publicados no enviar config general para respetar el bloqueo institucional
+      if (!isPeriodLocked) {
+        payloadOut.config = {
           inicio: cfg.periodos?.[t]?.inicio || '',
           fin: cfg.periodos?.[t]?.fin || '',
           estado: cfg.periodos?.[t]?.estado || 'in-progress',
@@ -11657,12 +11775,9 @@
           valoresConducta: cfg.valoresConducta || {},
           valoresParticipacion: cfg.valoresParticipacion || {},
           ajustesAdmin: {}
-        },
-        calificaciones,
-        desempeno,
-        mensajes,
-        clientTimestamp: new Date().toISOString()
-      };
+        };
+      }
+      return payloadOut;
     },
 
     async syncTrimesterBatch(trimester = evalState.trimester, forceSimulation = false) {
@@ -12041,7 +12156,8 @@
       let serverRes = null;
       const isTestEnv = (window.__EVAL_TEST_ENV__ === true);
       const hasSession = (typeof sessionToken === 'string' && sessionToken.length >= 8) || (typeof window.sessionToken === 'string' && window.sessionToken.length >= 8);
-      const canCallServer = (typeof window.server === 'function' && hasSession && typeof API_URL === 'string' && API_URL.length > 10);
+      const hasApiUrl = (typeof API_URL === 'string' && API_URL.length > 10) || (typeof window.API_URL === 'string' && window.API_URL.length > 10);
+      const canCallServer = (typeof window.server === 'function' && hasSession && hasApiUrl);
 
       if (!canCallServer && !isTestEnv) {
         if (typeof toast === 'function') toast('No se puede cerrar la evaluación: Se requiere sesión docente activa y conexión con el servidor.');
@@ -12156,7 +12272,8 @@
       let serverRes = null;
       const isTestEnv = (window.__EVAL_TEST_ENV__ === true);
       const hasSession = (typeof sessionToken === 'string' && sessionToken.length >= 8) || (typeof window.sessionToken === 'string' && window.sessionToken.length >= 8);
-      const canCallServer = (typeof window.server === 'function' && hasSession && typeof API_URL === 'string' && API_URL.length > 10);
+      const hasApiUrl = (typeof API_URL === 'string' && API_URL.length > 10) || (typeof window.API_URL === 'string' && window.API_URL.length > 10);
+      const canCallServer = (typeof window.server === 'function' && hasSession && hasApiUrl);
 
       if (!canCallServer && !isTestEnv) {
         if (typeof toast === 'function') toast('No se puede reabrir la evaluación: Se requiere sesión docente activa y conexión con el servidor.');
@@ -12459,6 +12576,168 @@
     },
 
     /**
+     * TÍTULO: Publicación grupal segura e idempotente de Evaluaciones Trimestrales a tutores (Etapa 7C)
+     * NOMBRE TÉCNICO: EvalClosureEngine.publishGroup
+     * FECHA DE CREACIÓN: 06/12/2026
+     * FECHA DE ÚLTIMA MODIFICACIÓN: 06/12/2026
+     * QUÉ HACE:
+     *   Revalida en cliente todos los requisitos de publicación grupal (padrón no vacío, 100% completos,
+     *   cerrados, sincronizados, versión consolidada válida y autorización docente), invoca
+     *   'publishTrimesterGroup' en Apps Script con identificador determinista 'operacionId' y actualiza
+     *   los estados a PUBLICADO exclusivamente tras recibir confirmación real y sin ambigüedades del servidor.
+     * PARA QUÉ SIRVE:
+     *   Emitir versiones publicadas inmutables (v1, v2, ...) independientes de borradores o correcciones.
+     * PARÁMETROS:
+     *   @param {string} [motivo=''] Motivo de publicación (obligatorio >= 10 car en republicación).
+     *   @param {number} [trimester=evalState.trimester] Trimestre escolar.
+     * RESULTADO: @return {Promise<Object>} { success: boolean, data?: Object, error?: string }
+     * HISTORIAL: - 06/12/2026 (Modificación funcional — Etapa 7C): Creación inicial.
+     */
+    publishInFlight: false,
+    async publishGroup(motivo = '', trimester = evalState.trimester) {
+      if (this.publishInFlight) {
+        if (typeof toast === 'function') toast('Ya existe una publicación grupal en proceso. Espera confirmación del servidor.');
+        return { success: false, error: 'PUBLISH_IN_FLIGHT' };
+      }
+
+      const t = Number(trimester) || 1;
+      const scope = getNormalizedAcademicScope();
+      const ciclo = scope.cicloEscolar;
+      const grupo = scope.grupo;
+      const students = getStudentsList() || [];
+
+      if (students.length === 0) {
+        if (typeof toast === 'function') toast('No se puede publicar: el padrón autorizado está vacío.');
+        return { success: false, error: 'PADRON_VACIO' };
+      }
+
+      const readiness = evaluateGroupDeliveryReadiness(t);
+      if (!readiness.canPublishGroup) {
+        if (typeof toast === 'function') toast(readiness.blockReason || 'No se cumplen los requisitos para publicar.');
+        return { success: false, error: 'REQUISITOS_PUBLICACION_NO_CUMPLIDOS', reason: readiness.blockReason };
+      }
+
+      const motivoClean = String(motivo || '').trim();
+      if (readiness.isRepublication && motivoClean.length < 10) {
+        if (typeof toast === 'function') toast('Debes indicar el motivo de la nueva publicación (mínimo 10 caracteres).');
+        return { success: false, error: 'MOTIVO_REPUBLICACION_OBLIGATORIO' };
+      }
+
+      const hasSession = (typeof sessionToken === 'string' && sessionToken.length >= 8) || (typeof window.sessionToken === 'string' && window.sessionToken.length >= 8);
+      const hasApiUrl = (typeof API_URL === 'string' && API_URL.length > 10) || (typeof window.API_URL === 'string' && window.API_URL.length > 10);
+      const canCallServer = (typeof window.server === 'function' && hasSession && hasApiUrl);
+
+      if (!canCallServer) {
+        if (typeof toast === 'function') toast('No se puede publicar: se requiere sesión docente activa y conexión confirmada con el servidor.');
+        return { success: false, error: 'NO_SESSION_OR_OFFLINE' };
+      }
+
+      const baseVer = readiness.serverVersion;
+      const opId = this.generateOperationId('PUB_GRUPO', ciclo, grupo, t, 'ALL', `${baseVer}_${motivoClean}_${students.length}`);
+      const requestUser = getAuthenticatedUser();
+      const requestGen = getActiveSessionGeneration();
+
+      this.publishInFlight = true;
+      let serverRes = null;
+      try {
+        serverRes = await window.server('publishTrimesterGroup', {
+          cicloEscolar: ciclo,
+          grupo: grupo,
+          trimestre: t,
+          baseVersion: baseVer,
+          operacionId: opId,
+          motivo: motivoClean || `Publicación grupal oficial de evaluaciones del trimestre ${t}`,
+          alumnosEsperados: students.map(s => String(s.id))
+        });
+
+        if (getAuthenticatedUser() !== requestUser || getActiveSessionGeneration() !== requestGen) {
+          console.warn('[EvaluacionesTrimestrales] Sesión modificada durante publicación grupal; descartando respuesta.');
+          return { success: false, error: 'SESSION_CHANGED' };
+        }
+      } catch (err) {
+        if (typeof toast === 'function') toast('Error de conexión al publicar: ' + err.message);
+        return { success: false, error: err.message };
+      } finally {
+        this.publishInFlight = false;
+      }
+
+      // Cambiar a PUBLICADO EXCLUSIVAMENTE tras confirmación explícita y no ambigua del servidor
+      if (serverRes && serverRes.ok === true && serverRes.data && typeof serverRes.data.version === 'number' && Array.isArray(serverRes.data.publicados) && serverRes.data.publicados.length === students.length) {
+        const resData = serverRes.data;
+        evalState.syncVersion = resData.version;
+        const scopeKey = getTrimesterKey(t);
+        evalState.syncVersions = evalState.syncVersions || {};
+        evalState.syncVersions[scopeKey] = resData.version;
+        evalState.serverConfirmedBundleByScope = evalState.serverConfirmedBundleByScope || {};
+        evalState.serverConfirmedBundleByScope[scopeKey] = {
+          version: resData.version,
+          hydratedAt: new Date().toISOString()
+        };
+
+        if (!evalState.closureStore[t]) evalState.closureStore[t] = {};
+        resData.publicados.forEach(pId => {
+          evalState.closureStore[t][String(pId)] = {
+            status: 'PUBLICADA',
+            publicada: true,
+            publicadoEn: resData.publicadoEn || new Date().toISOString(),
+            publicacionVersion: resData.publicacionVersion || 1,
+            version: resData.version
+          };
+          const evalKey = `${ciclo}_${grupo}_T${t}_${pId}`;
+          if (evalState.evaluations[evalKey]) evalState.evaluations[evalKey].estado = 'publicada';
+        });
+        saveClosureStore();
+        saveEvaluationsStore();
+
+        evalState.publicationStore = evalState.publicationStore || { 1: null, 2: null, 3: null };
+        evalState.publicationStore[t] = {
+          publicada: true,
+          publicacionVersion: resData.publicacionVersion || 1,
+          versionLote: resData.version,
+          batchIdPublicado: resData.batchId,
+          publicadoEn: resData.publicadoEn || new Date().toISOString(),
+          publicadoPor: resData.publicadoPor || requestUser || 'docente',
+          totalPublicados: resData.totalPublicados || resData.publicados.length,
+          notificacionesEnviadas: false,
+          hayCambiosPosteriores: false
+        };
+
+        if (evalState.config?.periodos?.[t]) {
+          evalState.config.periodos[t].estado = 'published';
+          saveConfigStore();
+        }
+
+        evalState.historyStore.unshift({
+          id: 'HIST_' + Date.now(),
+          cicloEscolar: ciclo,
+          grupo: grupo,
+          trimestre: t,
+          alumnoId: 'GRUPO_COMPLETO',
+          tipoOperacion: resData.tipoOperacion || 'publicacion_grupal',
+          versionAnterior: resData.version - 1,
+          versionNueva: resData.version,
+          motivoModificacion: motivoClean || `Publicación grupal oficial v${resData.publicacionVersion || 1} (${resData.publicados.length} informes)`,
+          creadoEn: resData.publicadoEn || new Date().toISOString(),
+          usuario: resData.publicadoPor || requestUser || 'docente'
+        });
+
+        if (typeof toast === 'function') {
+          toast(`✓ Publicación grupal v${resData.publicacionVersion || 1} confirmada: ${resData.publicados.length} informes publicados.`);
+        }
+        renderTrackingPanel();
+        renderTrimesterSelector();
+        if (evalState.activeTab === 'resumen-general') renderResumenGeneralTab();
+        if (evalState.activeTab === 'captura-grupal') renderCapturaGrupal();
+        if (evalState.activeTab === 'captura-individual') renderCapturaIndividual();
+        return { success: true, data: resData };
+      }
+
+      const errMsg = serverRes?.error || 'Respuesta ambigua o incompleta del servidor. No se confirmó la publicación.';
+      if (typeof toast === 'function') toast('Publicación no confirmada: ' + errMsg);
+      return { success: false, error: errMsg };
+    },
+
+    /**
      * Consulta el historial inmutable de auditoría
      */
     async fetchHistory(studentId = null, trimester = evalState.trimester) {
@@ -12469,7 +12748,8 @@
 
       const isTestEnv = (window.__EVAL_TEST_ENV__ === true);
       const hasSession = (typeof sessionToken === 'string' && sessionToken.length >= 8) || (typeof window.sessionToken === 'string' && window.sessionToken.length >= 8);
-      const canCallServer = (typeof window.server === 'function' && hasSession && typeof API_URL === 'string' && API_URL.length > 10);
+      const hasApiUrl = (typeof API_URL === 'string' && API_URL.length > 10) || (typeof window.API_URL === 'string' && window.API_URL.length > 10);
+      const canCallServer = (typeof window.server === 'function' && hasSession && hasApiUrl);
 
       if (canCallServer) {
         const requestUser = getAuthenticatedUser();
@@ -12608,6 +12888,25 @@
           </div>
         </div>
       </div>
+
+      <!-- Modal 5: Confirmación de Publicación Grupal a Tutores (Etapa 7C — 0 escrituras al abrir/cancelar) -->
+      <div id="evalGroupPublishModal" class="eval-custom-modal-backdrop" style="display: none;">
+        <div class="eval-custom-modal" style="max-width: 560px;" role="dialog" aria-modal="true" aria-labelledby="evalGroupPublishTitle">
+          <div class="eval-custom-modal-header">
+            <h3 id="evalGroupPublishTitle">📤 Confirmar publicación grupal a tutores</h3>
+            <button type="button" class="btn small" data-action="eval-close-group-publish-modal" aria-label="Cerrar modal">✕</button>
+          </div>
+          <div class="eval-custom-modal-body" id="evalGroupPublishModalBody">
+            <p class="muted" style="text-align: center; padding: 16px;">Verificando resumen de publicación...</p>
+          </div>
+          <div class="eval-custom-modal-footer">
+            <button type="button" class="btn secondary eval-btn-tactile" data-action="eval-close-group-publish-modal">Cancelar</button>
+            <button type="button" class="btn eval-btn-deliver-ready eval-btn-tactile" id="evalBtnConfirmGroupPublish" data-action="eval-confirm-group-publish">
+              Confirmar publicación
+            </button>
+          </div>
+        </div>
+      </div>
     `;
 
     const targetContainer = document.getElementById('view-evaluaciones-trimestrales') || document.body;
@@ -12646,6 +12945,125 @@
 
   function closeGroupCloseModal() {
     const modal = document.getElementById('evalGroupCloseModal');
+    if (modal) modal.style.display = 'none';
+  }
+
+  /**
+   * TÍTULO: Ventana compacta de confirmación de publicación grupal a tutores (0 escrituras al abrir)
+   * NOMBRE TÉCNICO: openGroupPublishModal
+   * FECHA DE CREACIÓN: 06/12/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 06/12/2026
+   * QUÉ HACE:
+   *   Muestra el resumen exacto del trimestre, ciclo, grado/grupo, totales de alumnos/completos/pendientes,
+   *   alcance de datos publicados y advertencia sobre correcciones posteriores. No realiza ninguna escritura
+   *   hasta que el docente confirme expresamente la publicación.
+   * PARÁMETROS: Ninguno.
+   * RESULTADO: @return {void}
+   * HISTORIAL: - 06/12/2026 (Modificación funcional — Etapa 7C): Creación inicial.
+   */
+  function openGroupPublishModal() {
+    const t = evalState.trimester;
+    const readiness = evaluateGroupDeliveryReadiness(t);
+    if (!readiness.canPublishGroup) {
+      if (typeof toast === 'function') toast(readiness.blockReason || 'No es posible publicar todavía.');
+      return;
+    }
+
+    ensureClosureModalsInDom();
+    const modal = document.getElementById('evalGroupPublishModal');
+    const body = document.getElementById('evalGroupPublishModalBody');
+    const titleEl = document.getElementById('evalGroupPublishTitle');
+    const confirmBtn = document.getElementById('evalBtnConfirmGroupPublish');
+    if (!modal || !body) return;
+
+    const scope = getNormalizedAcademicScope();
+    const displayGroup = state?.config?.gradoGrupo || scope.grupo || '4.° A';
+    const nextPubVer = (readiness.pubMeta?.publicacionVersion || 0) + 1;
+    const isRepub = readiness.isRepublication;
+
+    if (titleEl) {
+      titleEl.textContent = isRepub
+        ? `📤 Confirmar nueva publicación grupal (v${nextPubVer})`
+        : `📤 Confirmar publicación grupal a tutores (v${nextPubVer})`;
+    }
+
+    body.innerHTML = `
+      <div class="eval-pub-confirm-grid">
+        <div class="eval-pub-confirm-card">
+          <span>Trimestre</span>
+          <b>Trimestre ${t}</b>
+        </div>
+        <div class="eval-pub-confirm-card">
+          <span>Ciclo escolar</span>
+          <b>${escapeHtml(scope.cicloEscolar)}</b>
+        </div>
+        <div class="eval-pub-confirm-card">
+          <span>Grado y grupo</span>
+          <b>${escapeHtml(displayGroup)}</b>
+        </div>
+        <div class="eval-pub-confirm-card">
+          <span>Total de alumnos</span>
+          <b>${readiness.totalStudents}</b>
+        </div>
+        <div class="eval-pub-confirm-card" style="background: #f0fdf4; border-color: #bbf7d0;">
+          <span style="color: #15803d;">Informes completos</span>
+          <b style="color: #15803d;">${readiness.completeCount}</b>
+        </div>
+        <div class="eval-pub-confirm-card">
+          <span>Pendientes</span>
+          <b>${readiness.incompleteCount}</b>
+        </div>
+      </div>
+
+      <div class="eval-pub-info-box">
+        <b>Información que se publicará (versión oficial v${nextPubVer}):</b>
+        <ul style="margin: 6px 0 0; padding-left: 18px; line-height: 1.45;">
+          <li>Calificaciones definitivas de los 4 campos formativos (valores oficiales y exactos) y promedio general.</li>
+          <li>Los 23 indicadores de desempeño integral valorados y revisados.</li>
+          <li>Los 3 mensajes familiares personalizados de cada alumno.</li>
+        </ul>
+        <p style="margin: 6px 0 0; font-size: 11px; color: #166534;">
+          Se excluyen desgloses internos de ponderaciones, borradores y notas privadas del docente. Esta acción consolida la versión publicada para tutores (sin envío automático de notificaciones en esta etapa).
+        </p>
+      </div>
+
+      <div class="eval-pub-warning-box">
+        <b>⚠️ Advertencia sobre la publicación y correcciones posteriores:</b>
+        <p style="margin: 4px 0 0; line-height: 1.4;">
+          Al confirmar, los ${readiness.totalStudents} informes pasarán al estado <strong>PUBLICADO</strong> como una versión inmutable. Si posteriormente realizas una corrección autorizada, la versión publicada vigente se conservará intacta para las familias hasta que cierres la corrección y confirmes una nueva publicación grupal (sin eliminar el historial previo).
+        </p>
+      </div>
+
+      ${isRepub ? `
+        <div style="margin-top: 10px;">
+          <label for="evalGroupPublishMotivoInput" style="display: block; font-size: 12px; font-weight: 700; color: var(--navy); margin-bottom: 4px;">
+            Motivo de la nueva publicación v${nextPubVer} (mínimo 10 caracteres) *:
+          </label>
+          <textarea id="evalGroupPublishMotivoInput" class="input" rows="2" style="width: 100%; box-sizing: border-box;"
+                    placeholder="Describe el ajuste cerrado que sustituye a la versión publicada v${nextPubVer - 1}..."></textarea>
+        </div>
+      ` : ''}
+    `;
+
+    if (confirmBtn) {
+      confirmBtn.textContent = 'Confirmar publicación';
+      confirmBtn.disabled = isRepub;
+    }
+
+    if (isRepub) {
+      const mInp = document.getElementById('evalGroupPublishMotivoInput');
+      if (mInp && confirmBtn) {
+        mInp.addEventListener('input', () => {
+          confirmBtn.disabled = mInp.value.trim().length < 10;
+        });
+      }
+    }
+
+    modal.style.display = 'flex';
+  }
+
+  function closeGroupPublishModal() {
+    const modal = document.getElementById('evalGroupPublishModal');
     if (modal) modal.style.display = 'none';
   }
 
@@ -12922,6 +13340,8 @@
       'cierre_individual': 'Cierre Individual',
       'cierre_grupal': 'Cierre Grupal',
       'cierre_trimestre': 'Cierre de Trimestre',
+      'publicacion_grupal': 'Publicación Grupal',
+      'republicacion_grupal': 'Nueva Publicación Grupal',
       'reapertura_individual': 'Reapertura Justificada',
       'sincronizacion_evaluacion': 'Sincronización Lote'
     };
@@ -15960,9 +16380,16 @@
       }
     },
 
-    // Acciones de Cierre Trimestral y Auditoría (Etapa 7B)
+    // Acciones de Cierre Trimestral, Publicación Grupal y Auditoría (Etapa 7B y 7C)
     'eval-open-group-close-modal': () => openGroupCloseModal(),
     'eval-close-group-close-modal': () => closeGroupCloseModal(),
+    'eval-open-group-publish-modal': () => openGroupPublishModal(),
+    'eval-close-group-publish-modal': () => closeGroupPublishModal(),
+    'eval-confirm-group-publish': async () => {
+      const motivo = document.getElementById('evalGroupPublishMotivoInput')?.value || '';
+      closeGroupPublishModal();
+      await EvalClosureEngine.publishGroup(motivo, evalState.trimester);
+    },
     'eval-tab-group-close-mode': btn => {
       const mode = btn?.dataset?.mode;
       if (mode) {

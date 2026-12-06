@@ -9,7 +9,7 @@
  *   ejecutarAccionApi_ y las operaciones históricas de pase de lista y asistencia.
  * 
  * FECHA DE CREACIÓN: Fecha de creación no registrada (Código base del proyecto).
- * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 06/12/2026
  * 
  * ÍNDICE DE SECCIONES:
  *   1. Configuración Base y Catálogo Semilla (const APP, const STUDENTS).
@@ -47,6 +47,9 @@
  *       * Protección en 'prepararConfiguracion_' para preservar credenciales válidas existentes y exigir
  *         configuración explícita en instalaciones nuevas; 'restablecerAcceso_' delega en 'configurarAccesoHibrido_'
  *         con validación previa completa y garantía de cero modificaciones al cancelar.
+ *   - 06/12/2026 (Modificación funcional y documental — Etapa 7C Publicación Grupal):
+ *       * Incorporación en 'ejecutarAccionApi_' de la ruta autenticada 'publishTrimesterGroup' delegando
+ *         hacia 'publishTrimesterGroup_' en Api.gs bajo validación previa obligatoria de sesión docente.
  * ============================================================================
  */
 
@@ -107,7 +110,7 @@ const PAYMENT_SHEETS_TO_REMOVE = Object.freeze([
  * TÍTULO: Creación del menú institucional de administración en Google Sheets
  * NOMBRE TÉCNICO: onOpenAttendanceLegacy_
  * FECHA DE CREACIÓN: Fecha de creación no registrada
- * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 06/12/2026
  *
  * QUÉ HACE: Agrega el menú de utilidades administrativas sin exponer nombres de usuario ni credenciales.
  * PARA QUÉ SIRVE: Permitir al docente configurar o actualizar su acceso y administrar hojas desde Sheets.
@@ -212,6 +215,8 @@ function doPost(event) {
  *   - 04/12/2026 (Modificación funcional - Etapa 7B Integración Final del Backend): Integración de
  *     'closeStudentEvaluation', 'closeTrimesterBatch', 'reopenStudentEvaluation' y 'getEvaluationHistory'
  *     bajo validación previa obligatoria de sesión docente.
+ *   - 06/12/2026 (Modificación funcional - Etapa 7C Publicación Grupal): Integración de la ruta
+ *     autenticada 'publishTrimesterGroup' delegando a 'publishTrimesterGroup_' en Api.gs.
  */
 function ejecutarAccionApi_(action, args, sessionToken) {
   switch (action) {
@@ -221,6 +226,7 @@ function ejecutarAccionApi_(action, args, sessionToken) {
     case 'closeTrimesterBatch': return closeTrimesterBatch_(args[0], sessionToken);
     case 'reopenStudentEvaluation': return reopenStudentEvaluation_(args[0], sessionToken);
     case 'getEvaluationHistory': return getEvaluationHistory_(args[0], sessionToken);
+    case 'publishTrimesterGroup': return publishTrimesterGroup_(args[0], sessionToken);
     case 'getBootstrapData': return getBootstrapData_();
     case 'getBootstrapDataLite': return getBootstrapDataLite_();
     case 'saveStudent': return saveStudent_(args[0]);
@@ -310,7 +316,7 @@ function ejecutarAccionApi_(action, args, sessionToken) {
  * TÍTULO: Autenticación docente estricta contra credenciales configuradas en Google Sheets
  * NOMBRE TÉCNICO: iniciarSesion_
  * FECHA DE CREACIÓN: Fecha de creación no registrada
- * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 06/12/2026
  *
  * QUÉ HACE:
  *   Valida el usuario y el hash SHA-256 contra la hoja 'Configuración' exigiendo que ambos estén
@@ -369,7 +375,7 @@ function iniciarSesion_(username, password) {
  * TÍTULO: Validación estricta de sesión docente por firma HMAC-SHA256
  * NOMBRE TÉCNICO: validarSesion_
  * FECHA DE CREACIÓN: Fecha de creación no registrada
- * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 06/12/2026
  *
  * QUÉ HACE:
  *   Verifica la estructura, firma HMAC-SHA256, vigencia y usuario del token contra las credenciales
@@ -492,7 +498,7 @@ function configurar_() {
  * TÍTULO: Restablecimiento interactivo seguro del acceso docente
  * NOMBRE TÉCNICO: restablecerAcceso_
  * FECHA DE CREACIÓN: Fecha de creación no registrada
- * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 06/12/2026
  *
  * QUÉ HACE:
  *   Delega exclusivamente en 'configurarAccesoHibrido_' para actualizar credenciales de forma
@@ -516,7 +522,7 @@ function restablecerAcceso_() {
  * TÍTULO: Configuración o rotación interactiva validada de credenciales docentes
  * NOMBRE TÉCNICO: configurarAccesoHibrido_
  * FECHA DE CREACIÓN: Fecha de creación no registrada
- * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 06/12/2026
  *
  * QUÉ HACE:
  *   Solicita el nuevo usuario y la nueva contraseña mediante diálogos de Google Sheets, valida
@@ -1036,7 +1042,7 @@ function saveFamilyFollowUp_(payload) {
  * TÍTULO: Preparación idempotente de la hoja Configuración preservando credenciales vigentes
  * NOMBRE TÉCNICO: prepararConfiguracion_
  * FECHA DE CREACIÓN: Fecha de creación no registrada
- * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 06/12/2026
  *
  * QUÉ HACE:
  *   Asegura la estructura de la hoja 'Configuración' conservando siempre cualquier usuario y hash
