@@ -219,6 +219,22 @@
  *       hasta confirmar la nueva publicación.
  *     * Extensión de bloqueos en 'syncTrimesterEvaluationBatch', 'closeTrimesterBatch' y 'reopenStudentEvaluation'
  *       para contemplar estados 'PUBLICADA' y periodo 'publicado' preservando el historial inmutable.
+ *   - 06/12/2026 (Modificación funcional — Etapa 8.3 Corrección de Calendario Institucional y Portal Familiar):
+ *     * Incorporación de 'evalNormalizeInstitutionalDate_', 'evalValidateCalendarPeriods_' y
+ *       'evalSyncInstitutionalPeriods_' para validar fechas reales de calendario (Date, YYYY-MM-DD, DD/MM/YYYY),
+ *       detectar rangos inválidos y superposiciones, y persistir las fechas de T1/T2/T3 sin sobrescribir fechas
+ *       válidas con cadenas vacías ni crear hojas o columnas adicionales.
+ *     * Compatibilidad bidireccional en 'syncTrimesterEvaluationBatch' aceptando 'fechaInicio'/'fechaFin' así como
+ *       'inicio'/'fin', sincronizando 'EvalConfig' y las filas existentes de 'PeriodosEvaluacion' (TRI-1..TRI-3).
+ *     * Inclusión de 'periodosInstitucionales' en 'getTrimesterEvaluationBundle' para hidratación fidedigna en
+ *       «Criterios y periodos».
+ *     * Endurecimiento de 'evalComputeTrimesterPeriodsStatus_' con estado veraz cuando faltan fechas institucionales
+ *       ('calendarConfigured: false', 'Calendario trimestral pendiente de configuración'), cálculo estricto en
+ *       'America/Cancun' independiente de la fecha del resumen diario y de la publicación, y resolución consistente
+ *       del calendario institucional tanto para familias reales como para la cuenta técnica.
+ *     * Actualización de textos de notificaciones a la pestaña «Calificaciones» y ampliación controlada de datos
+ *       sintéticos en la cuenta técnica (publicación + actualización con lectura en CacheService, respetando el
+ *       calendario institucional vigente sin publicar periodos futuros).
  * ============================================================================
  */
 
@@ -1347,6 +1363,13 @@ function getTrimesterEvaluationBundle(payload, sessionToken) {
     historialPublicacionesCount: latestPub.totalPublicacionesHistorial
   } : null;
 
+  var periodosInstitucionales = null;
+  try {
+    periodosInstitucionales = evalComputeTrimesterPeriodsStatus_(ciclo, grupo, evalGetTodayCancunIso_());
+  } catch (ePer) {
+    periodosInstitucionales = null;
+  }
+
   return {
     ok: true,
     data: {
@@ -1358,6 +1381,7 @@ function getTrimesterEvaluationBundle(payload, sessionToken) {
       batchIdVigente: latestBatchId,
       publicacionVigente: publicacionVigente,
       config: configTrimestral,
+      periodosInstitucionales: periodosInstitucionales,
       actividades: actividadesTrimestre,
       calificaciones: calificacionesTrimestre,
       desempeno: desempenoTrimestre,
@@ -2016,9 +2040,52 @@ function syncTrimesterEvaluationBatch(payload, sessionToken) {
         ? evalParseJsonField_(incomingConfig.ajustesAdmin !== undefined ? incomingConfig.ajustesAdmin : incomingConfig.ajustesAdminJson, {})
         : prevAjustes;
 
-      var finalFechaInicio = (incomingConfig && incomingConfig.fechaInicio !== undefined) ? incomingConfig.fechaInicio : (prevConfig ? prevConfig.fechaInicio || '' : '');
-      var finalFechaFin = (incomingConfig && incomingConfig.fechaFin !== undefined) ? incomingConfig.fechaFin : (prevConfig ? prevConfig.fechaFin || '' : '');
-      var finalEstadoPeriodo = (incomingConfig && incomingConfig.estadoPeriodo !== undefined) ? incomingConfig.estadoPeriodo : (prevConfig ? prevConfig.estadoPeriodo || 'activo' : 'activo');
+      // Etapa 8.3: Compatibilidad estricta con fechaInicio/fechaFin e inicio/fin; jamás sobrescribir fechas válidas con vacíos o inválidas
+      var rawInStart = (incomingConfig && incomingConfig.fechaInicio !== undefined)
+        ? incomingConfig.fechaInicio
+        : (incomingConfig && incomingConfig.inicio !== undefined ? incomingConfig.inicio : undefined);
+      var rawInEnd = (incomingConfig && incomingConfig.fechaFin !== undefined)
+        ? incomingConfig.fechaFin
+        : (incomingConfig && incomingConfig.fin !== undefined ? incomingConfig.fin : undefined);
+
+      var prevStartNorm = prevConfig ? evalNormalizeInstitutionalDate_(prevConfig.fechaInicio) : '';
+      var prevEndNorm = prevConfig ? evalNormalizeInstitutionalDate_(prevConfig.fechaFin) : '';
+      var inStartNorm = (rawInStart !== undefined && rawInStart !== null && String(rawInStart).trim() !== '')
+        ? evalNormalizeInstitutionalDate_(rawInStart)
+        : '';
+      var inEndNorm = (rawInEnd !== undefined && rawInEnd !== null && String(rawInEnd).trim() !== '')
+        ? evalNormalizeInstitutionalDate_(rawInEnd)
+        : '';
+
+      if (rawInStart !== undefined && rawInStart !== null && String(rawInStart).trim() !== '' && !inStartNorm) {
+        throw new Error('FECHA_INVALIDA: La fecha de inicio del Trimestre ' + t + ' no es válida.');
+      }
+      if (rawInEnd !== undefined && rawInEnd !== null && String(rawInEnd).trim() !== '' && !inEndNorm) {
+        throw new Error('FECHA_INVALIDA: La fecha de finalización del Trimestre ' + t + ' no es válida.');
+      }
+
+      var finalFechaInicio = inStartNorm || prevStartNorm || '';
+      var finalFechaFin = inEndNorm || prevEndNorm || '';
+      if (finalFechaInicio && finalFechaFin && finalFechaInicio > finalFechaFin) {
+        throw new Error('RANGO_FECHAS_INVALIDO: La fecha de inicio del Trimestre ' + t + ' no puede ser posterior a la fecha de finalización.');
+      }
+
+      var rawEstadoPeriodo = (incomingConfig && incomingConfig.estadoPeriodo !== undefined)
+        ? incomingConfig.estadoPeriodo
+        : (prevConfig ? prevConfig.estadoPeriodo || 'activo' : 'activo');
+      var finalEstadoPeriodo = rawEstadoPeriodo || 'activo';
+
+      // Sincronización coherente de fechas institucionales de los 3 trimestres (Criterios y periodos -> PeriodosEvaluacion)
+      var incomingPeriodsMap = (incomingConfig && incomingConfig.periodosFechas && typeof incomingConfig.periodosFechas === 'object')
+        ? incomingConfig.periodosFechas
+        : null;
+      if (incomingPeriodsMap) {
+        evalSyncInstitutionalPeriods_(incomingPeriodsMap, now);
+      } else if (finalFechaInicio || finalFechaFin) {
+        var singlePeriodUpdate = {};
+        singlePeriodUpdate[t] = { fechaInicio: finalFechaInicio, fechaFin: finalFechaFin };
+        evalSyncInstitutionalPeriods_(singlePeriodUpdate, now);
+      }
 
       var confRec = {
         id: confId,
@@ -4914,73 +4981,328 @@ function evalValidateFamilySession_(familySessionToken) {
 }
 
 /**
+ * TÍTULO: Normalización y validación estricta de fechas institucionales (Etapa 8.3)
+ * NOMBRE TÉCNICO: evalNormalizeInstitutionalDate_
+ * FECHA DE CREACIÓN: 06/12/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 06/12/2026
+ *
+ * QUÉ HACE:
+ *   Convierte y valida una fecha recibida desde Google Sheets o el cliente (objeto Date,
+ *   ISO 'YYYY-MM-DD', 'YYYY/MM/DD' o 'DD/MM/YYYY') en una cadena ISO 'YYYY-MM-DD' verificando
+ *   que corresponda a un día real del calendario (rechazando fechas inexistentes como 2026-02-30).
+ *
+ * PARA QUÉ SIRVE:
+ *   Garantizar que las fechas institucionales de T1, T2 y T3 se interpreten sin desfases en
+ *   zona horaria 'America/Cancun' ni valores corruptos.
+ *
+ * POR QUÉ SE CREÓ:
+ *   Resolver la falla de lectura y validación de fechas detectada en el diagnóstico de Etapa 8.3.
+ *
+ * PARÁMETROS:
+ *   @param {Date|string|null|undefined} val Valor de fecha a validar y normalizar.
+ *
+ * RESULTADO:
+ *   @return {string} Fecha válida 'YYYY-MM-DD' o cadena vacía si está vacía o es inválida.
+ *
+ * DEPENDENCIAS:
+ *   Utilities (Apps Script) o Intl.DateTimeFormat.
+ *
+ * HISTORIAL DE MODIFICACIONES:
+ *   - 06/12/2026 (Modificación funcional — Etapa 8.3): Creación inicial.
+ */
+function evalNormalizeInstitutionalDate_(val) {
+  if (val === null || val === undefined || val === '') return '';
+  if (Object.prototype.toString.call(val) === '[object Date]') {
+    if (isNaN(val.getTime())) return '';
+    try {
+      if (typeof Utilities !== 'undefined' && typeof Utilities.formatDate === 'function') {
+        return Utilities.formatDate(val, 'America/Cancun', 'yyyy-MM-dd');
+      }
+    } catch (e) {}
+    try {
+      return new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'America/Cancun',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit'
+      }).format(val);
+    } catch (e2) {
+      return val.toISOString().slice(0, 10);
+    }
+  }
+
+  var s = String(val).trim();
+  if (!s) return '';
+
+  var y = 0, m = 0, d = 0;
+  var isoMatch = s.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:[T\s].*)?$/);
+  if (isoMatch) {
+    y = parseInt(isoMatch[1], 10);
+    m = parseInt(isoMatch[2], 10);
+    d = parseInt(isoMatch[3], 10);
+  } else {
+    var latamMatch = s.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
+    if (latamMatch) {
+      d = parseInt(latamMatch[1], 10);
+      m = parseInt(latamMatch[2], 10);
+      y = parseInt(latamMatch[3], 10);
+    } else {
+      return '';
+    }
+  }
+
+  if (y < 2000 || y > 2100 || m < 1 || m > 12 || d < 1 || d > 31) return '';
+  var check = new Date(Date.UTC(y, m - 1, d, 12, 0, 0));
+  if (isNaN(check.getTime()) ||
+      check.getUTCFullYear() !== y ||
+      (check.getUTCMonth() + 1) !== m ||
+      check.getUTCDate() !== d) {
+    return '';
+  }
+
+  var mm = (m < 10 ? '0' : '') + m;
+  var dd = (d < 10 ? '0' : '') + d;
+  return y + '-' + mm + '-' + dd;
+}
+
+/**
+ * TÍTULO: Validación de coherencia cronológica y no superposición de los 3 trimestres (Etapa 8.3)
+ * NOMBRE TÉCNICO: evalValidateCalendarPeriods_
+ * FECHA DE CREACIÓN: 06/12/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 06/12/2026
+ *
+ * QUÉ HACE:
+ *   Verifica que cada trimestre con fechas definidas cumpla fechaInicio <= fechaFin y que no
+ *   existan superposiciones entre T1, T2 y T3.
+ *
+ * PARA QUÉ SIRVE:
+ *   Evitar inconsistencias de calendario tanto al guardar desde «Criterios y periodos» como al
+ *   calcular el trimestre actual en el Portal Familiar.
+ *
+ * POR QUÉ SE CREÓ:
+ *   Cumplir la Regla 10 de la Sección 4 de la Etapa 8.3.
+ *
+ * PARÁMETROS:
+ *   @param {Object} periodsMap Mapa { 1: { fechaInicio, fechaFin }, 2: ..., 3: ... }.
+ *
+ * RESULTADO:
+ *   @return {Object} { valid: boolean, warnings: Array<string>, normalized: Object }
+ *
+ * DEPENDENCIAS:
+ *   evalNormalizeInstitutionalDate_.
+ *
+ * HISTORIAL DE MODIFICACIONES:
+ *   - 06/12/2026 (Modificación funcional — Etapa 8.3): Creación inicial.
+ */
+function evalValidateCalendarPeriods_(periodsMap) {
+  var warnings = [];
+  var norm = {};
+  [1, 2, 3].forEach(function (t) {
+    var entry = (periodsMap && periodsMap[t]) ? periodsMap[t] : {};
+    var s = evalNormalizeInstitutionalDate_(entry.fechaInicio || entry.inicio);
+    var e = evalNormalizeInstitutionalDate_(entry.fechaFin || entry.fin);
+    norm[t] = { fechaInicio: s, fechaFin: e };
+    if (s && e && s > e) {
+      warnings.push('Trimestre ' + t + ': la fecha de inicio (' + s + ') es posterior a la fecha de fin (' + e + ').');
+    }
+  });
+  if (norm[1].fechaFin && norm[2].fechaInicio && norm[1].fechaFin >= norm[2].fechaInicio) {
+    warnings.push('Superposición detectada entre Trimestre 1 (' + norm[1].fechaFin + ') y Trimestre 2 (' + norm[2].fechaInicio + ').');
+  }
+  if (norm[2].fechaFin && norm[3].fechaInicio && norm[2].fechaFin >= norm[3].fechaInicio) {
+    warnings.push('Superposición detectada entre Trimestre 2 (' + norm[2].fechaFin + ') y Trimestre 3 (' + norm[3].fechaInicio + ').');
+  }
+  if (norm[1].fechaFin && norm[3].fechaInicio && norm[1].fechaFin >= norm[3].fechaInicio) {
+    warnings.push('Superposición detectada entre Trimestre 1 (' + norm[1].fechaFin + ') y Trimestre 3 (' + norm[3].fechaInicio + ').');
+  }
+  return {
+    valid: warnings.length === 0,
+    warnings: warnings,
+    normalized: norm
+  };
+}
+
+/**
+ * TÍTULO: Sincronización segura de fechas institucionales en la hoja existente PeriodosEvaluacion (Etapa 8.3)
+ * NOMBRE TÉCNICO: evalSyncInstitutionalPeriods_
+ * FECHA DE CREACIÓN: 06/12/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 06/12/2026
+ *
+ * QUÉ HACE:
+ *   Actualiza exclusivamente las fechas válidas (fechaInicio, fechaFin) de las filas existentes
+ *   TRI-1, TRI-2 y TRI-3 en 'PeriodosEvaluacion' cuando el docente guarda desde «Criterios y periodos»,
+ *   conservando siempre las fechas válidas previas cuando una sincronización parcial no las incluye.
+ *
+ * PARA QUÉ SIRVE:
+ *   Mantener una fuente institucional coherente de los tres trimestres sin obligar al docente a
+ *   editar manualmente Google Sheets ni crear hojas o columnas nuevas.
+ *
+ * POR QUÉ SE CREÓ:
+ *   Cumplir la Sección 4 de la Etapa 8.3 (reutilización de EvalConfig y PeriodosEvaluacion).
+ *
+ * PARÁMETROS:
+ *   @param {Object} incomingPeriodsMap Mapa { 1?: { fechaInicio|inicio, fechaFin|fin }, 2?: ..., 3?: ... }.
+ *   @param {string} [timestampIso] Marca temporal de actualización.
+ *
+ * RESULTADO:
+ *   @return {Array<Object>} Registros actualizados (o arreglo vacío si no hubo cambios).
+ *
+ * DEPENDENCIAS:
+ *   readRows_, upsertObjectsBatch_, evalNormalizeInstitutionalDate_, evalValidateCalendarPeriods_, now_.
+ *
+ * HISTORIAL DE MODIFICACIONES:
+ *   - 06/12/2026 (Modificación funcional — Etapa 8.3): Creación inicial.
+ */
+function evalSyncInstitutionalPeriods_(incomingPeriodsMap, timestampIso) {
+  if (!incomingPeriodsMap || typeof incomingPeriodsMap !== 'object') return [];
+  if (typeof readRows_ !== 'function' || typeof upsertObjectsBatch_ !== 'function') return [];
+
+  var existingRows = [];
+  try {
+    existingRows = readRows_('PeriodosEvaluacion') || [];
+  } catch (e) {
+    return [];
+  }
+
+  var mergedMap = {};
+  var existingByTrim = {};
+  [1, 2, 3].forEach(function (t) {
+    var row = existingRows.find(function (r) { return r && parseInt(r.trimestre, 10) === t; }) || null;
+    existingByTrim[t] = row;
+
+    var prevS = row ? evalNormalizeInstitutionalDate_(row.fechaInicio) : '';
+    var prevE = row ? evalNormalizeInstitutionalDate_(row.fechaFin) : '';
+    var inc = incomingPeriodsMap[t] || incomingPeriodsMap[String(t)] || null;
+
+    var rawS = inc ? (inc.fechaInicio !== undefined ? inc.fechaInicio : inc.inicio) : undefined;
+    var rawE = inc ? (inc.fechaFin !== undefined ? inc.fechaFin : inc.fin) : undefined;
+
+    var incS = (rawS !== undefined && rawS !== null && String(rawS).trim() !== '')
+      ? evalNormalizeInstitutionalDate_(rawS)
+      : '';
+    var incE = (rawE !== undefined && rawE !== null && String(rawE).trim() !== '')
+      ? evalNormalizeInstitutionalDate_(rawE)
+      : '';
+
+    if (rawS !== undefined && rawS !== null && String(rawS).trim() !== '' && !incS) {
+      throw new Error('FECHA_INVALIDA: La fecha de inicio del Trimestre ' + t + ' es inválida.');
+    }
+    if (rawE !== undefined && rawE !== null && String(rawE).trim() !== '' && !incE) {
+      throw new Error('FECHA_INVALIDA: La fecha de finalización del Trimestre ' + t + ' es inválida.');
+    }
+
+    // Regla 6 y 7: conservar fechas previas válidas cuando el lote parcial omita o envíe vacío
+    mergedMap[t] = {
+      fechaInicio: incS || prevS || '',
+      fechaFin: incE || prevE || ''
+    };
+  });
+
+  var validation = evalValidateCalendarPeriods_(mergedMap);
+  if (!validation.valid) {
+    throw new Error('CALENDARIO_INCONSISTENTE: ' + validation.warnings.join(' '));
+  }
+
+  var ts = timestampIso || ((typeof now_ === 'function') ? now_() : new Date().toISOString());
+  var updates = [];
+
+  [1, 2, 3].forEach(function (t) {
+    var row = existingByTrim[t];
+    var target = mergedMap[t];
+    var prevS = row ? evalNormalizeInstitutionalDate_(row.fechaInicio) : '';
+    var prevE = row ? evalNormalizeInstitutionalDate_(row.fechaFin) : '';
+
+    if ((target.fechaInicio || target.fechaFin) && (target.fechaInicio !== prevS || target.fechaFin !== prevE)) {
+      updates.push({
+        id: (row && row.id) ? row.id : ('TRI-' + t),
+        trimestre: t,
+        nombre: (row && row.nombre) ? row.nombre : ('Trimestre ' + t),
+        fechaInicio: target.fechaInicio,
+        fechaFin: target.fechaFin,
+        activo: (row && row.activo !== undefined && row.activo !== '') ? row.activo : true,
+        actualizadoEn: ts
+      });
+    }
+  });
+
+  if (updates.length > 0) {
+    upsertObjectsBatch_('PeriodosEvaluacion', updates, 'id');
+  }
+  return updates;
+}
+
+/**
  * TÍTULO: Determinación automática del periodo escolar y estado de los tres trimestres
  * NOMBRE TÉCNICO: evalComputeTrimesterPeriodsStatus_
  * FECHA DE CREACIÓN: 06/12/2026
  * FECHA DE ÚLTIMA MODIFICACIÓN: 06/12/2026
  *
  * QUÉ HACE:
- *   Consulta las fechas configuradas para T1, T2 y T3 en 'EvalConfig' (último lote consolidado)
- *   y como respaldo en 'PeriodosEvaluacion', respetando ajustes administrativos autorizados en
- *   'ajustesAdminJson' y la zona horaria institucional 'America/Cancun'.
- *   Calcula el estado de cada periodo ('proximamente', 'en_curso', 'finalizado') de manera
- *   estrictamente independiente del estado de publicación del informe.
+ *   Consulta las fechas configuradas para T1, T2 y T3 en 'EvalConfig' (último lote consolidado
+ *   con fechas válidas) y como respaldo en 'PeriodosEvaluacion', respetando ajustes administrativos
+ *   autorizados en 'ajustesAdminJson' y la zona horaria institucional 'America/Cancun'.
+ *   Calcula el estado de cada periodo ('sin_configurar', 'proximamente', 'en_curso', 'finalizado')
+ *   de manera estrictamente independiente del estado de publicación y de la fecha del resumen diario.
+ *   Si faltan todas las fechas institucionales, devuelve un estado veraz ('calendarConfigured: false')
+ *   sin inventar fechas ni anunciar erróneamente «Próximo inicio: primer trimestre».
  *
  * PARA QUÉ SIRVE:
- *   Alimentar el indicador de trimestre actual en Inicio y los mensajes de estado en la pestaña Evaluaciones.
+ *   Alimentar el indicador discreto de trimestre actual en Resumen, los selectores de Calificaciones
+ *   y el módulo docente «Criterios y periodos».
  *
  * POR QUÉ SE CREÓ:
- *   Cumplir las Secciones 3 y 4 de la Etapa 8 sin definir fechas fijas en el código fuente.
+ *   Cumplir las Secciones 3 y 4 de la Etapa 8 y las correcciones de calendario institucional de la Etapa 8.3.
  *
  * PARÁMETROS:
  *   @param {string} ciclo Ciclo escolar normalizado.
  *   @param {string} grupo Grupo escolar normalizado.
- *   @param {string} todayIso Fecha actual en America/Cancun ('YYYY-MM-DD').
- *   @param {Object} [options] Opciones ({ technicalMode: boolean }). En modo técnico no consulta EvalVersiones.
+ *   @param {string} [todayIso] Fecha actual en America/Cancun ('YYYY-MM-DD').
+ *   @param {Object} [options] Opciones ({ technicalMode: boolean }).
  *
  * RESULTADO:
- *   @return {Object} { todayIso, currentTrimester, currentTrimesterHeadline, periods: { 1, 2, 3 } }
+ *   @return {Object} { todayIso, calendarConfigured, calendarConsistent, calendarWarnings,
+ *                      currentTrimester, currentTrimesterBadge, currentTrimesterHeadline, periods }
  *
  * DEPENDENCIAS:
- *   readRows_, evalNormalizeCycle_, evalNormalizeGroup_, evalParseJsonField_.
+ *   readRows_, evalNormalizeCycle_, evalNormalizeGroup_, evalParseJsonField_,
+ *   evalGetTodayCancunIso_, evalNormalizeInstitutionalDate_, evalValidateCalendarPeriods_.
  *
  * HISTORIAL DE MODIFICACIONES:
  *   - 06/12/2026 (Modificación funcional — Etapa 8): Creación inicial con separación estricta periodo vs publicación.
  *   - 06/12/2026 (Modificación de seguridad — Etapa 8.2): Modo técnico ('options.technicalMode') evita leer
- *     'EvalVersiones' y utiliza exclusivamente fechas institucionales ('PeriodosEvaluacion' / 'EvalConfig').
+ *     informes reales y utiliza exclusivamente fechas institucionales ('PeriodosEvaluacion' / 'EvalConfig').
+ *   - 06/12/2026 (Modificación funcional — Etapa 8.3): Validación estricta de fechas de Sheets, detección de
+ *     rangos/superposiciones inválidos, resolución unificada de fechas consolidadas para cuentas reales y
+ *     técnicas, y estado veraz cuando el calendario institucional aún no tiene fechas configuradas.
  */
 function evalComputeTrimesterPeriodsStatus_(ciclo, grupo, todayIso, options) {
   var cNorm = evalNormalizeCycle_(ciclo);
   var gNorm = evalNormalizeGroup_(grupo);
-  var today = String(todayIso || evalGetTodayCancunIso_()).slice(0, 10);
-  var isTechnicalMode = Boolean(options && options.technicalMode === true);
+  var today = evalNormalizeInstitutionalDate_(todayIso) || evalGetTodayCancunIso_();
 
-  var allVersions = (!isTechnicalMode && typeof readRows_ === 'function') ? readRows_('EvalVersiones') : [];
-  var allConfigs = (typeof readRows_ === 'function') ? readRows_('EvalConfig') : [];
+  var allVersions = [];
+  try {
+    allVersions = (typeof readRows_ === 'function') ? (readRows_('EvalVersiones') || []) : [];
+  } catch (eV) {
+    allVersions = [];
+  }
+  var allConfigs = [];
+  try {
+    allConfigs = (typeof readRows_ === 'function') ? (readRows_('EvalConfig') || []) : [];
+  } catch (eC) {
+    allConfigs = [];
+  }
   var allPeriods = [];
   try {
-    allPeriods = (typeof readRows_ === 'function') ? readRows_('PeriodosEvaluacion') : [];
-  } catch (e) {
+    allPeriods = (typeof readRows_ === 'function') ? (readRows_('PeriodosEvaluacion') || []) : [];
+  } catch (eP) {
     allPeriods = [];
   }
 
-  var normalizeIsoDate = function (val) {
-    if (!val) return '';
-    if (Object.prototype.toString.call(val) === '[object Date]' && !isNaN(val.getTime())) {
-      try {
-        if (typeof Utilities !== 'undefined' && typeof Utilities.formatDate === 'function') {
-          return Utilities.formatDate(val, 'America/Cancun', 'yyyy-MM-dd');
-        }
-      } catch (e) {}
-      return val.toISOString().slice(0, 10);
-    }
-    var s = String(val).trim();
-    var m = s.match(/^(\d{4}-\d{2}-\d{2})/);
-    return m ? m[1] : '';
-  };
-
+  var rawDatesMap = {};
   var periods = {};
   var activeTrimesters = [];
+  var configuredCount = 0;
 
   [1, 2, 3].forEach(function (t) {
     var fechaInicio = '';
@@ -4988,9 +5310,10 @@ function evalComputeTrimesterPeriodsStatus_(ciclo, grupo, todayIso, options) {
     var fuenteFechas = 'sin_configurar';
     var ajusteAdminAplicado = false;
 
-    // 1. Último lote consolidado en EvalConfig para (ciclo, grupo, t)
+    // 1. Buscar en lotes consolidados de EvalConfig para (ciclo, grupo, t) (del más reciente hacia atrás)
     var consolidatedVers = (Array.isArray(allVersions) ? allVersions : []).filter(function (v) {
-      return evalNormalizeCycle_(v.cicloEscolar) === cNorm &&
+      return v &&
+             evalNormalizeCycle_(v.cicloEscolar) === cNorm &&
              evalNormalizeGroup_(v.grupo) === gNorm &&
              parseInt(v.trimestre, 10) === t &&
              v.estadoConsolidacion === 'consolidado';
@@ -4998,30 +5321,51 @@ function evalComputeTrimesterPeriodsStatus_(ciclo, grupo, todayIso, options) {
     consolidatedVers.sort(function (a, b) {
       return parseInt(a.versionNueva || a.version || 0, 10) - parseInt(b.versionNueva || b.version || 0, 10);
     });
-    var latestBatchId = consolidatedVers.length ? consolidatedVers[consolidatedVers.length - 1].batchId : null;
 
-    var cfgRows = (Array.isArray(allConfigs) ? allConfigs : []).filter(function (c) {
-      if (evalNormalizeCycle_(c.cicloEscolar) !== cNorm) return false;
-      if (evalNormalizeGroup_(c.grupo) !== gNorm) return false;
-      if (parseInt(c.trimestre, 10) !== t) return false;
-      return latestBatchId ? (c.batchId === latestBatchId) : true;
+    var consolidatedBatchIds = consolidatedVers.map(function (v) { return String(v.batchId || ''); }).filter(Boolean);
+    var scopedConfigs = (Array.isArray(allConfigs) ? allConfigs : []).filter(function (c) {
+      return c &&
+             evalNormalizeCycle_(c.cicloEscolar) === cNorm &&
+             evalNormalizeGroup_(c.grupo) === gNorm &&
+             parseInt(c.trimestre, 10) === t;
     });
 
-    if (cfgRows.length > 0) {
-      var cfg = cfgRows[cfgRows.length - 1];
-      var baseStart = normalizeIsoDate(cfg.fechaInicio);
-      var baseEnd = normalizeIsoDate(cfg.fechaFin);
-      var ajustesAdmin = evalParseJsonField_(cfg.ajustesAdminJson, {});
-      var adjStart = normalizeIsoDate(ajustesAdmin.fechaInicioAjustada || ajustesAdmin.fechaInicio);
-      var adjEnd = normalizeIsoDate(ajustesAdmin.fechaFinAjustada || ajustesAdmin.fechaFin);
-
-      fechaInicio = adjStart || baseStart;
-      fechaFin = adjEnd || baseEnd;
-      if (adjStart || adjEnd) ajusteAdminAplicado = true;
-      if (fechaInicio || fechaFin) fuenteFechas = 'EvalConfig';
+    var candidateConfigs = [];
+    if (consolidatedBatchIds.length > 0) {
+      for (var bi = consolidatedBatchIds.length - 1; bi >= 0; bi--) {
+        var bId = consolidatedBatchIds[bi];
+        for (var ci = scopedConfigs.length - 1; ci >= 0; ci--) {
+          if (String(scopedConfigs[ci].batchId || '') === bId) {
+            candidateConfigs.push(scopedConfigs[ci]);
+          }
+        }
+      }
+    } else {
+      for (var si = scopedConfigs.length - 1; si >= 0; si--) {
+        candidateConfigs.push(scopedConfigs[si]);
+      }
     }
 
-    // 2. Respaldo en PeriodosEvaluacion cuando EvalConfig aún no registra fechas para ese trimestre
+    for (var k = 0; k < candidateConfigs.length; k++) {
+      var cfg = candidateConfigs[k];
+      var baseStart = evalNormalizeInstitutionalDate_(cfg.fechaInicio);
+      var baseEnd = evalNormalizeInstitutionalDate_(cfg.fechaFin);
+      var ajustesAdmin = evalParseJsonField_(cfg.ajustesAdminJson, {});
+      var adjStart = evalNormalizeInstitutionalDate_(ajustesAdmin.fechaInicioAjustada || ajustesAdmin.fechaInicio);
+      var adjEnd = evalNormalizeInstitutionalDate_(ajustesAdmin.fechaFinAjustada || ajustesAdmin.fechaFin);
+
+      var candStart = adjStart || baseStart;
+      var candEnd = adjEnd || baseEnd;
+      if (candStart || candEnd) {
+        if (!fechaInicio && candStart) fechaInicio = candStart;
+        if (!fechaFin && candEnd) fechaFin = candEnd;
+        if (adjStart || adjEnd) ajusteAdminAplicado = true;
+        fuenteFechas = 'EvalConfig';
+        if (fechaInicio && fechaFin) break;
+      }
+    }
+
+    // 2. Respaldo en PeriodosEvaluacion cuando EvalConfig aún no registra fechas completas para ese trimestre
     if (!fechaInicio || !fechaFin) {
       var perRow = (Array.isArray(allPeriods) ? allPeriods : []).find(function (p) {
         return p &&
@@ -5030,50 +5374,66 @@ function evalComputeTrimesterPeriodsStatus_(ciclo, grupo, todayIso, options) {
                String(p.activo).toLowerCase() !== 'false';
       });
       if (perRow) {
-        var pStart = normalizeIsoDate(perRow.fechaInicio);
-        var pEnd = normalizeIsoDate(perRow.fechaFin);
+        var pStart = evalNormalizeInstitutionalDate_(perRow.fechaInicio);
+        var pEnd = evalNormalizeInstitutionalDate_(perRow.fechaFin);
         if (!fechaInicio && pStart) fechaInicio = pStart;
         if (!fechaFin && pEnd) fechaFin = pEnd;
-        if ((fechaInicio || fechaFin) && fuenteFechas === 'sin_configurar') {
+        if ((pStart || pEnd) && fuenteFechas === 'sin_configurar') {
           fuenteFechas = 'PeriodosEvaluacion';
         }
       }
     }
 
-    var periodStatus = 'proximamente';
-    var periodStatusLabel = 'Próximamente';
+    var rangeInvalid = Boolean(fechaInicio && fechaFin && fechaInicio > fechaFin);
+    rawDatesMap[t] = { fechaInicio: fechaInicio, fechaFin: fechaFin };
 
-    if (fechaInicio && fechaFin) {
-      if (today < fechaInicio) {
-        periodStatus = 'proximamente';
-        periodStatusLabel = 'Próximamente';
-      } else if (today > fechaFin) {
-        periodStatus = 'finalizado';
-        periodStatusLabel = 'Finalizado';
-      } else {
-        periodStatus = 'en_curso';
-        periodStatusLabel = 'En curso';
-        activeTrimesters.push(t);
+    var periodStatus = 'sin_configurar';
+    var periodStatusLabel = 'Pendiente de configurar';
+
+    if (!rangeInvalid && (fechaInicio || fechaFin)) {
+      configuredCount += 1;
+      if (fechaInicio && fechaFin) {
+        if (today < fechaInicio) {
+          periodStatus = 'proximamente';
+          periodStatusLabel = 'Próximamente';
+        } else if (today > fechaFin) {
+          periodStatus = 'finalizado';
+          periodStatusLabel = 'Finalizado';
+        } else {
+          periodStatus = 'en_curso';
+          periodStatusLabel = 'En curso';
+          activeTrimesters.push(t);
+        }
+      } else if (fechaInicio && !fechaFin) {
+        if (today >= fechaInicio) {
+          periodStatus = 'en_curso';
+          periodStatusLabel = 'En curso';
+          activeTrimesters.push(t);
+        } else {
+          periodStatus = 'proximamente';
+          periodStatusLabel = 'Próximamente';
+        }
+      } else if (!fechaInicio && fechaFin) {
+        if (today > fechaFin) {
+          periodStatus = 'finalizado';
+          periodStatusLabel = 'Finalizado';
+        } else {
+          periodStatus = 'en_curso';
+          periodStatusLabel = 'En curso';
+          activeTrimesters.push(t);
+        }
       }
-    } else if (fechaInicio && !fechaFin) {
-      if (today >= fechaInicio) {
-        periodStatus = 'en_curso';
-        periodStatusLabel = 'En curso';
-        activeTrimesters.push(t);
-      }
-    } else if (!fechaInicio && fechaFin) {
-      if (today > fechaFin) {
-        periodStatus = 'finalizado';
-        periodStatusLabel = 'Finalizado';
-      }
+    } else if (rangeInvalid) {
+      periodStatus = 'inconsistente';
+      periodStatusLabel = 'Fechas por revisar';
     }
 
     periods[t] = {
       trimestre: t,
       nombre: 'Trimestre ' + t,
       ordinal: EVAL_PORTAL_ORDINAL_TRIMESTER_[t],
-      fechaInicio: fechaInicio,
-      fechaFin: fechaFin,
+      fechaInicio: rangeInvalid ? '' : fechaInicio,
+      fechaFin: rangeInvalid ? '' : fechaFin,
       periodStatus: periodStatus,
       periodStatusLabel: periodStatusLabel,
       fuenteFechas: fuenteFechas,
@@ -5081,30 +5441,45 @@ function evalComputeTrimesterPeriodsStatus_(ciclo, grupo, todayIso, options) {
     };
   });
 
-  // Determinar trimestre actual y mensaje principal
-  var currentTrimester = 1;
-  var currentTrimesterHeadline = 'Próximo inicio: primer trimestre';
+  var validation = evalValidateCalendarPeriods_(rawDatesMap);
+  var calendarConfigured = configuredCount > 0;
 
-  if (activeTrimesters.length > 0) {
-    currentTrimester = activeTrimesters[activeTrimesters.length - 1];
-    currentTrimesterHeadline = 'Estamos en el ' + EVAL_PORTAL_ORDINAL_TRIMESTER_[currentTrimester] + ' trimestre';
-  } else if (periods[3].periodStatus === 'finalizado') {
-    currentTrimester = 3;
-    currentTrimesterHeadline = 'El tercer trimestre ha finalizado';
-  } else if (periods[2].periodStatus === 'finalizado') {
-    currentTrimester = 3;
-    currentTrimesterHeadline = 'Próximo inicio: tercer trimestre';
-  } else if (periods[1].periodStatus === 'finalizado') {
-    currentTrimester = 2;
-    currentTrimesterHeadline = 'Próximo inicio: segundo trimestre';
-  } else {
-    currentTrimester = 1;
-    currentTrimesterHeadline = 'Próximo inicio: primer trimestre';
+  // Determinar trimestre actual y mensajes veraces
+  var currentTrimester = null;
+  var currentTrimesterBadge = 'Calendario pendiente';
+  var currentTrimesterHeadline = 'Calendario trimestral pendiente de configuración';
+
+  if (calendarConfigured) {
+    if (activeTrimesters.length > 0) {
+      currentTrimester = activeTrimesters[activeTrimesters.length - 1];
+      currentTrimesterBadge = 'Trimestre ' + currentTrimester;
+      currentTrimesterHeadline = 'Estamos en el ' + EVAL_PORTAL_ORDINAL_TRIMESTER_[currentTrimester] + ' trimestre';
+    } else if (periods[3].periodStatus === 'finalizado') {
+      currentTrimester = 3;
+      currentTrimesterBadge = 'Trimestre 3';
+      currentTrimesterHeadline = 'El tercer trimestre ha finalizado';
+    } else if (periods[2].periodStatus === 'finalizado') {
+      currentTrimester = 3;
+      currentTrimesterBadge = 'Trimestre 3';
+      currentTrimesterHeadline = 'Próximo inicio: tercer trimestre';
+    } else if (periods[1].periodStatus === 'finalizado') {
+      currentTrimester = 2;
+      currentTrimesterBadge = 'Trimestre 2';
+      currentTrimesterHeadline = 'Próximo inicio: segundo trimestre';
+    } else {
+      currentTrimester = 1;
+      currentTrimesterBadge = 'Trimestre 1';
+      currentTrimesterHeadline = 'Próximo inicio: primer trimestre';
+    }
   }
 
   return {
     todayIso: today,
+    calendarConfigured: calendarConfigured,
+    calendarConsistent: validation.valid,
+    calendarWarnings: validation.warnings,
     currentTrimester: currentTrimester,
+    currentTrimesterBadge: currentTrimesterBadge,
     currentTrimesterHeadline: currentTrimesterHeadline,
     periods: periods
   };
@@ -5265,8 +5640,8 @@ function evalComputeFamilyNotifications_(authContext, ciclo, grupo) {
             notificationsById[notifId] = {
               id: notifId,
               tipo: 'publicacion',
-              titulo: 'Evaluaciones del ' + EVAL_PORTAL_ORDINAL_TRIMESTER_[t] + ' trimestre disponibles',
-              mensaje: 'Ya puedes consultar el informe de evaluación de tu hijo en la sección Evaluaciones',
+              titulo: 'Calificaciones del ' + EVAL_PORTAL_ORDINAL_TRIMESTER_[t] + ' trimestre disponibles',
+              mensaje: 'Ya puedes consultar el informe trimestral de tu hijo en la sección Calificaciones',
               fechaHora: pubDate,
               alumnoId: st.id,
               alumnoNombre: st.name,
@@ -5283,7 +5658,7 @@ function evalComputeFamilyNotifications_(authContext, ciclo, grupo) {
               id: notifId,
               tipo: 'actualizacion',
               titulo: 'Informe trimestral actualizado',
-              mensaje: 'El docente ha actualizado el informe de evaluación. Puedes consultar la versión más reciente en la sección Evaluaciones',
+              mensaje: 'El docente ha actualizado el informe de calificaciones. Puedes consultar la versión más reciente en la sección Calificaciones',
               fechaHora: pubDate,
               alumnoId: st.id,
               alumnoNombre: st.name,
@@ -5524,9 +5899,11 @@ function evalWriteTechNotifReadMap_(accountKey, readMap) {
  * HISTORIAL DE MODIFICACIONES:
  *   - 06/12/2026 (Modificación funcional — Etapa 8.2): Creación inicial.
  */
-function evalBuildTechnicalSyntheticReport_(authContext, trimester) {
+function evalBuildTechnicalSyntheticReport_(authContext, trimester, periodInfo) {
   if (!authContext || authContext.isTechnicalAccount !== true) return null;
   if (Number(trimester) !== 1) return null;
+  // Regla Etapa 8.3 (Sección 10): nunca presentar informes ficticios de periodos futuros como si ya hubieran finalizado
+  if (periodInfo && periodInfo.periodStatus === 'proximamente') return null;
 
   var techStudentId = authContext.authorizedStudentIds[0];
   var techLevelsCycle = ['E', 'B', 'E', 'E', 'E', 'B', 'E', 'E', 'B', 'E', 'B', 'R', 'E', 'E', 'E', 'E', 'B', 'E', 'E', 'E', 'E', 'E', 'B'];
@@ -5564,9 +5941,9 @@ function evalBuildTechnicalSyntheticReport_(authContext, trimester) {
       '[REVISIÓN TÉCNICA — DATOS SINTÉTICOS] Mensaje 3 de ejemplo: verificación controlada del Portal Familiar con datos ficticios y sin escrituras en hojas.'
     ],
     publicacion: {
-      versionPublicada: 1,
-      versionLote: 1,
-      publicadoEn: '2026-11-28T18:00:00Z',
+      versionPublicada: 2,
+      versionLote: 2,
+      publicadoEn: '2026-12-01T18:30:00Z',
       publicadoPor: 'revision.tecnica',
       notificacionesEnviadas: false
     }
@@ -5574,7 +5951,7 @@ function evalBuildTechnicalSyntheticReport_(authContext, trimester) {
 }
 
 /**
- * TÍTULO: Ensamblado del portal de Evaluaciones sintético para la cuenta técnica (Etapa 8.2)
+ * TÍTULO: Ensamblado del portal de Calificaciones sintético para la cuenta técnica (Etapa 8.2 / 8.3)
  * NOMBRE TÉCNICO: evalBuildTechnicalSyntheticPortalData_
  * FECHA DE CREACIÓN: 06/12/2026
  * FECHA DE ÚLTIMA MODIFICACIÓN: 06/12/2026
@@ -5582,14 +5959,15 @@ function evalBuildTechnicalSyntheticReport_(authContext, trimester) {
  * QUÉ HACE:
  *   Construye la respuesta completa de 'getFamilyEvaluationsPortalData' para la cuenta técnica
  *   combinando exclusivamente las fechas institucionales reales (sin datos personales) con el
- *   informe sintético del Primer Trimestre, la tabla anual sintética y una notificación sintética
- *   cuyo estado leído proviene exclusivamente de CacheService.
+ *   informe sintético del Primer Trimestre (únicamente cuando T1 no es futuro), la tabla anual
+ *   sintética y dos notificaciones sintéticas (publicación inicial + actualización) cuyo estado
+ *   leído proviene exclusivamente de CacheService.
  *
  * PARA QUÉ SIRVE:
  *   Garantizar 0 lecturas de informes reales y 0 escrituras en Google Sheets durante revisiones técnicas.
  *
  * POR QUÉ SE CREÓ:
- *   Cumplir las Secciones 3 y 5 de la Etapa 8.2.
+ *   Cumplir las Secciones 3 y 5 de la Etapa 8.2 y la Sección 10 de la Etapa 8.3.
  *
  * PARÁMETROS:
  *   @param {Object} authContext Contexto técnico validado.
@@ -5603,6 +5981,8 @@ function evalBuildTechnicalSyntheticReport_(authContext, trimester) {
  *
  * HISTORIAL DE MODIFICACIONES:
  *   - 06/12/2026 (Modificación funcional — Etapa 8.2): Creación inicial.
+ *   - 06/12/2026 (Modificación funcional — Etapa 8.3): Compatibilidad estricta con calendario institucional,
+ *     textos actualizados a la sección Calificaciones y notificación sintética de actualización (v2).
  */
 function evalBuildTechnicalSyntheticPortalData_(authContext, periodsBundle) {
   var activeStudent = authContext.authorizedStudents[0];
@@ -5611,15 +5991,17 @@ function evalBuildTechnicalSyntheticPortalData_(authContext, periodsBundle) {
 
   [1, 2, 3].forEach(function (t) {
     var periodInfo = periodsBundle.periods[t];
-    var report = evalBuildTechnicalSyntheticReport_(authContext, t);
+    var report = evalBuildTechnicalSyntheticReport_(authContext, t, periodInfo);
     reportsMap[t] = report;
 
     var emptyMessage = '';
     if (!report) {
       if (periodInfo.periodStatus === 'finalizado') {
-        emptyMessage = 'El trimestre ha finalizado. Las evaluaciones estarán disponibles cuando el docente publique los informes';
+        emptyMessage = 'El trimestre ha finalizado. Las calificaciones estarán disponibles cuando el docente publique los informes';
       } else if (periodInfo.periodStatus === 'en_curso') {
         emptyMessage = 'Estamos trabajando en las evaluaciones de este trimestre. Podrás consultar los resultados cuando sean publicados';
+      } else if (periodInfo.periodStatus === 'sin_configurar' || periodInfo.periodStatus === 'inconsistente') {
+        emptyMessage = 'Calendario trimestral pendiente de configuración. Los informes aparecerán aquí cuando sean publicados';
       } else {
         emptyMessage = 'Este trimestre aún no ha iniciado';
       }
@@ -5642,21 +6024,39 @@ function evalBuildTechnicalSyntheticPortalData_(authContext, periodsBundle) {
 
   var annualComparison = evalBuildAnnualComparison_(reportsMap);
   var readMap = evalReadTechNotifReadMap_(authContext.accountKey);
-  var techNotifId = 'NOTIF_EVAL_TECH_' + authContext.cicloEscolar + '_' + authContext.grupo + '_T1_' + activeStudent.id + '_V1';
-  var notifications = [{
-    id: techNotifId,
-    tipo: 'publicacion',
-    esRevisionTecnica: true,
-    titulo: 'Evaluaciones del primer trimestre disponibles (Revisión técnica)',
-    mensaje: 'Informe sintético de revisión técnica disponible en la sección Evaluaciones',
-    fechaHora: '2026-11-28T18:00:00Z',
-    alumnoId: activeStudent.id,
-    alumnoNombre: activeStudent.name,
-    trimestre: 1,
-    versionPublicada: 1,
-    leido: Boolean(readMap[techNotifId]),
-    leidoEn: readMap[techNotifId] || ''
-  }];
+  var notifications = [];
+  if (reportsMap[1]) {
+    var techNotifV2 = 'NOTIF_EVAL_TECH_' + authContext.cicloEscolar + '_' + authContext.grupo + '_T1_' + activeStudent.id + '_V2';
+    var techNotifV1 = 'NOTIF_EVAL_TECH_' + authContext.cicloEscolar + '_' + authContext.grupo + '_T1_' + activeStudent.id + '_V1';
+    notifications.push({
+      id: techNotifV2,
+      tipo: 'actualizacion',
+      esRevisionTecnica: true,
+      titulo: 'Informe trimestral actualizado (Revisión técnica)',
+      mensaje: 'El docente actualizó el informe sintético de ejemplo. Puedes consultar la versión más reciente en la sección Calificaciones',
+      fechaHora: '2026-12-01T18:30:00Z',
+      alumnoId: activeStudent.id,
+      alumnoNombre: activeStudent.name,
+      trimestre: 1,
+      versionPublicada: 2,
+      leido: Boolean(readMap[techNotifV2]),
+      leidoEn: readMap[techNotifV2] || ''
+    });
+    notifications.push({
+      id: techNotifV1,
+      tipo: 'publicacion',
+      esRevisionTecnica: true,
+      titulo: 'Calificaciones del primer trimestre disponibles (Revisión técnica)',
+      mensaje: 'Informe sintético de revisión técnica disponible en la sección Calificaciones',
+      fechaHora: '2026-11-28T18:00:00Z',
+      alumnoId: activeStudent.id,
+      alumnoNombre: activeStudent.name,
+      trimestre: 1,
+      versionPublicada: 1,
+      leido: Boolean(readMap[techNotifV1]),
+      leidoEn: readMap[techNotifV1] || ''
+    });
+  }
 
   return {
     contratoVersion: 'portal_familiar_eval_v1',
@@ -5667,7 +6067,11 @@ function evalBuildTechnicalSyntheticPortalData_(authContext, periodsBundle) {
     authorizedStudents: authContext.authorizedStudents,
     activeStudent: activeStudent,
     todayCancun: periodsBundle.todayIso,
+    calendarConfigured: periodsBundle.calendarConfigured,
+    calendarConsistent: periodsBundle.calendarConsistent,
+    calendarWarnings: periodsBundle.calendarWarnings,
     currentTrimester: periodsBundle.currentTrimester,
+    currentTrimesterBadge: periodsBundle.currentTrimesterBadge,
     currentTrimesterHeadline: periodsBundle.currentTrimesterHeadline,
     periodsStatus: periodsBundle.periods,
     trimesters: trimesters,
@@ -5761,9 +6165,11 @@ function getFamilyEvaluationsPortalData(payload, familySessionToken) {
     var emptyMessage = '';
     if (!report) {
       if (periodInfo.periodStatus === 'finalizado') {
-        emptyMessage = 'El trimestre ha finalizado. Las evaluaciones estarán disponibles cuando el docente publique los informes';
+        emptyMessage = 'El trimestre ha finalizado. Las calificaciones estarán disponibles cuando el docente publique los informes';
       } else if (periodInfo.periodStatus === 'en_curso') {
         emptyMessage = 'Estamos trabajando en las evaluaciones de este trimestre. Podrás consultar los resultados cuando sean publicados';
+      } else if (periodInfo.periodStatus === 'sin_configurar' || periodInfo.periodStatus === 'inconsistente') {
+        emptyMessage = 'Calendario trimestral pendiente de configuración. Los informes aparecerán aquí cuando sean publicados';
       } else {
         emptyMessage = 'Este trimestre aún no ha iniciado';
       }
@@ -5798,7 +6204,11 @@ function getFamilyEvaluationsPortalData(payload, familySessionToken) {
       authorizedStudents: authContext.authorizedStudents,
       activeStudent: activeStudent,
       todayCancun: periodsBundle.todayIso,
+      calendarConfigured: periodsBundle.calendarConfigured,
+      calendarConsistent: periodsBundle.calendarConsistent,
+      calendarWarnings: periodsBundle.calendarWarnings,
       currentTrimester: periodsBundle.currentTrimester,
+      currentTrimesterBadge: periodsBundle.currentTrimesterBadge,
       currentTrimesterHeadline: periodsBundle.currentTrimesterHeadline,
       periodsStatus: periodsBundle.periods,
       trimesters: trimesters,
@@ -5855,8 +6265,9 @@ function markFamilyEvalNotificationRead(payload, familySessionToken) {
 
   // Rama aislada de cuenta técnica: únicamente CacheService, 0 escrituras en Sheets
   if (authContext.isTechnicalAccount === true) {
-    var expectedTechNotifId = 'NOTIF_EVAL_TECH_' + authContext.cicloEscolar + '_' + authContext.grupo + '_T1_' + authContext.authorizedStudentIds[0] + '_V1';
-    if (notifId !== expectedTechNotifId) {
+    var techBasePrefix = 'NOTIF_EVAL_TECH_' + authContext.cicloEscolar + '_' + authContext.grupo + '_T1_' + authContext.authorizedStudentIds[0] + '_';
+    var allowedTechIds = [techBasePrefix + 'V1', techBasePrefix + 'V2'];
+    if (allowedTechIds.indexOf(notifId) === -1) {
       throw new Error('NOTIFICACION_NO_AUTORIZADA: La notificación indicada no corresponde a tu sesión técnica.');
     }
     var techNow = (typeof now_ === 'function') ? now_() : new Date().toISOString();
@@ -5973,7 +6384,8 @@ function getFamilyPublishedReportForPdf(payload, familySessionToken) {
 
   // Rama aislada para cuenta técnica: únicamente PDF sintético de su alumno virtual
   if (authContext.isTechnicalAccount === true) {
-    var techReport = evalBuildTechnicalSyntheticReport_(authContext, t);
+    var techPdfPeriods = evalComputeTrimesterPeriodsStatus_(authContext.cicloEscolar, authContext.grupo, evalGetTodayCancunIso_(p.__testDateIso), { technicalMode: true });
+    var techReport = evalBuildTechnicalSyntheticReport_(authContext, t, techPdfPeriods.periods[t]);
     if (!techReport) {
       throw new Error('INFORME_NO_PUBLICADO: No existe un informe sintético publicado para generar el PDF de este trimestre.');
     }

@@ -3426,12 +3426,20 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 14px;
+  align-items: start;
+}
+.family-eval-ind-col {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
 }
 .family-eval-ind-group {
   border: 1px solid #e2ecf2;
   border-radius: 14px;
   overflow: hidden;
   background: #ffffff;
+  height: auto;
 }
 .family-eval-ind-group-head {
   display: flex;
@@ -3763,5 +3771,381 @@
   }
   .family-eval-messages-list {
     grid-template-columns: 1fr !important;
+  }
+}
+
+/* ============================================================================
+   ETAPA 8.3 — CONSOLIDACIÓN VISUAL Y DISEÑO ADAPTATIVO DEL PORTAL FAMILIAR
+   Principio permanente: reorganizar sin perder información ni generar
+   desbordamiento horizontal, respetando controles táctiles >= 44px.
+   ============================================================================ */
+
+#familyPortal,
+#familyPortal .family-main {
+  max-width: 100%;
+  overflow-x: clip;
+  box-sizing: border-box;
+}
+.family-student-label-group .group-pill {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+/* Fila de periodo + indicador discreto de trimestre actual en Resumen */
+.family-period-selector-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.family-period-selector-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.family-trimester-discreet-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  border: 1px solid #99e2dc;
+  background: #f0fdfa;
+  color: #0f766e;
+  font-size: 12.5px;
+  font-weight: 800;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+.family-trimester-discreet-pill:hover {
+  background: #ccfbf1;
+  border-color: #5eead4;
+}
+.family-trimester-discreet-pill.is-pending,
+.family-trimester-discreet-pill.is-loading {
+  border-color: #cbd5e1;
+  background: #f8fafc;
+  color: #475569;
+  cursor: default;
+}
+.family-trimester-discreet-pill.is-warn {
+  border-color: #fcd34d;
+  background: #fffbeb;
+  color: #92400e;
+}
+
+/* Aviso discreto cuando el calendario institucional aún no tiene fechas */
+.family-eval-calendar-notice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #475569;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* Estados completos de Asistencia, Participación y Avance en Resumen */
+.family-metric-pill.amber {
+  background: #fef3c7;
+  color: #b45309;
+}
+.family-metric-pill.red {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+.family-metric-pill.neutral {
+  background: #f1f5f9;
+  color: #475569;
+}
+.family-status-pill-small.neutral {
+  background: #f1f5f9;
+  color: #64748b;
+}
+
+/* Actividades escolares del día en Resumen */
+.family-daily-activities-box {
+  background: #ffffff;
+  border: 1px solid #d5e2ea;
+  border-radius: 16px;
+  padding: 14px 16px;
+  margin: 14px 0 18px;
+}
+.family-daily-activities-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.family-daily-activities-head h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 800;
+  color: #07284b;
+}
+.family-daily-activities-head span {
+  font-size: 12px;
+  font-weight: 700;
+  color: #0f766e;
+  background: #eefaf9;
+  padding: 3px 10px;
+  border-radius: 999px;
+}
+.family-daily-activities-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 10px;
+}
+.family-daily-activity-item {
+  border: 1px solid #e2ecf2;
+  border-left: 3px solid #0f766e;
+  border-radius: 12px;
+  padding: 10px 12px;
+  background: #fafdfe;
+}
+.family-daily-activity-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.family-daily-activity-top strong {
+  font-size: 13.5px;
+  color: #0f172a;
+}
+.family-daily-activity-time {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #64748b;
+}
+.family-daily-activity-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+.family-daily-activity-note {
+  font-size: 12.5px;
+  color: #475569;
+}
+
+/* Estados completos de tareas (5 estados: entregada, tarde, incompleta, pendiente, no entregada) */
+.family-task-card-row.border-tarde {
+  border-left-color: #0284c7;
+}
+.family-task-card-row.border-no-entregada {
+  border-left-color: #dc2626;
+}
+.family-task-square-badge.is-entregada {
+  background: #dcfce7;
+  color: #166534;
+}
+.family-task-square-badge.is-tarde {
+  background: #e0f2fe;
+  color: #0369a1;
+}
+.family-task-square-badge.is-incompleta {
+  background: #ffedd5;
+  color: #c2410c;
+}
+.family-task-square-badge.is-pendiente {
+  background: #fef3c7;
+  color: #92400e;
+}
+.family-task-square-badge.is-no-entregada {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+.family-task-status-badge.tarde {
+  background: #e0f2fe;
+  color: #0369a1;
+}
+.family-task-status-badge.no-entregada {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+.family-task-extra-meta {
+  font-size: 12px;
+  color: #64748b;
+}
+
+/* Reporte semanal adaptable */
+.family-report-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+.family-report-att-cell {
+  font-weight: 700;
+}
+.family-report-att-cell.is-green { color: #166534; }
+.family-report-att-cell.is-amber { color: #b45309; }
+.family-report-att-cell.is-blue { color: #0369a1; }
+.family-report-att-cell.is-red { color: #b91c1c; }
+.family-report-att-cell.is-neutral { color: #64748b; }
+.family-report-att-totals {
+  margin: 8px 0 16px;
+  font-size: 12px;
+  color: #475569;
+  line-height: 1.5;
+}
+.family-report-signatures {
+  display: flex;
+  justify-content: space-around;
+  gap: 20px;
+  flex-wrap: wrap;
+  margin-top: 32px;
+  padding-top: 14px;
+  text-align: center;
+  font-size: 11.5px;
+  color: #475569;
+}
+.family-report-sign-line {
+  border-top: 1px solid #94a3b8;
+  width: 220px;
+  max-width: 100%;
+  padding-top: 4px;
+}
+
+/* Navegación móvil consolidada a 5 pestañas principales (controles táctiles >= 44px) */
+.family-bottom-nav-5 {
+  display: flex;
+  width: 100%;
+}
+.family-bottom-nav-5 .family-bottom-nav-btn {
+  position: relative;
+  width: 20% !important;
+  flex: 0 0 20% !important;
+  max-width: 20% !important;
+  min-height: 52px;
+  padding: 6px 2px !important;
+  font-size: 10.5px !important;
+  gap: 3px;
+}
+.family-bottom-nav-5 .family-bottom-nav-btn span {
+  font-size: 10.5px !important;
+  line-height: 1.1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+.family-bottom-nav-dot {
+  position: absolute;
+  top: 7px;
+  right: calc(50% - 14px);
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #10b981;
+  border: 1.5px solid #ffffff;
+}
+
+/* Tableta vertical y horizontal (768px - 1024px) */
+@media (max-width: 1024px) and (min-width: 769px) {
+  .family-summary-4grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+  .family-academic-fields-4grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+  .family-top-tab-btn,
+  .family-btn-toggle-period,
+  .family-filter-tag-btn,
+  .family-scope-pill-btn,
+  .family-eval-trim-tab {
+    min-height: 44px;
+  }
+}
+
+/* Celular vertical y pantallas angostas (<= 768px) */
+@media (max-width: 768px) {
+  .family-period-selector-row {
+    align-items: stretch;
+  }
+  .family-period-selector-left {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .family-btn-toggle-period,
+  .family-trimester-discreet-pill,
+  .family-filter-tag-btn,
+  .family-scope-pill-btn,
+  .family-task-day-btn,
+  .family-date-arrow-btn,
+  .family-date-mobile-cal-btn,
+  .family-notif-trigger {
+    min-height: 44px !important;
+  }
+  .family-filter-pills-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .family-tasks-controls-bar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+  .family-scope-segmented {
+    width: 100%;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .family-task-card-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+  .family-task-right-status {
+    align-items: flex-start;
+  }
+  .family-report-sheet {
+    padding: 16px 12px !important;
+  }
+  .family-report-metadata-grid {
+    grid-template-columns: 1fr !important;
+    gap: 6px !important;
+  }
+  .family-report-actions-bar {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .family-report-actions-bar button {
+    flex: 1 1 140px;
+    min-height: 44px;
+  }
+}
+
+/* Celular horizontal (p. ej. 844x390): evitar encabezados invasivos y mantener controles accesibles */
+@media (max-height: 460px) and (max-width: 920px) {
+  #familyPortal .family-header {
+    min-height: 48px !important;
+    padding: 6px 12px !important;
+  }
+  .family-header-last-access {
+    display: none !important;
+  }
+  .family-student-nav-topbar {
+    padding: 6px 12px !important;
+  }
+  .family-bottom-nav-5 .family-bottom-nav-btn {
+    min-height: 44px !important;
+    padding: 4px 2px !important;
+  }
+  .family-eval-report-banner {
+    padding: 12px 14px !important;
   }
 }

@@ -47,6 +47,18 @@
  *     * Incorporación de generador local puro de PDF 1.4 institucional («Descargar informe»)
  *       con validación previa autoritativa en servidor y leyenda oficial obligatoria.
  *     * Aislamiento estricto de sesión, purga de memoria al cerrar/cambiar usuario y cero PII en localStorage.
+ *   - 06/12/2026 (Modificación funcional y documental — Etapa 8.3 Consolidación del Portal Familiar):
+ *     * Navegación consolidada a 5 pestañas principales (Resumen, Tareas, Calificaciones, Datos familiares, Mi cuenta):
+ *       retiro de la antigua pestaña de calificaciones provisionales y renombrado de «Evaluaciones» a «Calificaciones»,
+ *       conservando compatibilidad de rutas (?vista=calificaciones y ?vista=evaluaciones) sin acceso a provisionales.
+ *     * Reemplazo de la tarjeta gigante de trimestres en Resumen por un indicador discreto del trimestre actual
+ *       (p. ej. «Trimestre 2» o estado veraz «Calendario pendiente») integrado en la barra existente.
+ *     * Corrección de Resumen, Tareas y Reporte semanal: nomenclatura oficial A/F/R/J + inhábiles + sin registro,
+ *       conducta y participación sin falsos valores por defecto, 5 estados completos de tareas (incluyendo
+ *       «Entregada tarde» y «No entregada»), actividades escolares, cero calificaciones provisionales y reporte
+ *       semanal 100% consistente con el periodo consultado.
+ *     * Reorganización en dos columnas balanceadas (1–13 y 14–23) de Desempeño integral para eliminar espacios
+ *       vacíos verticales innecesarios y actualización de avisos y notificaciones hacia «Calificaciones».
  * ============================================================================
  */
 
@@ -1726,7 +1738,7 @@ window.familyMessage = familyMessage;
         <button type="button"
           class="family-notif-trigger ${familyEvalState.notificationsOpen ? 'is-open' : ''}"
           data-action="family-toggle-notifications"
-          aria-label="Notificaciones de evaluaciones${unreadCount > 0 ? `, ${unreadCount} sin leer` : ''}"
+          aria-label="Avisos de calificaciones${unreadCount > 0 ? `, ${unreadCount} sin leer` : ''}"
           aria-expanded="${familyEvalState.notificationsOpen ? 'true' : 'false'}"
           aria-controls="familyNotificationsPanel">
           ${familySvg('bell', 18)}
@@ -1834,9 +1846,8 @@ window.familyMessage = familyMessage;
         <nav class="family-top-tabs-desktop" aria-label="Navegación principal">
           <button type="button" class="family-top-tab-btn ${familyActiveTab === 'familyOverview' ? 'active' : ''}" data-action="family-tab-click" data-view="familyOverview">Resumen</button>
           <button type="button" class="family-top-tab-btn ${familyActiveTab === 'familyTasks' ? 'active' : ''}" data-action="family-tab-click" data-view="familyTasks">Tareas</button>
-          <button type="button" class="family-top-tab-btn ${familyActiveTab === 'familyGrades' ? 'active' : ''}" data-action="family-tab-click" data-view="familyGrades">Calificaciones</button>
           <button type="button" class="family-top-tab-btn family-top-tab-eval ${familyActiveTab === 'familyEvaluaciones' ? 'active' : ''}" data-action="family-tab-click" data-view="familyEvaluaciones">
-            <span>Evaluaciones</span>${hasPublishedEval ? '<span class="family-tab-dot" aria-label="Informe disponible"></span>' : ''}
+            <span>Calificaciones</span>${hasPublishedEval ? '<span class="family-tab-dot" aria-label="Informe disponible"></span>' : ''}
           </button>
           <button type="button" class="family-top-tab-btn ${familyActiveTab === 'familyProfile' ? 'active' : ''}" data-action="family-tab-click" data-view="familyProfile">Datos familiares</button>
           <button type="button" class="family-top-tab-btn ${familyActiveTab === 'familyAccount' ? 'active' : ''}" data-action="family-tab-click" data-view="familyAccount">Mi cuenta</button>
@@ -1854,7 +1865,7 @@ window.familyMessage = familyMessage;
       });
     }
 
-    // 3. BARRA INFERIOR MÓVIL (6 OPCIONES CON ICONOS SVG OUTLINE)
+    // 3. BARRA INFERIOR MÓVIL (5 OPCIONES PRINCIPALES CON ICONOS SVG OUTLINE — ETAPA 8.3)
     let bottomNav = $('.family-bottom-nav');
     if (!bottomNav) {
       bottomNav = document.createElement('nav');
@@ -1863,18 +1874,15 @@ window.familyMessage = familyMessage;
       $('#familyPortal')?.appendChild(bottomNav);
     }
     bottomNav.innerHTML = `
-      <div class="family-bottom-nav-inner family-bottom-nav-6">
+      <div class="family-bottom-nav-inner family-bottom-nav-5">
         <button type="button" class="family-bottom-nav-btn ${familyActiveTab === 'familyOverview' ? 'active' : ''}" data-action="family-tab-click" data-view="familyOverview">
           ${familySvg('overview', 20)}<span>Resumen</span>
         </button>
         <button type="button" class="family-bottom-nav-btn ${familyActiveTab === 'familyTasks' ? 'active' : ''}" data-action="family-tab-click" data-view="familyTasks">
           ${familySvg('clipboardCheck', 20)}<span>Tareas</span>
         </button>
-        <button type="button" class="family-bottom-nav-btn ${familyActiveTab === 'familyGrades' ? 'active' : ''}" data-action="family-tab-click" data-view="familyGrades">
-          ${familySvg('grades', 20)}<span>Calif.</span>
-        </button>
         <button type="button" class="family-bottom-nav-btn ${familyActiveTab === 'familyEvaluaciones' ? 'active' : ''}" data-action="family-tab-click" data-view="familyEvaluaciones">
-          ${familySvg('award', 20)}<span>Evaluaciones</span>
+          ${familySvg('award', 20)}<span>Calificaciones</span>${hasPublishedEval ? '<i class="family-bottom-nav-dot" aria-hidden="true"></i>' : ''}
         </button>
         <button type="button" class="family-bottom-nav-btn ${familyActiveTab === 'familyProfile' ? 'active' : ''}" data-action="family-tab-click" data-view="familyProfile">
           ${familySvg('users', 20)}<span>Datos</span>
@@ -1885,7 +1893,15 @@ window.familyMessage = familyMessage;
       </div>
     `;
 
-    // 4. ASEGURAR VISTA DE EVALUACIONES TRIMESTRALES Y REPORTE SEMANAL EN EL DOM
+    // Neutralizar vista obsoleta de calificaciones provisionales sin modificar index.html (Regla #1)
+    const legacyGradesEl = $('#familyGrades');
+    if (legacyGradesEl) {
+      legacyGradesEl.classList.remove('active');
+      legacyGradesEl.style.display = 'none';
+      legacyGradesEl.innerHTML = '';
+    }
+
+    // 4. ASEGURAR VISTA DE CALIFICACIONES TRIMESTRALES Y REPORTE SEMANAL EN EL DOM
     let evalView = $('#familyEvaluaciones');
     if (!evalView) {
       evalView = document.createElement('div');
@@ -1987,12 +2003,11 @@ window.familyMessage = familyMessage;
     return phone;
   }
 
-  // Sincronización de URL y History API
+  // Sincronización de URL y History API (Etapa 8.3: calificaciones y evaluaciones redirigen al módulo oficial)
   const VIEW_SLUG_MAP = {
     familyOverview: 'resumen',
     familyTasks: 'tareas',
-    familyGrades: 'calificaciones',
-    familyEvaluaciones: 'evaluaciones',
+    familyEvaluaciones: 'calificaciones',
     familyProfile: 'datos',
     familyAccount: 'cuenta',
     familyWeeklyReport: 'reporte'
@@ -2001,7 +2016,7 @@ window.familyMessage = familyMessage;
   const SLUG_VIEW_MAP = {
     resumen: 'familyOverview',
     tareas: 'familyTasks',
-    calificaciones: 'familyGrades',
+    calificaciones: 'familyEvaluaciones',
     evaluaciones: 'familyEvaluaciones',
     datos: 'familyProfile',
     cuenta: 'familyAccount',
@@ -2241,8 +2256,8 @@ window.familyMessage = familyMessage;
   let familyPeriodNoticeDismissed = false;
 
   function renderPeriodSelectorHtml(viewId) {
-    // Requisito: Mostrar únicamente en Resumen, Tareas y Calificaciones
-    if (viewId === 'familyProfile' || viewId === 'familyAccount' || viewId === 'familyWeeklyReport' || viewId === 'familyEvaluaciones') {
+    // Mostrar únicamente en Resumen y Tareas (Calificaciones tiene su propio selector T1/T2/T3)
+    if (viewId !== 'familyOverview' && viewId !== 'familyTasks') {
       return '';
     }
 
@@ -2258,13 +2273,21 @@ window.familyMessage = familyMessage;
       ? `Semana ${curNum} · ${curPeriod.tag} · ${curPeriod.rangeLabel}`
       : `Semana ${curNum} · ${curPeriod.rangeLabel}`;
 
+    // Indicador discreto del trimestre actual integrado únicamente en Resumen (Etapa 8.3, Sección 4)
+    const discreetTrimesterBadgeHtml = (viewId === 'familyOverview')
+      ? renderFamilyHomeTrimesterCardHtml()
+      : '';
+
     return `
       <div class="family-period-selector-row">
-        <button type="button" class="family-btn-toggle-period" data-action="family-toggle-period-panel" aria-expanded="${familyPeriodPanelOpen}">
-          ${familySvg(familyPeriodPanelOpen ? 'chevronDown' : 'chevronRight', 16)}
-          <span>Consultar otro periodo</span>
-        </button>
-        <span class="family-period-active-label">${escapeHtml(activeLabel)}</span>
+        <div class="family-period-selector-left">
+          <button type="button" class="family-btn-toggle-period" data-action="family-toggle-period-panel" aria-expanded="${familyPeriodPanelOpen}">
+            ${familySvg(familyPeriodPanelOpen ? 'chevronDown' : 'chevronRight', 16)}
+            <span>Consultar otro periodo</span>
+          </button>
+          <span class="family-period-active-label">${escapeHtml(activeLabel)}</span>
+        </div>
+        ${discreetTrimesterBadgeHtml}
       </div>
 
       <div id="familyPeriodLiveRegion" role="status" aria-live="polite" style="position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0,0,0,0);"></div>
@@ -2370,8 +2393,160 @@ window.familyMessage = familyMessage;
     `;
   }
 
+  /**
+   * TÍTULO: Normalización de códigos de asistencia escolar (nomenclatura A/F/R/J + inhábiles)
+   * NOMBRE TÉCNICO: normalizeFamilyAttendanceCode
+   * FECHA DE CREACIÓN: 06/12/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 06/12/2026
+   *
+   * QUÉ HACE:
+   *   Interpreta el código de asistencia del día respetando la nomenclatura original del sistema
+   *   docente (A/F/R/J), admitiendo el código legado 'P' como asistencia ('A'), 'I' como día inhábil
+   *   y diferenciando explícitamente los días sin registro para jamás interpretarlos como falta.
+   *
+   * PARA QUÉ SIRVE:
+   *   Garantizar coherencia en Resumen diario y Reporte semanal (Sección 6 de Etapa 8.3).
+   *
+   * POR QUÉ SE CREÓ:
+   *   Evitar falsos estados por defecto cuando faltan registros o en días inhábiles.
+   *
+   * PARÁMETROS: @param {string|null|undefined} rawStatus Código de asistencia.
+   * RESULTADO: @return {{ code: string, label: string, pillClass: string, symbol: string, isCountable: boolean }}
+   * DEPENDENCIAS: Ninguna.
+   * HISTORIAL: 06/12/2026 — Creación inicial (Etapa 8.3).
+   */
+  function normalizeFamilyAttendanceCode(rawStatus) {
+    const code = String(rawStatus || '').trim().toUpperCase();
+    if (code === 'A' || code === 'P' || code === 'ASISTENCIA' || code === 'PRESENTE') {
+      return { code: 'A', label: 'Asistencia', pillClass: 'green', symbol: '✓', isCountable: true };
+    }
+    if (code === 'R' || code === 'RETARDO') {
+      return { code: 'R', label: 'Retardo', pillClass: 'amber', symbol: '⏱', isCountable: true };
+    }
+    if (code === 'J' || code === 'JUSTIFICADA' || code === 'FALTA JUSTIFICADA') {
+      return { code: 'J', label: 'Falta justificada', pillClass: 'blue', symbol: 'ℹ', isCountable: true };
+    }
+    if (code === 'F' || code === 'FALTA' || code === 'FALTA INJUSTIFICADA') {
+      return { code: 'F', label: 'Falta injustificada', pillClass: 'red', symbol: '✕', isCountable: true };
+    }
+    if (code === 'I' || code === 'INHABIL' || code === 'INHÁBIL' || code === 'VACACIONES' || code === 'SUSPENSION') {
+      return { code: 'I', label: 'Día inhábil', pillClass: 'neutral', symbol: '—', isCountable: false };
+    }
+    return { code: '', label: 'Sin registro', pillClass: 'neutral', symbol: '·', isCountable: false };
+  }
+
+  /**
+   * TÍTULO: Clasificación exacta de los cinco estados de tareas del Portal Familiar
+   * NOMBRE TÉCNICO: classifyFamilyTaskStatus
+   * FECHA DE CREACIÓN: 06/12/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 06/12/2026
+   *
+   * QUÉ HACE:
+   *   Distingue de forma inequívoca los cinco estados válidos: Entregada, Entregada tarde,
+   *   Incompleta, No entregada y Pendiente (evitando que «No entregada» coincida con «Entregada»
+   *   o que «Pendiente» se confunda con «No entregada»).
+   *
+   * PARA QUÉ SIRVE:
+   *   Mantener consistencia entre los contadores de Resumen, los filtros de Tareas y el Reporte semanal.
+   *
+   * POR QUÉ SE CREÓ:
+   *   Corregir los filtros y etiquetas de tareas conforme a las Secciones 6 y 7 de la Etapa 8.3.
+   *
+   * PARÁMETROS: @param {string} rawStatus Estado textual de la tarea.
+   * RESULTADO: @return {{ key: string, label: string, badgeText: string, borderClass: string, badgeClass: string, isDelivered: boolean }}
+   * DEPENDENCIAS: Ninguna.
+   * HISTORIAL: 06/12/2026 — Creación inicial (Etapa 8.3).
+   */
+  function classifyFamilyTaskStatus(rawStatus) {
+    const st = String(rawStatus || '').trim().toLowerCase();
+    if (st.includes('no entregad') || st === 'no_entregada' || st === 'no entregada') {
+      return {
+        key: 'no_entregada',
+        label: 'No entregada',
+        badgeText: '✕ No entregada',
+        borderClass: 'border-no-entregada',
+        badgeClass: 'no-entregada',
+        isDelivered: false
+      };
+    }
+    if (st.includes('tard')) {
+      return {
+        key: 'tarde',
+        label: 'Entregada tarde',
+        badgeText: '⏱ Entregada tarde',
+        borderClass: 'border-tarde',
+        badgeClass: 'tarde',
+        isDelivered: true
+      };
+    }
+    if (st.includes('incomplet')) {
+      return {
+        key: 'incompleta',
+        label: 'Incompleta',
+        badgeText: '⚠ Incompleta',
+        borderClass: 'border-incompleta',
+        badgeClass: 'incompleta',
+        isDelivered: false
+      };
+    }
+    if (st.includes('entregad')) {
+      return {
+        key: 'entregada',
+        label: 'Entregada',
+        badgeText: '✓ Entregada',
+        borderClass: 'border-entregada',
+        badgeClass: 'entregada',
+        isDelivered: true
+      };
+    }
+    return {
+      key: 'pendiente',
+      label: 'Pendiente',
+      badgeText: '⏳ Pendiente',
+      borderClass: 'border-pendiente',
+      badgeClass: 'pendiente',
+      isDelivered: false
+    };
+  }
+
+  /**
+   * TÍTULO: Recopilación deduplicada de tareas del periodo académico en Portal Familiar
+   * NOMBRE TÉCNICO: collectFamilyAllTasks
+   * FECHA DE CREACIÓN: 06/12/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 06/12/2026
+   *
+   * QUÉ HACE:
+   *   Reúne las tareas de weeklyTasks y weeklyReport.tasks sin duplicidades para asegurar
+   *   que Resumen, Tareas y Reporte semanal consulten exactamente el mismo universo.
+   *
+   * PARA QUÉ SIRVE: Garantizar coherencia total entre vistas del seguimiento escolar.
+   * POR QUÉ SE CREÓ: Cumplir la Sección 6 y 7 de la Etapa 8.3.
+   * PARÁMETROS: @param {Object} academic Bloque académico de familyPortalData.
+   * RESULTADO: @return {Array<Object>} Arreglo deduplicado de tareas.
+   * DEPENDENCIAS: Ninguna.
+   * HISTORIAL: 06/12/2026 — Creación inicial (Etapa 8.3).
+   */
+  function collectFamilyAllTasks(academic) {
+    const out = [];
+    const seen = new Set();
+    const pushUnique = (t) => {
+      if (!t || typeof t !== 'object') return;
+      const key = `${t.date || ''}|${t.source || ''}|${t.title || t.name || ''}|${t.status || ''}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      out.push(t);
+    };
+    (academic?.weeklyTasks || []).forEach(w => {
+      (w?.tasks || []).forEach(pushUnique);
+    });
+    if (Array.isArray(academic?.weeklyReport?.tasks)) {
+      academic.weeklyReport.tasks.forEach(pushUnique);
+    }
+    return out;
+  }
+
   // ------------------------------------------------------------------------
-  // 1. PESTAÑA: RESUMEN ACADÉMICO (COMPACTO Y FIEL AL DISEÑO)
+  // 1. PESTAÑA: RESUMEN ACADÉMICO (SEGUIMIENTO ESCOLAR COHERENTE — ETAPA 8.3)
   // ------------------------------------------------------------------------
   function renderModernOverview() {
     const host = $('#familyOverview');
@@ -2379,43 +2554,69 @@ window.familyMessage = familyMessage;
     host.className = 'family-view family-summary-view active';
 
     const academic = familyPortalData.academic || {};
-    const weeklyTasks = academic.weeklyTasks || [];
-    const reportTasks = academic.weeklyReport?.tasks || [];
+    const allTasks = collectFamilyAllTasks(academic);
     const reportAttendance = academic.weeklyReport?.attendance?.records || [];
+    const dailyTrackingMap = (academic.dailyTracking && typeof academic.dailyTracking === 'object') ? academic.dailyTracking : {};
+    const dayTrack = dailyTrackingMap[familyCurrentDate] || null;
+    const allActivities = Array.isArray(academic.activities) ? academic.activities : [];
 
-    // Tareas del día
-    let dayTasks = [];
-    weeklyTasks.forEach(w => {
-      (w.tasks || []).forEach(t => {
-        if (t.date === familyCurrentDate) dayTasks.push(t);
-      });
-    });
-    if (!dayTasks.length && reportTasks.length) {
-      dayTasks = reportTasks.filter(t => t.date === familyCurrentDate);
-    }
+    const curPeriod = getPeriodForDate(familyCurrentDate);
+    const weekDays = getWeekDaysForPeriod(curPeriod, familyCurrentDate);
+    const dayCfg = curPeriod?.daysConfig && curPeriod.daysConfig[familyCurrentDate];
 
-    // Determinar si hay actividades registradas en el día
-    const hasDayRecords = Boolean(dayTasks.length > 0);
+    // Tareas del día y de la semana consultada
+    const dayTasks = allTasks.filter(t => t.date === familyCurrentDate);
+    const weekTasks = allTasks.filter(t => t.date >= curPeriod.startMondayIso && t.date <= curPeriod.endFridayIso);
+
+    // Actividades escolares del día consultado
+    const dayActivities = (dayTrack && Array.isArray(dayTrack.activities) && dayTrack.activities.length)
+      ? dayTrack.activities
+      : allActivities.filter(a => a && a.date === familyCurrentDate);
+
+    // Registro de asistencia del día (respetando A/F/R/J, I y sin registro)
+    const dayAttendanceRecord = reportAttendance.find(r => r && r.date === familyCurrentDate) || null;
+    const rawDayAttCode = (dayTrack && dayTrack.attendance !== undefined && dayTrack.attendance !== '')
+      ? dayTrack.attendance
+      : (dayAttendanceRecord ? dayAttendanceRecord.status : '');
+    const dayAttInfo = normalizeFamilyAttendanceCode(rawDayAttCode);
+
+    const isVacation = (dayCfg?.type === 'vacation');
+    const isSuspension = (dayCfg?.type === 'suspension');
+    const isNonSchoolDay = Boolean(
+      isVacation ||
+      isSuspension ||
+      dayTrack?.dayType === 'inhabil' ||
+      dayAttInfo.code === 'I'
+    );
+
+    const hasDayConduct = Boolean(dayTrack && dayTrack.conduct);
+    const hasDayParticipation = Boolean(dayTrack && dayTrack.participation);
+    const hasDayObservation = Boolean(dayTrack && String(dayTrack.observation || '').trim());
+
+    // Determinar si hay registros reales para el día consultado (sin limitarse únicamente a tareas)
+    const hasDayRecords = !isNonSchoolDay && Boolean(
+      dayTasks.length > 0 ||
+      (dayAttInfo.code && dayAttInfo.code !== 'I') ||
+      hasDayConduct ||
+      hasDayParticipation ||
+      dayActivities.length > 0 ||
+      hasDayObservation
+    );
 
     const periodHtml = renderPeriodSelectorHtml('familyOverview');
     const dateBarHtml = renderDateBarHtml();
     const headingText = `Resumen del ${formatDayCapitalized(familyCurrentDate)}`;
 
-    // 7. ESTADOS SIN INFORMACIÓN / VACACIONES / SUSPENSIÓN
+    // ESTADOS SIN REGISTRO / DÍA INHÁBIL / VACACIONES / SUSPENSIÓN
     if (!hasDayRecords) {
-      const curPeriod = getPeriodForDate(familyCurrentDate);
-      const dayCfg = curPeriod?.daysConfig && curPeriod.daysConfig[familyCurrentDate];
-      const isVacation = (dayCfg?.type === 'vacation');
-      const isSuspension = (dayCfg?.type === 'suspension');
-
       let emptyIllustration = `
         <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <circle cx="12" cy="12" r="10"/>
           <polyline points="12 6 12 12 16 14"/>
         </svg>
       `;
-      let emptyTitle = 'Información pendiente de publicación';
-      let emptySubtitle = 'Las actividades y el registro de este día todavía no están disponibles. Vuelve a consultar más tarde.';
+      let emptyTitle = 'Sin registros publicados para este día';
+      let emptySubtitle = 'Todavía no existen registros de asistencia, actividades ni tareas para esta fecha. La ausencia de registro no se contabiliza como falta ni valoración negativa.';
       let extraClass = '';
 
       if (isVacation) {
@@ -2426,9 +2627,9 @@ window.familyMessage = familyMessage;
             <path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>
           </svg>
         `;
-        emptyTitle = 'Vacaciones escolares';
-        emptySubtitle = 'No hay clases programadas para este día conforme al calendario escolar oficial por periodo vacacional.';
-      } else if (isSuspension) {
+        emptyTitle = 'Vacaciones escolares (Día inhábil)';
+        emptySubtitle = 'No hay clases programadas para este día conforme al calendario escolar oficial. No se contabiliza como inasistencia.';
+      } else if (isSuspension || isNonSchoolDay) {
         extraClass = 'suspension-state';
         emptyIllustration = `
           <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -2437,12 +2638,12 @@ window.familyMessage = familyMessage;
             <line x1="12" y1="16" x2="12.01" y2="16"/>
           </svg>
         `;
-        emptyTitle = 'Suspensión de actividades';
-        emptySubtitle = 'Suspensión oficial de labores escolares conforme al calendario escolar autorizado.';
+        const reasonText = dayTrack?.holidayLabel || dayAttendanceRecord?.reason || dayCfg?.label || 'Suspensión oficial de labores escolares';
+        emptyTitle = `Día inhábil · ${reasonText}`;
+        emptySubtitle = 'Conforme al calendario escolar autorizado no se registran actividades ni inasistencias para esta fecha.';
       }
 
       host.innerHTML = `
-        ${renderFamilyHomeTrimesterCardHtml()}
         ${periodHtml}
         ${dateBarHtml}
 
@@ -2455,7 +2656,7 @@ window.familyMessage = familyMessage;
           <h3 class="family-empty-day-title">${escapeHtml(emptyTitle)}</h3>
           <p class="family-empty-day-subtitle">${escapeHtml(emptySubtitle)}</p>
           <div class="family-empty-day-divider" aria-hidden="true"></div>
-          <p class="family-empty-day-helptext">Puedes consultar los días de clases de la semana o elegir otra fecha.</p>
+          <p class="family-empty-day-helptext">Puedes consultar otro día de la semana o elegir otra fecha.</p>
           <div class="family-empty-day-actions-row">
             <button type="button" class="family-btn-outline" data-action="family-open-date-picker">
               ${familySvg('calendarDays', 18)}
@@ -2468,17 +2669,12 @@ window.familyMessage = familyMessage;
           </div>
         </div>
 
-        <div class="family-pending-week-alert-box">
-          <span class="family-alert-icon">${familySvg('clipboardCheck', 20)}</span>
-          <span>Aún no se han publicado tareas para este día.</span>
-        </div>
-
         <div class="family-observations-card-full" style="margin-top: 18px;">
           <div class="family-obs-left-content">
             <span class="family-obs-icon-wrap">${familySvg('messageCircle', 28)}</span>
             <div class="family-obs-texts">
               <h4>Reporte semanal escolar</h4>
-              <p>Puedes consultar el informe académico consolidado de la semana correspondiente a este periodo.</p>
+              <p>Puedes consultar el informe de seguimiento consolidado de la semana ${curPeriod.number} (${escapeHtml(curPeriod.rangeLabel)}).</p>
             </div>
           </div>
           <button type="button" class="family-btn-solid-teal" data-action="family-view-weekly-report">
@@ -2490,40 +2686,127 @@ window.familyMessage = familyMessage;
       return;
     }
 
-    // 2. MÉTRICAS PRINCIPALES (LUNES / DÍA CON DATOS)
-    const dayAttendanceRecord = reportAttendance.find(r => r.date === familyCurrentDate);
-    let attLabel = 'Presente';
-    let attPctText = '94 % de asistencia';
-    if (dayAttendanceRecord) {
-      if (dayAttendanceRecord.status === 'R') { attLabel = 'Retardo'; }
-      else if (dayAttendanceRecord.status === 'J') { attLabel = 'Justificada'; }
-      else if (dayAttendanceRecord.status === 'F') { attLabel = 'Falta'; }
-    }
+    // 2. MÉTRICAS COHERENTES DEL DÍA Y LA SEMANA CONSULTADA (CERO VALORES INVENTADOS)
+    const weekAttRecords = weekDays.map(d => {
+      const rec = reportAttendance.find(r => r && r.date === d.date);
+      const tr = dailyTrackingMap[d.date];
+      const rawCode = (tr && tr.attendance !== undefined && tr.attendance !== '')
+        ? tr.attendance
+        : (rec ? rec.status : (d.type === 'vacation' || d.type === 'suspension' ? 'I' : ''));
+      return normalizeFamilyAttendanceCode(rawCode);
+    });
+    const countableWeekAtt = weekAttRecords.filter(r => r.isCountable);
+    const weekAttendedCount = countableWeekAtt.filter(r => r.code === 'A' || r.code === 'R').length;
+    const attPctText = countableWeekAtt.length > 0
+      ? `${Math.round((weekAttendedCount / countableWeekAtt.length) * 100)} % en la semana (${weekAttendedCount} de ${countableWeekAtt.length} días)`
+      : (academic.attendanceSummary && academic.attendanceSummary.total > 0 && academic.attendanceSummary.percentage != null
+        ? `${Math.round(Number(academic.attendanceSummary.percentage))} % de asistencia`
+        : 'Sin acumulado semanal registrado');
 
-    const taskSummary = academic.taskSummary || { completed: 2, total: 3, percentage: 66.7 };
-    const taskCompleted = taskSummary.completed || 2;
-    const taskTotal = taskSummary.total || 3;
-    const taskPct = taskTotal ? Math.round((taskCompleted / taskTotal) * 100) : 66;
+    // Tareas coherentes de la semana consultada (distinguiendo los 5 estados)
+    const weekTasksClassified = weekTasks.map(t => ({ task: t, cls: classifyFamilyTaskStatus(t.status) }));
+    const taskTotal = weekTasksClassified.length;
+    const taskDelivered = weekTasksClassified.filter(x => x.cls.isDelivered).length;
+    const taskPending = weekTasksClassified.filter(x => x.cls.key === 'pendiente').length;
+    const taskIncomplete = weekTasksClassified.filter(x => x.cls.key === 'incompleta').length;
+    const taskNotDelivered = weekTasksClassified.filter(x => x.cls.key === 'no_entregada').length;
+    const taskLate = weekTasksClassified.filter(x => x.cls.key === 'tarde').length;
+    const taskPct = taskTotal > 0 ? Math.round((taskDelivered / taskTotal) * 100) : 0;
 
-    const conductSummary = academic.conductSummary || { label: 'Adecuada', score: 9.2 };
-    const conductLabel = conductSummary.label || 'Adecuada';
+    const taskDetailParts = [];
+    if (taskLate > 0) taskDetailParts.push(`${taskLate} tardía${taskLate > 1 ? 's' : ''}`);
+    if (taskIncomplete > 0) taskDetailParts.push(`${taskIncomplete} incompleta${taskIncomplete > 1 ? 's' : ''}`);
+    if (taskPending > 0) taskDetailParts.push(`${taskPending} pendiente${taskPending > 1 ? 's' : ''}`);
+    if (taskNotDelivered > 0) taskDetailParts.push(`${taskNotDelivered} no entregada${taskNotDelivered > 1 ? 's' : ''}`);
+    const taskSubtext = taskTotal === 0
+      ? 'Sin tareas registradas esta semana'
+      : (taskDetailParts.length ? taskDetailParts.join(' · ') : 'Todas entregadas en tiempo');
 
-    const participationSummary = academic.participationSummary || { label: 'Alta', score: 9.5 };
-    const participationLabel = participationSummary.label || 'Alta';
-    const participationDesc = 'Participación activa en clase';
+    // Conducta del día (distinguir días sin valoración de días valorados)
+    const rawConduct = hasDayConduct
+      ? dayTrack.conduct
+      : (dayTrack ? null : (academic.conductSummary?.label && !/pendiente|sin/i.test(academic.conductSummary.label) ? academic.conductSummary.label : null));
+    const conductLabel = rawConduct || 'Sin valoración';
+    const conductTone = !rawConduct
+      ? { stroke: '#94a3b8', text: '#64748b', arc: 'M 18 52 A 42 42 0 0 1 18 52' }
+      : (/excelente/i.test(rawConduct)
+        ? { stroke: '#10b981', text: '#047857', arc: 'M 18 52 A 42 42 0 0 1 100 44' }
+        : (/apoyo/i.test(rawConduct)
+          ? { stroke: '#d97706', text: '#b45309', arc: 'M 18 52 A 42 42 0 0 1 56 11' }
+          : { stroke: '#0f766e', text: '#0f766e', arc: 'M 18 52 A 42 42 0 0 1 88 22' }));
 
-    // 3. AVANCE ACADÉMICO: 4 CAMPOS CON ICONOS DISTINTOS
-    const fields = [
-      { name: 'Lenguajes', grade: 9.5, status: 'Buen avance', pct: 85, iconSvg: familySvg('bookOpen', 26), iconClass: 'lenguajes' },
-      { name: 'Saberes y Pensamiento Científico', grade: 9.0, status: 'En proceso', pct: 75, iconSvg: familySvg('flaskConical', 26), iconClass: 'saberes' },
-      { name: 'Ética, Naturaleza y Sociedades', grade: 8.8, status: 'Buen avance', pct: 80, iconSvg: familySvg('leaf', 26), iconClass: 'etica' },
-      { name: 'De lo Humano y lo Comunitario', grade: 9.2, status: 'En proceso', pct: 70, iconSvg: familySvg('usersRound', 26), iconClass: 'humano' }
+    // Participación del día (jamás interpretar ausencia como participación nula)
+    const rawParticipation = hasDayParticipation
+      ? dayTrack.participation
+      : (dayTrack ? null : (academic.participationSummary?.label && !/pendiente|sin/i.test(academic.participationSummary.label) ? academic.participationSummary.label : null));
+    const participationLabel = rawParticipation || 'Sin valoración';
+    const partToneClass = !rawParticipation
+      ? 'neutral'
+      : (/alta/i.test(rawParticipation) ? 'blue' : (/media/i.test(rawParticipation) ? 'amber' : 'red'));
+    const participationDesc = !rawParticipation
+      ? 'Sin registro de participación este día'
+      : (/alta/i.test(rawParticipation)
+        ? 'Participación activa en clase'
+        : (/media/i.test(rawParticipation)
+          ? 'Participación moderada durante la sesión'
+          : 'Sin intervenciones registradas en clase'));
+
+    // 3. SEGUIMIENTO SEMANAL POR CAMPO FORMATIVO (SIN CALIFICACIONES PROVISIONALES)
+    const officialFieldsMeta = [
+      { name: 'Lenguajes', iconSvg: familySvg('bookOpen', 24), iconClass: 'lenguajes' },
+      { name: 'Saberes y Pensamiento Científico', iconSvg: familySvg('flaskConical', 24), iconClass: 'saberes' },
+      { name: 'Ética, Naturaleza y Sociedades', iconSvg: familySvg('leaf', 24), iconClass: 'etica' },
+      { name: 'De lo Humano y lo Comunitario', iconSvg: familySvg('usersRound', 24), iconClass: 'humano' }
     ];
 
-    const observationText = academic.observation || 'Muestra una actitud participativa y responsable en clase. Continúa reforzando la entrega puntual de sus tareas.';
+    const fieldsTracking = officialFieldsMeta.map(fm => {
+      const matched = weekTasksClassified.filter(x => {
+        const src = String(x.task.source || '').toLowerCase();
+        const key = fm.name.toLowerCase();
+        return src === key ||
+          (key.includes('lenguaje') && src.includes('lenguaje')) ||
+          (key.includes('saberes') && (src.includes('saber') || src.includes('mat') || src.includes('cient'))) ||
+          (key.includes('ética') && (src.includes('ética') || src.includes('etica') || src.includes('sociedad'))) ||
+          (key.includes('humano') && (src.includes('humano') || src.includes('comunit')));
+      });
+      const totalF = matched.length;
+      const deliveredF = matched.filter(x => x.cls.isDelivered).length;
+      const pctF = totalF > 0 ? Math.round((deliveredF / totalF) * 100) : 0;
+      const statusLabel = totalF === 0
+        ? 'Sin actividades'
+        : `${deliveredF} de ${totalF} entregada${totalF > 1 ? 's' : ''}`;
+      const pillTone = totalF === 0 ? 'neutral' : (deliveredF === totalF ? 'success' : 'process');
+      return Object.assign({}, fm, { total: totalF, delivered: deliveredF, pct: pctF, statusLabel, pillTone });
+    });
+
+    const observationText = (hasDayObservation ? dayTrack.observation : '') ||
+      String(academic.observation || '').trim() ||
+      'No hay observaciones adicionales registradas para este día.';
+
+    const activitiesHtml = dayActivities.length > 0 ? `
+      <section class="family-daily-activities-box" aria-label="Actividades escolares del día">
+        <div class="family-daily-activities-head">
+          <h3>Actividades escolares del día</h3>
+          <span>${dayActivities.length} actividad${dayActivities.length > 1 ? 'es' : ''}</span>
+        </div>
+        <div class="family-daily-activities-list">
+          ${dayActivities.map(act => `
+            <article class="family-daily-activity-item">
+              <div class="family-daily-activity-top">
+                <strong>${escapeHtml(act.title || 'Actividad escolar')}</strong>
+                ${act.schedule ? `<span class="family-daily-activity-time">${escapeHtml(act.schedule)}</span>` : ''}
+              </div>
+              <div class="family-daily-activity-meta">
+                ${act.field ? `<span class="family-task-field-tag">${escapeHtml(act.field)}</span>` : ''}
+                ${act.note ? `<span class="family-daily-activity-note">${escapeHtml(act.note)}</span>` : ''}
+              </div>
+            </article>
+          `).join('')}
+        </div>
+      </section>
+    ` : '';
 
     host.innerHTML = `
-      ${renderFamilyHomeTrimesterCardHtml()}
       ${periodHtml}
       ${dateBarHtml}
 
@@ -2538,7 +2821,7 @@ window.familyMessage = familyMessage;
             <span class="family-summary-card-title">ASISTENCIA</span>
           </div>
           <div class="family-summary-card-body">
-            <div class="family-metric-pill green">✓ ${escapeHtml(attLabel)}</div>
+            <div class="family-metric-pill ${escapeHtml(dayAttInfo.pillClass)}">${escapeHtml(dayAttInfo.symbol)} ${escapeHtml(dayAttInfo.label)}</div>
             <p class="family-stat-subtext">${escapeHtml(attPctText)}</p>
           </div>
         </article>
@@ -2550,8 +2833,9 @@ window.familyMessage = familyMessage;
             <span class="family-summary-card-title">TAREAS</span>
           </div>
           <div class="family-summary-card-body">
-            <div class="family-tasks-stat-pill">${taskCompleted} de ${taskTotal} entregadas</div>
+            <div class="family-tasks-stat-pill">${taskTotal > 0 ? `${taskDelivered} de ${taskTotal} entregadas` : '0 tareas'}</div>
             <div class="family-mini-progress"><i style="width: ${Math.min(taskPct, 100)}%"></i></div>
+            <p class="family-stat-subtext">${escapeHtml(taskSubtext)}</p>
           </div>
         </article>
 
@@ -2565,8 +2849,8 @@ window.familyMessage = familyMessage;
             <div class="family-conduct-gauge-wrap">
               <svg class="family-conduct-gauge-svg" width="120" height="70" viewBox="0 0 120 70" aria-hidden="true">
                 <path d="M 18 52 A 42 42 0 0 1 102 52" fill="none" stroke="#e2e8f0" stroke-width="8" stroke-linecap="round"/>
-                <path d="M 18 52 A 42 42 0 0 1 94 27" fill="none" stroke="#10b981" stroke-width="8" stroke-linecap="round"/>
-                <text class="family-gauge-label" x="60" y="50" text-anchor="middle" font-size="14.5" font-weight="800" fill="#047857" font-family="system-ui, -apple-system, sans-serif">${escapeHtml(conductLabel)}</text>
+                ${rawConduct ? `<path d="${conductTone.arc}" fill="none" stroke="${conductTone.stroke}" stroke-width="8" stroke-linecap="round"/>` : ''}
+                <text class="family-gauge-label" x="60" y="50" text-anchor="middle" font-size="${conductLabel.length > 12 ? '11.5' : '14'}" font-weight="800" fill="${conductTone.text}" font-family="system-ui, -apple-system, sans-serif">${escapeHtml(conductLabel)}</text>
               </svg>
             </div>
           </div>
@@ -2579,34 +2863,33 @@ window.familyMessage = familyMessage;
             <span class="family-summary-card-title">PARTICIPACIÓN</span>
           </div>
           <div class="family-summary-card-body">
-            <div class="family-metric-pill blue">★ ${escapeHtml(participationLabel)}</div>
+            <div class="family-metric-pill ${escapeHtml(partToneClass)}">${rawParticipation ? '★ ' : ''}${escapeHtml(participationLabel)}</div>
             <p class="family-stat-subtext">${escapeHtml(participationDesc)}</p>
           </div>
         </article>
       </div>
 
-      <!-- 3. AVANCE ACADÉMICO (SIN SUBTÍTULO REDUNDANTE) -->
+      ${activitiesHtml}
+
+      <!-- 3. CUMPLIMIENTO SEMANAL POR CAMPO FORMATIVO (SIN CALIFICACIONES PROVISIONALES) -->
       <div class="family-academic-section-wrap">
-        <h3 class="family-academic-section-title">Avance académico</h3>
+        <h3 class="family-academic-section-title">Seguimiento semanal por campo formativo</h3>
 
         <div class="family-academic-fields-4grid">
-          ${fields.map(f => {
-            const isSuccess = f.status === 'Buen avance';
-            return `
-              <article class="family-field-card-box">
-                <div class="family-field-header-row">
-                  <div class="family-field-identity">
-                    <span class="family-field-icon-wrap ${f.iconClass}">${f.iconSvg}</span>
-                    <h4 class="family-field-name-text">${escapeHtml(f.name)}</h4>
-                  </div>
-                  <span class="family-status-pill-small ${isSuccess ? 'success' : 'process'}">${escapeHtml(f.status)}</span>
+          ${fieldsTracking.map(f => `
+            <article class="family-field-card-box">
+              <div class="family-field-header-row">
+                <div class="family-field-identity">
+                  <span class="family-field-icon-wrap ${f.iconClass}">${f.iconSvg}</span>
+                  <h4 class="family-field-name-text">${escapeHtml(f.name)}</h4>
                 </div>
-                <div class="family-field-progress-wrap">
-                  <div class="family-mini-progress"><i style="width: ${f.pct}%"></i></div>
-                </div>
-              </article>
-            `;
-          }).join('')}
+                <span class="family-status-pill-small ${escapeHtml(f.pillTone)}">${escapeHtml(f.statusLabel)}</span>
+              </div>
+              <div class="family-field-progress-wrap">
+                <div class="family-mini-progress"><i style="width: ${f.pct}%"></i></div>
+              </div>
+            </article>
+          `).join('')}
         </div>
       </div>
 
@@ -2628,49 +2911,36 @@ window.familyMessage = familyMessage;
   }
 
   // ------------------------------------------------------------------------
-  // 2. PESTAÑA: TAREAS (REQUISITO 5: FILA DE DÍAS Y ESTADOS VACÍOS)
+  // 2. PESTAÑA: TAREAS (5 ESTADOS COMPLETOS Y FILTROS PRECISOS — ETAPA 8.3)
   // ------------------------------------------------------------------------
   function renderModernTasks() {
     const host = $('#familyTasks');
     if (!host || !familyPortalData) return;
 
     const academic = familyPortalData.academic || {};
-    const weeklyTasks = academic.weeklyTasks || [];
     const reportAttendance = academic.weeklyReport?.attendance?.records || [];
-    let allTasks = [];
-
-    weeklyTasks.forEach(w => {
-      (w.tasks || []).forEach(t => allTasks.push(t));
-    });
-    if (!allTasks.length && academic.weeklyReport?.tasks) {
-      allTasks = academic.weeklyReport.tasks;
-    }
+    const allTasks = collectFamilyAllTasks(academic);
 
     const curPeriod = getPeriodForDate(familyCurrentDate);
     const days = getWeekDaysForPeriod(curPeriod, familyCurrentDate);
 
-    let scopedTasks = familyTasksScope === 'day'
+    const scopedTasks = familyTasksScope === 'day'
       ? allTasks.filter(t => t.date === familyCurrentDate)
       : allTasks.filter(t => t.date >= curPeriod.startMondayIso && t.date <= curPeriod.endFridayIso);
 
-    const totalCount = scopedTasks.length;
-    const completedCount = scopedTasks.filter(t => /entregad/i.test(t.status) && !/no entregad/i.test(t.status)).length;
+    const classifiedScoped = scopedTasks.map(t => ({ task: t, cls: classifyFamilyTaskStatus(t.status) }));
+    const totalCount = classifiedScoped.length;
+    const completedCount = classifiedScoped.filter(x => x.cls.isDelivered).length;
     const progressPct = totalCount ? Math.round((completedCount / totalCount) * 100) : 0;
 
-    let filteredTasks = scopedTasks.filter(t => {
-      const st = String(t.status || '').toLowerCase();
+    const filteredItems = classifiedScoped.filter(x => {
       if (familyTasksFilter === 'all') return true;
-      if (familyTasksFilter === 'entregada') return st.includes('entregad') && !st.includes('tarde') && !st.includes('incomplet');
-      if (familyTasksFilter === 'pendiente') return st.includes('pendiente');
-      if (familyTasksFilter === 'incompleta') return st.includes('incomplet');
-      if (familyTasksFilter === 'tarde') return st.includes('tard');
-      return true;
+      return x.cls.key === familyTasksFilter;
     });
 
     const periodHtml = renderPeriodSelectorHtml('familyTasks');
 
-    // Determinar mensaje de estado vacío por día (Requisito 5)
-    const isDayRegisteredInSchool = reportAttendance.some(r => r.date === familyCurrentDate);
+    const isDayRegisteredInSchool = reportAttendance.some(r => r && r.date === familyCurrentDate && r.status !== 'I');
     const dayEmptyMessage = isDayRegisteredInSchool
       ? 'No se registraron tareas para este día.'
       : 'Aún no se han publicado tareas para este día.';
@@ -2692,7 +2962,7 @@ window.familyMessage = familyMessage;
         <i style="width: ${progressPct}%"></i>
       </div>
 
-      <!-- Controles: Ámbito y Filtros -->
+      <!-- Controles: Ámbito y Filtros (5 estados completos) -->
       <div class="family-tasks-controls-bar">
         <div class="family-scope-segmented">
           <button type="button" class="family-scope-pill-btn ${familyTasksScope === 'week' ? 'active' : ''}" data-action="family-tasks-scope" data-scope="week">Toda la semana</button>
@@ -2702,13 +2972,14 @@ window.familyMessage = familyMessage;
         <div class="family-filter-pills-row">
           <button type="button" class="family-filter-tag-btn ${familyTasksFilter === 'all' ? 'active' : ''}" data-action="family-tasks-filter" data-filter="all">Todas</button>
           <button type="button" class="family-filter-tag-btn ${familyTasksFilter === 'entregada' ? 'active' : ''}" data-action="family-tasks-filter" data-filter="entregada">Entregadas</button>
-          <button type="button" class="family-filter-tag-btn ${familyTasksFilter === 'pendiente' ? 'active' : ''}" data-action="family-tasks-filter" data-filter="pendiente">Pendientes</button>
-          <button type="button" class="family-filter-tag-btn ${familyTasksFilter === 'incompleta' ? 'active' : ''}" data-action="family-tasks-filter" data-filter="incompleta">Incompletas</button>
           <button type="button" class="family-filter-tag-btn ${familyTasksFilter === 'tarde' ? 'active' : ''}" data-action="family-tasks-filter" data-filter="tarde">Tardías</button>
+          <button type="button" class="family-filter-tag-btn ${familyTasksFilter === 'incompleta' ? 'active' : ''}" data-action="family-tasks-filter" data-filter="incompleta">Incompletas</button>
+          <button type="button" class="family-filter-tag-btn ${familyTasksFilter === 'pendiente' ? 'active' : ''}" data-action="family-tasks-filter" data-filter="pendiente">Pendientes</button>
+          <button type="button" class="family-filter-tag-btn ${familyTasksFilter === 'no_entregada' ? 'active' : ''}" data-action="family-tasks-filter" data-filter="no_entregada">No entregadas</button>
         </div>
       </div>
 
-      <!-- Sub-fila de 5 botones de día cuando Día seleccionado está activo (Requisito 5) -->
+      <!-- Sub-fila de 5 botones de día cuando Día seleccionado está activo -->
       ${familyTasksScope === 'day' ? `
         <div class="family-tasks-days-subrow" aria-label="Seleccionar día de tareas">
           ${days.map(d => `
@@ -2720,15 +2991,9 @@ window.familyMessage = familyMessage;
       ` : ''}
 
       <!-- Lista de Tareas o Estado Vacío -->
-      ${filteredTasks.length ? `
+      ${filteredItems.length ? `
         <div class="family-task-horizontal-list">
-          ${filteredTasks.map(task => {
-            const statusLower = String(task.status || '').toLowerCase();
-            const isEntregada = statusLower.includes('entregad') && !statusLower.includes('no');
-            const isPendiente = statusLower.includes('pendiente');
-            const borderClass = isEntregada ? 'border-entregada' : (isPendiente ? 'border-pendiente' : 'border-incompleta');
-            const statusBadgeClass = isEntregada ? 'entregada' : (isPendiente ? 'pendiente' : 'incompleta');
-
+          ${filteredItems.map(({ task, cls }) => {
             let fieldIcon = familySvg('bookOpen', 22);
             const sourceLower = String(task.source || '').toLowerCase();
             if (sourceLower.includes('saber') || sourceLower.includes('cient') || sourceLower.includes('mat')) {
@@ -2739,28 +3004,31 @@ window.familyMessage = familyMessage;
               fieldIcon = familySvg('users', 22);
             }
 
+            const extraMeta = [task.type, task.material, task.pages ? `Pág. ${task.pages}` : ''].filter(Boolean).join(' · ');
+            const authorizedNote = task.feedback || task.indication || task.instructions || task.opportunities || '';
+
             return `
-              <article class="family-task-card-row ${borderClass}">
+              <article class="family-task-card-row ${escapeHtml(cls.borderClass)}">
                 <div class="family-task-left-section">
-                  <span class="family-task-square-badge" style="background: ${isEntregada ? '#dcfce7' : '#fef3c7'}; color: ${isEntregada ? '#166534' : '#92400e'};">
+                  <span class="family-task-square-badge is-${escapeHtml(cls.badgeClass)}">
                     ${fieldIcon}
                   </span>
                   <div class="family-task-info-content">
                     <h3>${escapeHtml(task.title || task.name || 'Actividad escolar')}</h3>
                     <div class="family-task-datetime-line">
-                      <span>${familySvg('calendarDays', 15)} Entrega: ${escapeHtml(task.date || '')} ${task.dueTime ? '· ' + escapeHtml(task.dueTime) : ''}</span>
+                      <span>${familySvg('calendarDays', 15)} Fecha: ${escapeHtml(formatEvalPeriodDateShort(task.date) || task.date || '')}${task.dueTime ? ' · ' + escapeHtml(task.dueTime) : ''}</span>
+                      ${extraMeta ? `<span class="family-task-extra-meta">${escapeHtml(extraMeta)}</span>` : ''}
                     </div>
                     <div class="family-task-meta-row">
                       <span class="family-task-field-tag">${escapeHtml(task.source || 'Campo formativo')}</span>
-                      ${task.indication || task.instructions ? `<span class="family-task-indication-pill">💡 "${escapeHtml(task.indication || task.instructions)}"</span>` : ''}
+                      ${authorizedNote ? `<span class="family-task-indication-pill">${escapeHtml(authorizedNote)}</span>` : ''}
                     </div>
                   </div>
                 </div>
                 <div class="family-task-right-status">
-                  <span class="family-task-status-badge ${statusBadgeClass}">
-                    ${isEntregada ? '✓ Entregada' : (isPendiente ? '⏳ Pendiente' : '⚠ Incompleta')}
+                  <span class="family-task-status-badge ${escapeHtml(cls.badgeClass)}">
+                    ${escapeHtml(cls.badgeText)}
                   </span>
-                  ${task.grade != null ? `<small style="font-size: 11px; font-weight: 700; color: #166534;">Calificación: ${task.grade}</small>` : ''}
                 </div>
               </article>
             `;
@@ -3679,23 +3947,56 @@ window.familyMessage = familyMessage;
 
     const studentName = student.name;
     const groupName = school.group || student.group || '4.º A';
+    const cycleLabel = school.cycle || '2026–2027';
     const curPeriod = getPeriodForDate(familyCurrentDate);
     const periodStr = `Semana ${curPeriod.number} · ${curPeriod.rangeLabel}`;
 
-    const attendanceDays = [
-      { day: 'Lunes 31', status: 'Presente' },
-      { day: 'Martes 1', status: 'Presente' },
-      { day: 'Miércoles 2', status: 'Presente' },
-      { day: 'Jueves 3', status: 'Presente' },
-      { day: 'Viernes 4', status: 'Presente' }
-    ];
+    const reportAttendance = academic.weeklyReport?.attendance?.records || [];
+    const dailyTrackingMap = (academic.dailyTracking && typeof academic.dailyTracking === 'object') ? academic.dailyTracking : {};
+    const weekDays = getWeekDaysForPeriod(curPeriod, familyCurrentDate);
+    const fullDayLabels = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes'];
 
-    const tasksList = [
-      { date: '31/08/2026', field: 'Lenguajes', name: 'Lectura comentada pág. 18', status: 'Entregada', grade: '10.0' },
-      { date: '01/09/2026', field: 'Saberes y Pensamiento Científico', name: 'Ejercicios de multiplicación', status: 'Entregada', grade: '9.5' },
-      { date: '03/09/2026', field: 'Ética, Naturaleza y Sociedades', name: 'Investigación de ecosistemas', status: 'Entregada', grade: '10.0' },
-      { date: '04/09/2026', field: 'Saberes y Pensamiento Científico', name: 'Maqueta del Sistema Solar', status: 'Pendiente', grade: '—' }
-    ];
+    const attendanceDays = weekDays.map((d, idx) => {
+      const rec = reportAttendance.find(r => r && r.date === d.date);
+      const tr = dailyTrackingMap[d.date];
+      const rawCode = (tr && tr.attendance !== undefined && tr.attendance !== '')
+        ? tr.attendance
+        : (rec ? rec.status : (d.type === 'vacation' || d.type === 'suspension' ? 'I' : ''));
+      const info = normalizeFamilyAttendanceCode(rawCode);
+      return {
+        day: `${fullDayLabels[idx] || d.label} ${d.day}`,
+        date: d.date,
+        code: info.code,
+        status: info.label,
+        symbol: info.symbol,
+        pillClass: info.pillClass
+      };
+    });
+
+    const attCounts = {
+      A: attendanceDays.filter(d => d.code === 'A').length,
+      R: attendanceDays.filter(d => d.code === 'R').length,
+      J: attendanceDays.filter(d => d.code === 'J').length,
+      F: attendanceDays.filter(d => d.code === 'F').length,
+      I: attendanceDays.filter(d => d.code === 'I').length,
+      empty: attendanceDays.filter(d => !d.code).length
+    };
+
+    const allTasks = collectFamilyAllTasks(academic);
+    const weekTasks = allTasks.filter(t => t.date >= curPeriod.startMondayIso && t.date <= curPeriod.endFridayIso);
+    const tasksList = weekTasks.map(t => {
+      const cls = classifyFamilyTaskStatus(t.status);
+      return {
+        date: formatEvalPeriodDateShort(t.date) || t.date || '',
+        field: t.source || 'Campo formativo',
+        name: t.title || t.name || 'Actividad escolar',
+        status: cls.label,
+        note: t.feedback || t.instructions || t.indication || '—'
+      };
+    });
+
+    const reportObservation = String(academic.observation || '').trim() ||
+      `Sin observaciones adicionales registradas para la semana ${curPeriod.number}.`;
 
     host.innerHTML = `
       <div class="family-weekly-report-container">
@@ -3704,21 +4005,21 @@ window.familyMessage = familyMessage;
             ← Volver al portal
           </button>
           <button type="button" class="family-btn-solid-teal" data-action="family-print-report">
-            🖨️ Imprimir / Guardar como PDF
+            Imprimir / Guardar como PDF
           </button>
         </div>
 
         <div class="family-report-sheet">
           <div class="family-report-inst-header">
             <div class="family-report-inst-titles">
-              <h2>Escuela Primaria Francisco Hoil Torres T.V.</h2>
-              <p>C.C.T. 23DPR0136V · CICLO ESCOLAR 2026–2027 · TURNO VESPERTINO</p>
+              <h2>${escapeHtml(school.name || 'Escuela Primaria Francisco Hoil Torres T.V.')}</h2>
+              <p>C.C.T. 23DPR0136V · CICLO ESCOLAR ${escapeHtml(cycleLabel)} · TURNO VESPERTINO</p>
             </div>
             <img src="school-logo.webp" alt="Logo escolar" width="46" height="46">
           </div>
 
           <div class="family-report-sheet-banner">
-            REPORTE SEMANAL DE DESEMPEÑO ACADÉMICO
+            REPORTE SEMANAL DE SEGUIMIENTO ESCOLAR
           </div>
 
           <div class="family-report-metadata-grid">
@@ -3728,55 +4029,64 @@ window.familyMessage = familyMessage;
           </div>
 
           <div class="family-report-section-ribbon">REGISTRO DE ASISTENCIA SEMANAL</div>
-          <table class="family-report-table">
-            <thead>
-              <tr>
-                ${attendanceDays.map(d => `<th>${escapeHtml(d.day)}</th>`).join('')}
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                ${attendanceDays.map(d => `<td style="color: #166534; font-weight: 700;">✓ ${escapeHtml(d.status)}</td>`).join('')}
-              </tr>
-            </tbody>
-          </table>
-
-          <div class="family-report-section-ribbon">ACTIVIDADES Y TAREAS EVALUADAS</div>
-          <table class="family-report-table">
-            <thead>
-              <tr>
-                <th>Fecha</th>
-                <th>Campo Formativo</th>
-                <th>Actividad</th>
-                <th>Estado</th>
-                <th>Calificación</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${tasksList.map(t => `
+          <div class="family-report-table-wrap">
+            <table class="family-report-table">
+              <thead>
                 <tr>
-                  <td>${escapeHtml(t.date)}</td>
-                  <td>${escapeHtml(t.field)}</td>
-                  <td>${escapeHtml(t.name)}</td>
-                  <td>${escapeHtml(t.status)}</td>
-                  <td><strong>${escapeHtml(t.grade)}</strong></td>
+                  ${attendanceDays.map(d => `<th>${escapeHtml(d.day)}</th>`).join('')}
                 </tr>
-              `).join('')}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                <tr>
+                  ${attendanceDays.map(d => `<td class="family-report-att-cell is-${escapeHtml(d.pillClass)}">${escapeHtml(d.symbol)} ${escapeHtml(d.status)}</td>`).join('')}
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="family-report-att-totals">
+            Asistencias: <strong>${attCounts.A}</strong> · Retardos: <strong>${attCounts.R}</strong> · Justificadas: <strong>${attCounts.J}</strong> · Injustificadas: <strong>${attCounts.F}</strong> · Inhábiles: <strong>${attCounts.I}</strong> · Sin registro: <strong>${attCounts.empty}</strong>
+          </p>
 
-          <div class="family-report-section-ribbon">OBSERVACIONES Y RECOMENDACIONES DEL MAESTRO</div>
-          <div style="border: 1px solid #cbd5e1; padding: 12px 14px; font-size: 12px; line-height: 1.5; color: #334155; margin-bottom: 24px;">
-            ${window.__familyDemoActive
-              ? 'Mateo ha demostrado un avance muy favorable durante esta semana. Mantiene una conducta adecuada, participa de manera activa en las dinámicas grupales y sus entregas reflejan dedicación. Se recomienda continuar fortaleciendo los proyectos de indagación científica en casa.'
-              : `${escapeHtml(studentName)} mantiene un avance constante en sus actividades académicas y formativas. Los registros de evaluación se actualizan permanentemente en el portal escolar.`}
+          <div class="family-report-section-ribbon">ACTIVIDADES Y TAREAS DE LA SEMANA</div>
+          <div class="family-report-table-wrap">
+            <table class="family-report-table">
+              <thead>
+                <tr>
+                  <th>Fecha</th>
+                  <th>Campo Formativo</th>
+                  <th>Actividad</th>
+                  <th>Estado</th>
+                  <th>Observación</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${tasksList.length ? tasksList.map(t => `
+                  <tr>
+                    <td>${escapeHtml(t.date)}</td>
+                    <td>${escapeHtml(t.field)}</td>
+                    <td>${escapeHtml(t.name)}</td>
+                    <td><strong>${escapeHtml(t.status)}</strong></td>
+                    <td>${escapeHtml(t.note)}</td>
+                  </tr>
+                `).join('') : `
+                  <tr>
+                    <td colspan="5" style="text-align: center; color: #64748b;">No se registraron tareas en esta semana.</td>
+                  </tr>
+                `}
+              </tbody>
+            </table>
           </div>
 
-          <div style="display: flex; justify-content: space-around; margin-top: 36px; padding-top: 14px; text-align: center; font-size: 11.5px; color: #475569;">
-            <div style="border-top: 1px solid #94a3b8; width: 220px; padding-top: 4px;">
-              Prof. Michel Otaner Polledo Nieves<br><strong>Maestro de Grupo 4.º A</strong>
+          <div class="family-report-section-ribbon">OBSERVACIONES DEL MAESTRO</div>
+          <div style="border: 1px solid #cbd5e1; padding: 12px 14px; font-size: 12px; line-height: 1.5; color: #334155; margin-bottom: 24px;">
+            ${escapeHtml(reportObservation)}
+          </div>
+
+          <div class="family-report-signatures">
+            <div class="family-report-sign-line">
+              ${escapeHtml(school.teacher || 'Prof. Michel Otaner Polledo Nieves')}<br><strong>Maestro de Grupo ${escapeHtml(groupName)}</strong>
             </div>
-            <div style="border-top: 1px solid #94a3b8; width: 220px; padding-top: 4px;">
+            <div class="family-report-sign-line">
               Firma de enterado(a)<br><strong>Madre, Padre o Tutor</strong>
             </div>
           </div>
@@ -3786,9 +4096,49 @@ window.familyMessage = familyMessage;
   }
 
   // ------------------------------------------------------------------------
-  // NAVEGACIÓN Y CONMUTACIÓN DE VISTAS CON HISTORY API
+  // NAVEGACIÓN Y CONMUTACIÓN DE VISTAS CON HISTORY API (ETAPA 8.3)
   // ------------------------------------------------------------------------
+  let familyAcademicPeriodReqSeq = 0;
+
+  async function refreshFamilyAcademicPeriodIfNeeded(targetIsoDate) {
+    if (window.__familyDemoActive || !familyPortalData) return;
+    const activeToken = (typeof familySessionToken === 'string' && familySessionToken) ? familySessionToken : '';
+    if (!activeToken || typeof familyServer !== 'function') return;
+
+    const curPeriod = getPeriodForDate(targetIsoDate);
+    const monIso = curPeriod?.startMondayIso || '';
+    if (!monIso) return;
+
+    const existingWeeks = familyPortalData.academic?.weeklyTasks || [];
+    const hasLoadedWeek = existingWeeks.some(w => w && w.start === monIso) ||
+      Boolean(familyPortalData.academic?.dailyTracking && familyPortalData.academic.dailyTracking[targetIsoDate]);
+    if (hasLoadedWeek) return;
+
+    const reqId = ++familyAcademicPeriodReqSeq;
+    try {
+      const updatedAcademic = await familyServer('getFamilyAcademicPeriodData', {
+        type: 'week',
+        reference: monIso,
+        trimester: Number(familyEvalState.data?.currentTrimester || 2)
+      });
+      if (reqId !== familyAcademicPeriodReqSeq) return;
+      if (typeof familySessionToken !== 'string' || familySessionToken !== activeToken) return;
+      if (updatedAcademic && typeof updatedAcademic === 'object') {
+        familyPortalData.academic = updatedAcademic;
+        if (familyActiveTab === 'familyOverview') renderModernOverview();
+        else if (familyActiveTab === 'familyTasks') renderModernTasks();
+        else if (familyActiveTab === 'familyWeeklyReport') renderModernWeeklyReport();
+      }
+    } catch (_) {
+      // Silencioso para no interrumpir la consulta si hay latencia temporal
+    }
+  }
+
   function showFamilyViewModern(id, pushHistory = true) {
+    // Bloquear cualquier ruta hacia la antigua pestaña provisional (Etapa 8.3, Sección 3)
+    if (id === 'familyGrades') {
+      id = 'familyEvaluaciones';
+    }
     familyActiveTab = id;
 
     // Actualizar botones en Top Bar 2 (Desktop)
@@ -3801,15 +4151,20 @@ window.familyMessage = familyMessage;
       btn.classList.toggle('active', btn.dataset.view === id);
     });
 
-    // Conmutar paneles en el DOM
+    // Conmutar paneles en el DOM (manteniendo #familyGrades siempre oculto)
     $$('.family-view').forEach(view => {
+      if (view.id === 'familyGrades') {
+        view.classList.remove('active');
+        view.style.display = 'none';
+        return;
+      }
       view.classList.toggle('active', view.id === id);
     });
 
-    // Ocultar Consultar otro periodo en Datos y Cuenta (Requisito 8)
+    // Ocultar Consultar otro periodo fuera de Resumen y Tareas
     const otherPeriods = $('.family-other-periods');
     if (otherPeriods) {
-      const allowed = (id === 'familyOverview' || id === 'familyTasks' || id === 'familyGrades');
+      const allowed = (id === 'familyOverview' || id === 'familyTasks');
       otherPeriods.style.display = allowed ? 'block' : 'none';
     }
 
@@ -3821,7 +4176,6 @@ window.familyMessage = familyMessage;
     // Renderizar la vista activa
     if (id === 'familyOverview') renderModernOverview();
     else if (id === 'familyTasks') renderModernTasks();
-    else if (id === 'familyGrades') renderModernGrades();
     else if (id === 'familyEvaluaciones') {
       if (!familyEvalState.data && !familyEvalState.loading) {
         loadFamilyEvaluationsPortalData(familyEvalState.selectedStudentId || '');
@@ -3863,9 +4217,10 @@ window.familyMessage = familyMessage;
       renderModernOverview();
     } else if (familyActiveTab === 'familyTasks') {
       renderModernTasks();
-    } else if (familyActiveTab === 'familyGrades') {
-      renderModernGrades();
+    } else if (familyActiveTab === 'familyWeeklyReport') {
+      renderModernWeeklyReport();
     }
+    refreshFamilyAcademicPeriodIfNeeded(newDate);
   }
 
   // RENDER MAESTRO DEL PORTAL FAMILIAR
@@ -4061,7 +4416,6 @@ window.familyMessage = familyMessage;
     familyPeriodNoticeDismissed = false;
     if (familyActiveTab === 'familyOverview') renderModernOverview();
     else if (familyActiveTab === 'familyTasks') renderModernTasks();
-    else if (familyActiveTab === 'familyGrades') renderModernGrades();
   };
 
   window.actions['family-select-period'] = (btn) => {
@@ -4080,7 +4434,6 @@ window.familyMessage = familyMessage;
     familyPeriodPanelOpen = false;
     if (familyActiveTab === 'familyOverview') renderModernOverview();
     else if (familyActiveTab === 'familyTasks') renderModernTasks();
-    else if (familyActiveTab === 'familyGrades') renderModernGrades();
   };
 
   // Acciones de Datos Familiares (Requisito 7)
@@ -4542,118 +4895,82 @@ window.familyMessage = familyMessage;
   }
 
   /**
-   * TÍTULO: Construcción del apartado compacto de trimestre actual en Inicio (Sección 3)
+   * TÍTULO: Indicador discreto del trimestre actual integrado en Resumen (Etapa 8.3, Sección 4)
    * NOMBRE TÉCNICO: renderFamilyHomeTrimesterCardHtml
    * FECHA DE CREACIÓN: 06/12/2026
    * FECHA DE ÚLTIMA MODIFICACIÓN: 06/12/2026
    *
    * QUÉ HACE:
-   *   Renderiza el bloque compacto en la pantalla de Inicio mostrando el trimestre actual
-   *   (ej. «Estamos en el segundo trimestre»), ciclo escolar, estado de T1/T2/T3 (Próximamente,
-   *   En curso, Finalizado), fechas configuradas e indicación separada de publicación.
+   *   Renderiza un distintivo pequeño, discreto y de una sola línea (p. ej. «Trimestre 2»)
+   *   integrado en la barra de Resumen, sin tarjetas grandes ni bloques repetitivos de los tres
+   *   trimestres. Si el calendario institucional aún no tiene fechas configuradas, muestra un
+   *   aviso veraz y discreto («Calendario pendiente»).
    *
    * PARA QUÉ SIRVE:
-   *   Dar visibilidad inmediata del periodo trimestral actual y acceso rápido a Evaluaciones.
+   *   Informar el trimestre escolar vigente de forma limpia y proporcional al diseño existente.
    *
    * POR QUÉ SE CREÓ:
-   *   Cumplir la Sección 3 de la Etapa 8 sin rediseñar el resto de Inicio.
+   *   Cumplir la Sección 4 de la Etapa 8.3 (indicador discreto en Resumen y selectores únicamente en Calificaciones).
    *
    * PARÁMETROS: Ninguno.
-   * RESULTADO: @return {string} HTML del bloque compacto.
+   * RESULTADO: @return {string} HTML del distintivo compacto.
    * DEPENDENCIAS: familyEvalState, formatEvalPeriodDateShort, familySvg, escapeHtml.
-   * HISTORIAL: 06/12/2026 — Creación inicial (Etapa 8).
+   * HISTORIAL:
+   *   - 06/12/2026 (Modificación funcional — Etapa 8): Creación inicial.
+   *   - 06/12/2026 (Modificación funcional — Etapa 8.3): Simplificación a indicador discreto integrado.
    */
   function renderFamilyHomeTrimesterCardHtml() {
     if (familyEvalState.loading && !familyEvalState.data) {
       return `
-        <section class="family-eval-home-card is-loading" aria-label="Indicador del trimestre escolar">
-          <div class="family-eval-home-top">
-            <div class="family-eval-home-title-wrap">
-              <span class="family-eval-home-icon">${familySvg('award', 22)}</span>
-              <div>
-                <span class="family-eval-home-eyebrow">Evaluaciones trimestrales</span>
-                <h3 class="family-eval-home-headline">Consultando periodo escolar actual…</h3>
-              </div>
-            </div>
-          </div>
-        </section>
+        <span class="family-trimester-discreet-pill is-loading" id="familyHomeTrimesterIndicator" aria-label="Consultando trimestre actual">
+          ${familySvg('calendarDays', 14)}
+          <span>Consultando trimestre…</span>
+        </span>
       `;
     }
 
     if (familyEvalState.error && !familyEvalState.data) {
       return `
-        <section class="family-eval-home-card is-error" aria-label="Indicador del trimestre escolar">
-          <div class="family-eval-home-top">
-            <div class="family-eval-home-title-wrap">
-              <span class="family-eval-home-icon is-warn">${familySvg('alertCircle', 22)}</span>
-              <div>
-                <span class="family-eval-home-eyebrow">Evaluaciones trimestrales</span>
-                <h3 class="family-eval-home-headline">No fue posible consultar el periodo actual</h3>
-                <p class="family-eval-home-sub">${escapeHtml(familyEvalState.error)}</p>
-              </div>
-            </div>
-            <button type="button" class="family-eval-home-cta" data-action="family-eval-retry">
-              ${familySvg('refreshCw', 16)} <span>Reintentar</span>
-            </button>
-          </div>
-        </section>
+        <button type="button" class="family-trimester-discreet-pill is-warn" id="familyHomeTrimesterIndicator" data-action="family-eval-retry" title="Reintentar consulta del trimestre actual">
+          ${familySvg('alertCircle', 14)}
+          <span>Reintentar calendario</span>
+        </button>
       `;
     }
 
     const d = familyEvalState.data;
     if (!d) return '';
 
-    const cycleLabel = d.school?.cycle || d.cicloEscolar || '2026-2027';
-    const currentTrim = Number(d.currentTrimester) || 1;
-    const trimesters = d.trimesters || {};
-    const curPeriod = trimesters[currentTrim] || d.periodsStatus?.[currentTrim] || {};
+    const isConfigured = (d.calendarConfigured !== false) && Number(d.currentTrimester) >= 1 && Number(d.currentTrimester) <= 3;
+    if (!isConfigured) {
+      return `
+        <span class="family-trimester-discreet-pill is-pending" id="familyHomeTrimesterIndicator" title="Calendario trimestral pendiente de configuración">
+          ${familySvg('calendarDays', 14)}
+          <span>Calendario pendiente</span>
+        </span>
+      `;
+    }
+
+    const currentTrim = Number(d.currentTrimester);
+    const badgeLabel = d.currentTrimesterBadge || `Trimestre ${currentTrim}`;
+    const curPeriod = d.trimesters?.[currentTrim] || d.periodsStatus?.[currentTrim] || {};
     const curStart = formatEvalPeriodDateShort(curPeriod.fechaInicio);
     const curEnd = formatEvalPeriodDateShort(curPeriod.fechaFin);
-    const curRange = (curStart && curEnd) ? `Del ${curStart} al ${curEnd}` : '';
-
-    const pillsHtml = [1, 2, 3].map(t => {
-      const info = trimesters[t] || d.periodsStatus?.[t] || {};
-      const st = info.periodStatus || 'proximamente';
-      const stLabel = info.periodStatusLabel || (st === 'en_curso' ? 'En curso' : (st === 'finalizado' ? 'Finalizado' : 'Próximamente'));
-      const dStart = formatEvalPeriodDateShort(info.fechaInicio);
-      const dEnd = formatEvalPeriodDateShort(info.fechaFin);
-      const dateText = (dStart && dEnd) ? `${dStart} – ${dEnd}` : 'Fechas por definir';
-      const isPublished = Boolean(info.published);
-      const pubText = isPublished ? 'Informe publicado' : 'Sin publicación';
-
-      return `
-        <button type="button"
-          class="family-eval-home-trim-item is-${escapeHtml(st)} ${t === currentTrim ? 'is-current' : ''}"
-          data-action="family-eval-go"
-          data-trimester="${t}">
-          <div class="family-eval-home-trim-row">
-            <strong>Trimestre ${t}</strong>
-            <span class="family-eval-period-badge is-${escapeHtml(st)}">${escapeHtml(stLabel)}</span>
-          </div>
-          <span class="family-eval-home-trim-dates">${escapeHtml(dateText)}</span>
-          <span class="family-eval-pub-micro ${isPublished ? 'is-published' : 'is-pending'}">${escapeHtml(pubText)}</span>
-        </button>
-      `;
-    }).join('');
+    const titleTooltip = (curStart && curEnd)
+      ? `${d.currentTrimesterHeadline || badgeLabel} (${curStart} – ${curEnd})`
+      : (d.currentTrimesterHeadline || badgeLabel);
 
     return `
-      <section class="family-eval-home-card" id="familyHomeTrimesterIndicator" aria-label="Indicador del trimestre actual">
-        <div class="family-eval-home-top">
-          <div class="family-eval-home-title-wrap">
-            <span class="family-eval-home-icon">${familySvg('award', 22)}</span>
-            <div>
-              <span class="family-eval-home-eyebrow">Ciclo escolar ${escapeHtml(cycleLabel)}${curRange ? ` · ${escapeHtml(curRange)}` : ''}</span>
-              <h3 class="family-eval-home-headline">${escapeHtml(d.currentTrimesterHeadline || `Estamos en el trimestre ${currentTrim}`)}</h3>
-            </div>
-          </div>
-          <button type="button" class="family-eval-home-cta" data-action="family-eval-go" data-trimester="${currentTrim}">
-            ${familySvg('fileText', 16)} <span>Ver evaluaciones</span>
-          </button>
-        </div>
-        <div class="family-eval-home-trimesters-grid">
-          ${pillsHtml}
-        </div>
-      </section>
+      <button type="button"
+        class="family-trimester-discreet-pill"
+        id="familyHomeTrimesterIndicator"
+        data-action="family-eval-go"
+        data-trimester="${currentTrim}"
+        title="${escapeHtml(titleTooltip)}"
+        aria-label="${escapeHtml(badgeLabel)} — ir a Calificaciones">
+        ${familySvg('award', 14)}
+        <span>${escapeHtml(badgeLabel)}</span>
+      </button>
     `;
   }
 
@@ -4694,7 +5011,7 @@ window.familyMessage = familyMessage;
       panel.id = 'familyNotificationsPanel';
       panel.className = 'family-notif-panel';
       panel.setAttribute('role', 'region');
-      panel.setAttribute('aria-label', 'Notificaciones de evaluaciones trimestrales');
+      panel.setAttribute('aria-label', 'Avisos de calificaciones trimestrales');
       portal.appendChild(panel);
     }
     panel.classList.remove('hidden-control');
@@ -4734,17 +5051,17 @@ window.familyMessage = familyMessage;
       : `
         <div class="family-notif-empty">
           ${familySvg('bell', 26)}
-          <p>No tienes notificaciones de evaluaciones trimestrales por el momento.</p>
+          <p>No tienes avisos de calificaciones trimestrales por el momento.</p>
         </div>
       `;
 
     panel.innerHTML = `
       <div class="family-notif-panel-head">
         <div>
-          <h4>Notificaciones</h4>
+          <h4>Avisos y notificaciones</h4>
           <span>${unread > 0 ? `${unread} sin leer` : 'Al día'}</span>
         </div>
-        <button type="button" class="family-notif-close-btn" data-action="family-close-notifications" aria-label="Cerrar notificaciones">✕</button>
+        <button type="button" class="family-notif-close-btn" data-action="family-close-notifications" aria-label="Cerrar avisos">✕</button>
       </div>
       <div class="family-notif-list">
         ${listHtml}
@@ -4985,7 +5302,8 @@ window.familyMessage = familyMessage;
 
     const student = data.activeStudent || familyPortalData?.student || {};
     const school = data.school || familyPortalData?.school || {};
-    const cycleLabel = school.cycle || data.cicloEscolar || '2026-2027';
+    const rawCycleLabel = String(school.cycle || data.cicloEscolar || '2026-2027').trim();
+    const cycleLabel = rawCycleLabel.replace(/^ciclo\s+escolar\s*/i, '').trim() || '2026-2027';
     const groupLabel = school.group || data.grupo || '4.º A';
     const trimData = (data.trimesters && data.trimesters[activeT]) ? data.trimesters[activeT] : null;
     const report = trimData && trimData.published ? trimData.report : null;
@@ -5159,34 +5477,41 @@ window.familyMessage = familyMessage;
           </div>
 
           <div class="family-eval-indicators-groups">
-            ${FAMILY_EVAL_SECTIONS.map(sec => {
-              const secIndicators = FAMILY_EVAL_INDICATORS.filter(ind => ind.categoria === sec.id);
-              return `
-                <div class="family-eval-ind-group">
-                  <div class="family-eval-ind-group-head">
-                    <h4>${escapeHtml(sec.title)}</h4>
-                    <span>${secIndicators.length} indicadores</span>
-                  </div>
-                  <ul class="family-eval-ind-list">
-                    ${secIndicators.map(ind => {
-                      const code = String(indicatorsMap[ind.id] || '').toUpperCase();
-                      const lv = FAMILY_EVAL_LEVELS[code] || null;
-                      return `
-                        <li class="family-eval-ind-row">
-                          <span class="family-eval-ind-name">
-                            <span class="family-eval-ind-num">${ind.numero}.</span>
-                            ${escapeHtml(ind.nombre)}
-                          </span>
-                          ${lv
-                            ? `<span class="family-eval-level-badge ${lv.cssClass}" aria-label="${escapeHtml(ind.nombre)}: ${lv.code} - ${escapeHtml(lv.label)}"><strong>${lv.code}</strong><span>${escapeHtml(lv.label)}</span></span>`
-                            : `<span class="family-eval-level-badge is-empty">Sin valoración</span>`}
-                        </li>
-                      `;
-                    }).join('')}
-                  </ul>
-                </div>
-              `;
-            }).join('')}
+            ${[
+              FAMILY_EVAL_SECTIONS.filter(sec => sec.id === 'academico' || sec.id === 'habitos'),
+              FAMILY_EVAL_SECTIONS.filter(sec => sec.id === 'conducta' || sec.id === 'asistencia')
+            ].map(colSections => `
+              <div class="family-eval-ind-col">
+                ${colSections.map(sec => {
+                  const secIndicators = FAMILY_EVAL_INDICATORS.filter(ind => ind.categoria === sec.id);
+                  return `
+                    <div class="family-eval-ind-group">
+                      <div class="family-eval-ind-group-head">
+                        <h4>${escapeHtml(sec.title)}</h4>
+                        <span>${secIndicators.length} indicadores</span>
+                      </div>
+                      <ul class="family-eval-ind-list">
+                        ${secIndicators.map(ind => {
+                          const code = String(indicatorsMap[ind.id] || '').toUpperCase();
+                          const lv = FAMILY_EVAL_LEVELS[code] || null;
+                          return `
+                            <li class="family-eval-ind-row">
+                              <span class="family-eval-ind-name">
+                                <span class="family-eval-ind-num">${ind.numero}.</span>
+                                ${escapeHtml(ind.nombre)}
+                              </span>
+                              ${lv
+                                ? `<span class="family-eval-level-badge ${lv.cssClass}" aria-label="${escapeHtml(ind.nombre)}: ${lv.code} - ${escapeHtml(lv.label)}"><strong>${lv.code}</strong><span>${escapeHtml(lv.label)}</span></span>`
+                                : `<span class="family-eval-level-badge is-empty">Sin valoración</span>`}
+                            </li>
+                          `;
+                        }).join('')}
+                      </ul>
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            `).join('')}
           </div>
         </section>
 
@@ -5222,17 +5547,21 @@ window.familyMessage = familyMessage;
     }
 
     const annualHtml = renderFamilyAnnualComparisonHtml(data.annualComparison, cycleLabel);
+    const calendarNoticeHtml = (data.calendarConfigured === false)
+      ? `<div class="family-eval-calendar-notice" role="status">${familySvg('calendarDays', 16)}<span>Calendario trimestral pendiente de configuración.</span></div>`
+      : '';
 
     host.innerHTML = `
       <div class="family-eval-container">
         <div class="family-eval-page-header">
           <div>
-            <h2>Evaluaciones trimestrales</h2>
-            <p>Consulta los informes oficiales publicados por trimestre · Ciclo escolar ${escapeHtml(cycleLabel)}</p>
+            <h2>Calificaciones</h2>
+            <p>Consulta los informes trimestrales oficiales publicados · Ciclo escolar ${escapeHtml(cycleLabel)}</p>
           </div>
           ${familyEvalState.error ? `<span class="family-eval-inline-warn">${escapeHtml(familyEvalState.error)}</span>` : ''}
         </div>
 
+        ${calendarNoticeHtml}
         ${trimesterSelectorHtml}
         ${bodyHtml}
         ${annualHtml}

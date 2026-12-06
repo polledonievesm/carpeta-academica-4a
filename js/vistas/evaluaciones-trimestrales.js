@@ -256,6 +256,13 @@
  *       servicio 'EvalClosureEngine.publishGroup' (invocando 'publishTrimesterGroup' con idempotencia y transición
  *       CERRADO -> PUBLICADO únicamente tras confirmación real del servidor), metadatos de versión/fecha/usuario
  *       publicados, prevención de envíos duplicados y soporte de nueva publicación grupal tras correcciones.
+ *   - 06/12/2026 (Modificación funcional — Etapa 8.3 Corrección de Fechas Institucionales):
+ *     * 'buildTrimesterBundle' envía 'fechaInicio'/'fechaFin' (conservando compatibilidad con 'inicio'/'fin')
+ *       y el mapa validado 'periodosFechas' (T1, T2, T3) desde «Criterios y periodos» para mantener sincronizados
+ *       'EvalConfig' y 'PeriodosEvaluacion' sin sobrescribir fechas válidas con cadenas vacías.
+ *     * 'hydrateTrimesterBundleFromServer' hidrata 'fechaInicio'/'fechaFin' y 'bundle.periodosInstitucionales'
+ *       sin destruir borradores locales pendientes ni sobrescribir fechas válidas con valores vacíos.
+ *     * 'validatePeriods' valida fechas calendario reales (rechazando fechas inexistentes y rangos superpuestos).
  * ============================================================================
  */
 
@@ -3193,11 +3200,30 @@
           if (bundle.config.ajustesAdmin && typeof bundle.config.ajustesAdmin === 'object') {
             evalState.config.ajustesAdmin = Object.assign({}, evalState.config.ajustesAdmin || {}, bundle.config.ajustesAdmin);
           }
+          // Etapa 8.3: Hidratar fechas institucionales válidas sin sobrescribir con cadenas vacías ni destruir cambios locales sin guardar
+          const srvStart = normalizeIsoDate(bundle.config.fechaInicio || bundle.config.inicio);
+          const srvEnd = normalizeIsoDate(bundle.config.fechaFin || bundle.config.fin);
+          if (!evalState.hasUnsavedChanges && evalState.config?.periodos?.[t]) {
+            if (srvStart) evalState.config.periodos[t].inicio = srvStart;
+            if (srvEnd) evalState.config.periodos[t].fin = srvEnd;
+          }
           if (bundle.config.estadoPeriodo === 'publicado' && evalState.config?.periodos?.[t]) {
             evalState.config.periodos[t].estado = 'published';
           } else if (bundle.config.estadoPeriodo === 'cerrado' && evalState.config?.periodos?.[t]) {
             evalState.config.periodos[t].estado = 'completed';
           }
+        }
+
+        // Etapa 8.3: Hidratar calendario institucional completo (T1, T2, T3) desde el servidor si no hay cambios locales pendientes
+        if (!evalState.hasUnsavedChanges && bundle.periodosInstitucionales?.periods && evalState.config?.periodos) {
+          [1, 2, 3].forEach(pNum => {
+            const pSrv = bundle.periodosInstitucionales.periods[pNum];
+            if (!pSrv || !evalState.config.periodos[pNum]) return;
+            const pS = normalizeIsoDate(pSrv.fechaInicio);
+            const pE = normalizeIsoDate(pSrv.fechaFin);
+            if (pS) evalState.config.periodos[pNum].inicio = pS;
+            if (pE) evalState.config.periodos[pNum].fin = pE;
+          });
         }
 
         // 5.1. Hidratar metadatos de publicación grupal vigente (Etapa 7C) e historial
@@ -5757,47 +5783,60 @@
     const p2 = evalState.config.periodos[2];
     const p3 = evalState.config.periodos[3];
 
-    const alertBox = document.getElementById('evalDateValidationAlert');
-    if (!alertBox) return true;
+    const isValidRealIsoDate = (iso) => {
+      const m = String(iso || '').trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+      if (!m) return false;
+      const y = Number(m[1]), mo = Number(m[2]), d = Number(m[3]);
+      const dt = new Date(Date.UTC(y, mo - 1, d, 12, 0, 0));
+      return !isNaN(dt.getTime()) && dt.getUTCFullYear() === y && (dt.getUTCMonth() + 1) === mo && dt.getUTCDate() === d;
+    };
 
-    if (!p1.inicio || !p1.fin || !p2.inicio || !p2.fin || !p3.inicio || !p3.fin) {
-      alertBox.className = 'eval-validation-alert danger';
-      alertBox.textContent = '⚠️ Todas las fechas de inicio y finalización de los trimestres son obligatorias.';
+    const alertBox = document.getElementById('evalDateValidationAlert');
+    const setAlert = (type, text) => {
+      if (alertBox) {
+        alertBox.className = `eval-validation-alert ${type}`;
+        alertBox.textContent = text;
+      }
+    };
+
+    if (!p1?.inicio || !p1?.fin || !p2?.inicio || !p2?.fin || !p3?.inicio || !p3?.fin) {
+      setAlert('danger', '⚠️ Todas las fechas de inicio y finalización de los trimestres son obligatorias.');
+      return false;
+    }
+
+    if (!isValidRealIsoDate(p1.inicio) || !isValidRealIsoDate(p1.fin) ||
+        !isValidRealIsoDate(p2.inicio) || !isValidRealIsoDate(p2.fin) ||
+        !isValidRealIsoDate(p3.inicio) || !isValidRealIsoDate(p3.fin)) {
+      setAlert('danger', '⚠️ Se detectó una fecha inválida en la configuración de los trimestres.');
       return false;
     }
 
     if (p1.inicio > p1.fin) {
-      alertBox.className = 'eval-validation-alert danger';
-      alertBox.textContent = '⚠️ En el 1.er Trimestre la fecha de inicio no puede ser posterior a la de finalización.';
+      setAlert('danger', '⚠️ En el 1.er Trimestre la fecha de inicio no puede ser posterior a la de finalización.');
       return false;
     }
 
     if (p2.inicio > p2.fin) {
-      alertBox.className = 'eval-validation-alert danger';
-      alertBox.textContent = '⚠️ En el 2.º Trimestre la fecha de inicio no puede ser posterior a la de finalización.';
+      setAlert('danger', '⚠️ En el 2.º Trimestre la fecha de inicio no puede ser posterior a la de finalización.');
       return false;
     }
 
     if (p3.inicio > p3.fin) {
-      alertBox.className = 'eval-validation-alert danger';
-      alertBox.textContent = '⚠️ En el 3.er Trimestre la fecha de inicio no puede ser posterior a la de finalización.';
+      setAlert('danger', '⚠️ En el 3.er Trimestre la fecha de inicio no puede ser posterior a la de finalización.');
       return false;
     }
 
     if (p1.fin >= p2.inicio) {
-      alertBox.className = 'eval-validation-alert danger';
-      alertBox.textContent = `⚠️ Superposición detectada: El 1.er Trimestre finaliza el ${p1.fin} y el 2.º Trimestre inicia el ${p2.inicio}.`;
+      setAlert('danger', `⚠️ Superposición detectada: El 1.er Trimestre finaliza el ${p1.fin} y el 2.º Trimestre inicia el ${p2.inicio}.`);
       return false;
     }
 
     if (p2.fin >= p3.inicio) {
-      alertBox.className = 'eval-validation-alert danger';
-      alertBox.textContent = `⚠️ Superposición detectada: El 2.º Trimestre finaliza el ${p2.fin} y el 3.er Trimestre inicia el ${p3.inicio}.`;
+      setAlert('danger', `⚠️ Superposición detectada: El 2.º Trimestre finaliza el ${p2.fin} y el 3.er Trimestre inicia el ${p3.inicio}.`);
       return false;
     }
 
-    alertBox.className = 'eval-validation-alert success';
-    alertBox.textContent = '✓ Las fechas respetan el orden cronológico escolar y no presentan superposición de periodos.';
+    setAlert('success', '✓ Las fechas respetan el orden cronológico escolar y no presentan superposición de periodos.');
     return true;
   }
 
@@ -11766,9 +11805,23 @@
       };
       // En periodos cerrados/publicados no enviar config general para respetar el bloqueo institucional
       if (!isPeriodLocked) {
+        const curStart = normalizeIsoDate(cfg.periodos?.[t]?.inicio) || '';
+        const curEnd = normalizeIsoDate(cfg.periodos?.[t]?.fin) || '';
+        const periodosFechas = {};
+        if (validatePeriods()) {
+          [1, 2, 3].forEach(pNum => {
+            const pS = normalizeIsoDate(cfg.periodos?.[pNum]?.inicio) || '';
+            const pE = normalizeIsoDate(cfg.periodos?.[pNum]?.fin) || '';
+            if (pS || pE) {
+              periodosFechas[pNum] = { fechaInicio: pS, fechaFin: pE };
+            }
+          });
+        }
         payloadOut.config = {
-          inicio: cfg.periodos?.[t]?.inicio || '',
-          fin: cfg.periodos?.[t]?.fin || '',
+          fechaInicio: curStart,
+          fechaFin: curEnd,
+          inicio: curStart,
+          fin: curEnd,
           estado: cfg.periodos?.[t]?.estado || 'in-progress',
           ponderaciones: cfg.porcentajes?.[t] || {},
           valoresTareas: cfg.valoresTareas || {},
@@ -11776,6 +11829,9 @@
           valoresParticipacion: cfg.valoresParticipacion || {},
           ajustesAdmin: {}
         };
+        if (Object.keys(periodosFechas).length > 0) {
+          payloadOut.config.periodosFechas = periodosFechas;
+        }
       }
       return payloadOut;
     },

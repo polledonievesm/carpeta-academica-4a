@@ -150,3 +150,63 @@ Antes de preparar o ejecutar cualquier commit, integración de rama o despliegue
 10. Diferenciar las pruebas simuladas de las pruebas realizadas mediante la cuenta técnica autenticada.
 11. Mantener la compatibilidad de esta cuenta en futuras versiones del sistema.
 12. No incorporar mecanismos de acceso automático ni contraseñas predeterminadas.
+
+---
+
+## 9. PRINCIPIO PERMANENTE DE DISEÑO ADAPTATIVO DE CARPETA ACADÉMICA
+**Fecha de formalización:** 06/12/2026  
+**Alcance:** Obligatorio para todas las funcionalidades actuales y futuras de Carpeta Académica, tanto en el sistema docente como en el Portal Familiar.
+
+> **No se trata simplemente de reducir el tamaño de la página para el celular, sino de reorganizar los elementos según el dispositivo, sin perder información ni obligar al usuario a desplazarse horizontalmente.**
+
+### Reglas permanentes
+1. Aprovechar el espacio disponible de cada pantalla.
+2. Reorganizar los componentes según el dispositivo.
+3. Mantener la información completa y legible.
+4. Evitar espacios vacíos innecesarios.
+5. Evitar textos excesivamente pequeños.
+6. Priorizar los controles de uso frecuente.
+7. Facilitar la navegación y la interacción táctil.
+8. Mantener la identidad visual institucional.
+9. Conservar las funcionalidades en todos los dispositivos.
+10. Evitar desplazamientos horizontales de la página.
+11. Adaptar las tablas, tarjetas, formularios y menús según el espacio disponible.
+12. Verificar el funcionamiento en orientación vertical y horizontal.
+13. Evitar elementos excesivamente grandes que ocupen espacio sin aportar utilidad.
+14. Evitar la repetición de información.
+15. Mantener una jerarquía visual clara.
+16. Reutilizar componentes y estilos compartidos.
+17. Evitar crear versiones independientes del sistema para cada dispositivo.
+18. Mantener controles táctiles principales de al menos 44 píxeles.
+19. No ocultar información importante únicamente para que el contenido quepa en una pantalla pequeña.
+20. Adaptar la distribución sin alterar los resultados ni el funcionamiento de los procesos.
+
+### Computadora
+- Aprovechar el espacio horizontal.
+- Mostrar tablas completas cuando el espacio lo permita.
+- Distribuir información en columnas equilibradas.
+- Facilitar la navegación con teclado y ratón.
+- Evitar componentes excesivamente anchos o altos.
+- Reducir desplazamientos verticales innecesarios.
+
+### Tableta
+- Adaptar la distribución al espacio disponible.
+- Aprovechar las orientaciones vertical y horizontal.
+- Utilizar columnas cuando favorezcan la lectura.
+- Facilitar la interacción táctil.
+- Evitar que los controles queden demasiado juntos.
+
+### Celular
+- Reorganizar la información según la prioridad de consulta.
+- Utilizar distribuciones verticales y componentes compactos.
+- Adaptar las tablas a formatos legibles sin perder datos.
+- Evitar desplazamientos horizontales de toda la página.
+- Facilitar el uso con los dedos.
+- Evitar encabezados excesivamente grandes.
+- Mantener visibles y accesibles los controles importantes.
+- Evitar que botones, menús o textos queden cortados.
+- No limitarse a reducir el tamaño de fuentes y componentes.
+
+Cuando una herramienta especializada del sistema docente requiera una matriz amplia, conservar sus funcionalidades y utilizar soluciones adaptativas específicas, evitando que el desplazamiento horizontal afecte a toda la página.
+
+**Un mismo sistema, una misma información, una experiencia adaptada a cada dispositivo.**

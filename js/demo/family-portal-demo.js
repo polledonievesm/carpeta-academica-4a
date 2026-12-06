@@ -321,8 +321,8 @@
           {
             id: 'NOTIF_EVAL_2026-2027_4A_T1_DEMO-001_V1',
             tipo: 'publicacion',
-            titulo: 'Evaluaciones del primer trimestre disponibles',
-            mensaje: 'Ya puedes consultar el informe de evaluación de tu hijo en la sección Evaluaciones',
+            titulo: 'Calificaciones del primer trimestre disponibles',
+            mensaje: 'Ya puedes consultar el informe trimestral de tu hijo en la sección Calificaciones',
             fechaHora: '2026-11-28T18:30:00Z',
             alumnoId: fixture.student.id,
             alumnoNombre: fixture.student.name,
@@ -342,7 +342,11 @@
             authorizedStudents: [{ id: fixture.student.id, name: fixture.student.name, numeroLista: 1, group: fixture.school.group, cycle: fixture.school.cycle }],
             activeStudent: { id: fixture.student.id, name: fixture.student.name, numeroLista: 1, group: fixture.school.group, cycle: fixture.school.cycle },
             todayCancun: '2026-12-06',
+            calendarConfigured: true,
+            calendarConsistent: true,
+            calendarWarnings: [],
             currentTrimester: 2,
+            currentTrimesterBadge: 'Trimestre 2',
             currentTrimesterHeadline: 'Estamos en el segundo trimestre',
             periodsStatus: {
               1: { trimestre: 1, nombre: 'Trimestre 1', ordinal: 'primer', fechaInicio: '2026-08-31', fechaFin: '2026-11-27', periodStatus: 'finalizado', periodStatusLabel: 'Finalizado' },
