@@ -58,6 +58,16 @@
  *       «Entregada tarde» y «No entregada»), actividades escolares, cero calificaciones provisionales y reporte
  *       semanal 100% consistente con el periodo consultado.
  *     * Reorganización en dos columnas balanceadas (1–13 y 14–23) de Desempeño integral para eliminar espacios
+ *   - 06/12/2026 (Modificación funcional y documental — Etapa 8.4.B Reorganización Visual del Portal Familiar):
+ *     * Reorganización interna de la pestaña «Calificaciones» en 4 apartados independientes (Calificaciones,
+ *       Desempeño integral, Mensajes del docente y Resumen anual) con navegación lateral en escritorio/tableta
+ *       horizontal y cuadrícula compacta 2x2 en tableta vertical/celular, reutilizando datos en memoria (0 peticiones).
+ *     * Incorporación de 4 selectores internos de categoría en Desempeño integral (4, 9, 8 y 2 indicadores) para
+ *       eliminar espacios vacíos y mostrar exclusivamente la categoría activa con semáforo accesible color+texto.
+ *     * Encabezado de informe publicado compactado sin repetir datos ya visibles en la barra superior; tarjetas
+ *       compactas para trimestres sin publicación manteniendo acceso directo a Resumen anual.
+ *     * Corrección de etiquetas prematuras «Falta información» en Datos familiares durante la carga del servidor
+ *       (mostrando «Cargando…» o «Sin verificar») y agrupación visual de cada persona autorizada en ficha propia.
  *       vacíos verticales innecesarios y actualización de avisos y notificaciones hacia «Calificaciones».
  * ============================================================================
  */
@@ -3232,6 +3242,34 @@ window.familyMessage = familyMessage;
     }
   }
 
+  /**
+   * TÍTULO: Renderizado de la pestaña «Datos familiares» con agrupación y estado real de carga
+   * NOMBRE TÉCNICO: renderModernProfileAccordion
+   * FECHA DE CREACIÓN: Fecha de creación no registrada (Portal Familiar moderno).
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 06/12/2026
+   *
+   * QUÉ HACE:
+   *   Renderiza las 6 categorías del directorio familiar (Alumno, Tutor principal, Tutor secundario,
+   *   Contacto de emergencia, Domicilio familiar y Personas autorizadas) en distribución maestro-detalle
+   *   (>= 900px) y acordeón compacto (< 900px), agrupando visualmente a cada persona autorizada y
+   *   mostrando estado real «Cargando…» o «Sin verificar» mientras el servidor responde o falla.
+   *
+   * PARA QUÉ SIRVE:
+   *   Permitir a las familias consultar y actualizar sus datos de contacto sin avisos prematuros de
+   *   información faltante ni espacios blancos innecesarios.
+   *
+   * POR QUÉ SE MODIFICÓ:
+   *   Cumplir la Sección 19 de la Etapa 8.4.B (compactación, agrupación de personas autorizadas y
+   *   eliminación de etiquetas prematuras «Falta información» durante la carga).
+   *
+   * PARÁMETROS: Ninguno.
+   * RESULTADO: {void}
+   * DEPENDENCIAS: familyPortalData, familyProfileLoading, familyProfileLoadError, familySvg, getSafePhone.
+   * HISTORIAL DE MODIFICACIONES:
+   *   - Fecha no registrada: Implementación base maestro-detalle y acordeón.
+   *   - 06/12/2026 (Modificación funcional — Etapa 8.4.B): Estado veraz «Cargando…» / «Sin verificar»
+   *     durante la carga y agrupación en fichas independientes para Persona autorizada 1 y 2.
+   */
   function renderModernProfileAccordion() {
     const host = $('#familyProfile');
     if (!host || !familyPortalData) return;
@@ -3240,6 +3278,74 @@ window.familyMessage = familyMessage;
     const tutor = familyPortalData.profile || familyPortalData.tutor || {};
     const contacts = familyPortalData.contacts || [];
     const school = familyPortalData.school || {};
+    const isProfileLoadingState = Boolean(
+      familyProfileLoading || (!window.__familyDemoActive && !familyPortalData.profile && !familyProfileLoadError)
+    );
+
+    const getSectionStatusBadge = (sec) => {
+      if (isProfileLoadingState) {
+        return { css: 'loading', label: 'Cargando…' };
+      }
+      if (familyProfileLoadError) {
+        return { css: 'warn', label: 'Sin verificar' };
+      }
+      return sec.isComplete
+        ? { css: 'complete', label: 'Completo' }
+        : { css: 'incomplete', label: 'Falta información' };
+    };
+
+    const renderProfileFieldsView = (sec, isMobile = false) => {
+      if (sec.id === 5) {
+        const p1Fields = sec.fields.slice(0, 3);
+        const p2Fields = sec.fields.slice(3, 6);
+        const groups = [
+          { title: 'Persona autorizada 1', fields: p1Fields },
+          { title: 'Persona autorizada 2', fields: p2Fields }
+        ];
+        return `
+          <div class="family-auth-persons-grid ${isMobile ? 'is-mobile' : ''}">
+            ${groups.map(grp => `
+              <section class="family-auth-person-card" aria-label="${escapeHtml(grp.title)}">
+                <h4 class="family-auth-person-title">${escapeHtml(grp.title)}</h4>
+                <div class="family-auth-person-fields">
+                  ${grp.fields.map(f => {
+                    const shortLabel = String(f.label || '').replace(/^Persona autorizada \d+\s*-\s*/i, '');
+                    return `
+                      <div class="family-detail-item">
+                        <span class="family-detail-item-label">${escapeHtml(shortLabel)}</span>
+                        <strong class="family-detail-item-val">${escapeHtml(f.val || '—')}</strong>
+                      </div>
+                    `;
+                  }).join('')}
+                </div>
+              </section>
+            `).join('')}
+          </div>
+        `;
+      }
+      if (isMobile) {
+        return `
+          <div class="family-mob-view-list">
+            ${sec.fields.map(f => `
+              <div class="family-mob-view-row">
+                <span class="family-mob-label">${escapeHtml(f.label)}</span>
+                <strong class="family-mob-val">${escapeHtml(f.val || '—')}</strong>
+              </div>
+            `).join('')}
+          </div>
+        `;
+      }
+      return `
+        <div class="family-detail-view-grid">
+          ${sec.fields.map(f => `
+            <div class="family-detail-item">
+              <span class="family-detail-item-label">${escapeHtml(f.label)}</span>
+              <strong class="family-detail-item-val">${escapeHtml(f.val || '—')}</strong>
+            </div>
+          `).join('')}
+        </div>
+      `;
+    };
 
     // 1. Alumno
     // Prioridad segura: student.name || tutor.alumnoNombreCompleto || 'Información no disponible'
@@ -3389,31 +3495,33 @@ window.familyMessage = familyMessage;
     ];
 
     const activeSec = sections.find(s => s.id === familyProfileActiveSection) || sections[0];
+    const activeStatusBadge = getSectionStatusBadge(activeSec);
     const isEditing = (familyProfileEditingSection === activeSec.id);
 
     host.innerHTML = `
-      <div class="family-section-title-wrap" style="max-width: 1280px; margin: 0 auto 16px;">
+      <div class="family-section-title-wrap family-profile-title-wrap">
         <h2 class="family-section-main-title">Información y Directorio Familiar</h2>
         <p class="family-section-subtitle">Datos oficiales de contacto, emergencias y personas autorizadas para recoger al alumno.</p>
       </div>
 
-      ${familyProfileLoading ? `
-        <div class="family-info-note" style="max-width: 1280px; margin: 0 auto 16px; background: #f0fdfa; border-color: #0d9488; color: #0f766e;">
+      ${isProfileLoadingState ? `
+        <div class="family-info-note family-profile-load-banner" role="status" aria-live="polite">
           <b>Cargando información…</b> Consultando los datos familiares oficiales en el servidor escolar.
         </div>
       ` : ''}
       ${familyProfileLoadError ? `
-        <div class="family-info-note" style="max-width: 1280px; margin: 0 auto 16px; background: #fef2f2; border-color: #ef4444; color: #b91c1c;">
+        <div class="family-info-note family-profile-error-banner" role="alert">
           <b>Error:</b> ${escapeHtml(familyProfileLoadError)}. <button type="button" class="btn small" data-action="family-profile-retry" style="margin-left: 8px;">Reintentar</button>
         </div>
       ` : ''}
 
       <!-- DISEÑO 1: COMPUTADORA DESDE 900px (MAESTRO-DETALLE UNIFICADO) -->
       <div class="family-master-detail-layout">
-        <!-- Columna Izquierda: Menú de secciones (~290px) -->
+        <!-- Columna Izquierda: Menú de secciones -->
         <nav class="family-master-nav" role="tablist" aria-label="Secciones del directorio familiar">
           ${sections.map(sec => {
             const isSelected = (sec.id === familyProfileActiveSection);
+            const stBadge = getSectionStatusBadge(sec);
             return `
               <button type="button"
                 role="tab"
@@ -3423,11 +3531,11 @@ window.familyMessage = familyMessage;
                 class="family-master-nav-item ${isSelected ? 'active' : ''}"
                 data-action="family-profile-select-section"
                 data-section="${sec.id}">
-                <span class="family-master-icon-wrap">${familySvg(sec.iconKey, 24)}</span>
+                <span class="family-master-icon-wrap">${familySvg(sec.iconKey, 20)}</span>
                 <div class="family-master-text-group">
                   <span class="family-master-title">${escapeHtml(sec.title)}</span>
-                  <span class="family-status-badge-mini ${sec.isComplete ? 'complete' : 'incomplete'}">
-                    ${sec.isComplete ? 'Completo' : 'Falta información'}
+                  <span class="family-status-badge-mini ${stBadge.css}">
+                    ${escapeHtml(stBadge.label)}
                   </span>
                 </div>
               </button>
@@ -3439,12 +3547,12 @@ window.familyMessage = familyMessage;
         <div class="family-detail-panel" id="family-panel-${activeSec.id}" role="tabpanel" aria-labelledby="family-tab-${activeSec.id}">
           <div class="family-detail-head">
             <div class="family-detail-head-left">
-              <span class="family-detail-head-icon-wrap">${familySvg(activeSec.iconKey, 24)}</span>
+              <span class="family-detail-head-icon-wrap">${familySvg(activeSec.iconKey, 20)}</span>
               <div class="family-detail-title-group">
                 <div class="family-detail-title-row">
                   <h3>${escapeHtml(activeSec.title)}</h3>
-                  <span class="family-status-badge-mini ${activeSec.isComplete ? 'complete' : 'incomplete'}">
-                    ${activeSec.isComplete ? 'Completo' : 'Falta información'}
+                  <span class="family-status-badge-mini ${activeStatusBadge.css}">
+                    ${escapeHtml(activeStatusBadge.label)}
                   </span>
                 </div>
                 <p class="family-detail-note">${escapeHtml(activeSec.note)}</p>
@@ -3472,24 +3580,16 @@ window.familyMessage = familyMessage;
                 <button type="button" class="family-btn-solid-teal" data-action="family-profile-save" data-section="${activeSec.id}">Guardar información</button>
               </div>
             </form>
-          ` : `
-            <div class="family-detail-view-grid">
-              ${activeSec.fields.map(f => `
-                <div class="family-detail-item">
-                  <span class="family-detail-item-label">${escapeHtml(f.label)}</span>
-                  <strong class="family-detail-item-val">${escapeHtml(f.val || '—')}</strong>
-                </div>
-              `).join('')}
-            </div>
-          `}
+          ` : renderProfileFieldsView(activeSec, false)}
         </div>
       </div>
 
-      <!-- DISEÑO 2: TELÉFONO POR DEBAJO DE 900px (ACORDEÓN COMPACTO) -->
+      <!-- DISEÑO 2: TABLETA VERTICAL Y CELULAR (< 900px — ACORDEÓN COMPACTO) -->
       <div class="family-mobile-accordion-list">
         ${sections.map(sec => {
           const isOpen = (familyProfileMobileOpenSection === sec.id);
           const isMobileEditing = (familyProfileEditingSection === sec.id);
+          const stBadge = getSectionStatusBadge(sec);
 
           return `
             <article class="family-mob-acc-item ${isOpen ? 'open' : ''}">
@@ -3500,11 +3600,11 @@ window.familyMessage = familyMessage;
                 aria-expanded="${isOpen ? 'true' : 'false'}"
                 aria-controls="family-mob-body-${sec.id}">
                 <div class="family-mob-acc-header-left">
-                  <span class="family-master-icon-wrap">${familySvg(sec.iconKey, 24)}</span>
+                  <span class="family-master-icon-wrap">${familySvg(sec.iconKey, 20)}</span>
                   <div class="family-master-text-group">
                     <span class="family-master-title">${escapeHtml(sec.title)}</span>
-                    <span class="family-status-badge-mini ${sec.isComplete ? 'complete' : 'incomplete'}">
-                      ${sec.isComplete ? 'Completo' : 'Falta información'}
+                    <span class="family-status-badge-mini ${stBadge.css}">
+                      ${escapeHtml(stBadge.label)}
                     </span>
                   </div>
                 </div>
@@ -3530,17 +3630,10 @@ window.familyMessage = familyMessage;
                       </div>
                     </form>
                   ` : `
-                    <div class="family-mob-view-list">
-                      ${sec.fields.map(f => `
-                        <div class="family-mob-view-row">
-                          <span class="family-mob-label">${escapeHtml(f.label)}</span>
-                          <strong class="family-mob-val">${escapeHtml(f.val || '—')}</strong>
-                        </div>
-                      `).join('')}
-                    </div>
+                    ${renderProfileFieldsView(sec, true)}
                     ${sec.canEdit ? `
-                      <div style="margin-top: 16px;">
-                        <button type="button" class="family-btn-solid-teal" style="width: 100%; min-height: 44px; font-size: 15px; font-weight: 600; justify-content: center;" data-action="family-profile-edit" data-section="${sec.id}">
+                      <div style="margin-top: 12px;">
+                        <button type="button" class="family-btn-solid-teal" style="width: 100%; min-height: 44px; font-size: 14.5px; font-weight: 600; justify-content: center;" data-action="family-profile-edit" data-section="${sec.id}">
                           ${familySvg('edit', 16)} <span>Editar</span>
                         </button>
                       </div>
@@ -4678,6 +4771,8 @@ window.familyMessage = familyMessage;
     data: null,
     selectedTrimester: null,
     selectedStudentId: '',
+    activeSubSection: 'calificaciones',
+    activeIndicatorCategory: 'academico',
     notificationsOpen: false,
     downloadingPdf: false
   };
@@ -4690,8 +4785,8 @@ window.familyMessage = familyMessage;
    *
    * QUÉ HACE:
    *   Invalida peticiones en vuelo incrementando requestSeq, limpia los informes, notificaciones
-   *   y selecciones en memoria y vacía los contenedores DOM asociados para impedir cualquier fuga
-   *   al cerrar sesión o cambiar de usuario.
+   *   y selecciones en memoria (incluyendo apartado interno y categoría de indicadores) y vacía
+   *   los contenedores DOM asociados para impedir cualquier fuga al cerrar sesión o cambiar de usuario.
    *
    * PARA QUÉ SIRVE:
    *   Garantizar aislamiento estricto entre sesiones familiares (Sección 13, Prueba 25).
@@ -4704,6 +4799,7 @@ window.familyMessage = familyMessage;
    * DEPENDENCIAS: familyEvalState.
    * HISTORIAL DE MODIFICACIONES:
    *   - 06/12/2026 (Modificación funcional — Etapa 8): Creación inicial.
+   *   - 06/12/2026 (Modificación funcional — Etapa 8.4.B): Restablecimiento de activeSubSection y activeIndicatorCategory.
    */
   function resetFamilyEvaluationsState() {
     familyEvalState.requestSeq += 1;
@@ -4713,6 +4809,8 @@ window.familyMessage = familyMessage;
     familyEvalState.data = null;
     familyEvalState.selectedTrimester = null;
     familyEvalState.selectedStudentId = '';
+    familyEvalState.activeSubSection = 'calificaciones';
+    familyEvalState.activeIndicatorCategory = 'academico';
     familyEvalState.notificationsOpen = false;
     familyEvalState.downloadingPdf = false;
     const evalHost = document.getElementById('familyEvaluaciones');
@@ -5220,35 +5318,40 @@ window.familyMessage = familyMessage;
   }
 
   /**
-   * TÍTULO: Renderizado principal de la nueva pestaña «Evaluaciones» (Secciones 4 a 8)
+   * TÍTULO: Renderizado principal de la pestaña «Calificaciones» organizada en 4 apartados internos (Etapa 8.4.B)
    * NOMBRE TÉCNICO: renderModernEvaluaciones
    * FECHA DE CREACIÓN: 06/12/2026
    * FECHA DE ÚLTIMA MODIFICACIÓN: 06/12/2026
    *
    * QUÉ HACE:
-   *   Construye la vista completa de Evaluaciones Trimestrales para el tutor:
-   *   - Selector de Trimestre 1, Trimestre 2 y Trimestre 3 con indicación de informes disponibles.
-   *   - Mensajes exactos cuando un trimestre está finalizado sin publicación, en curso sin
-   *     publicación o todavía no iniciado (jamás muestra ceros ni datos ficticios).
-   *   - Informe publicado: datos autorizados del alumno, fecha/versión de publicación, botón
-   *     «Descargar informe», 4 calificaciones oficiales + promedio general destacado, 23 indicadores
-   *     en 4 secciones con semáforo accesible y leyenda visible, y 3 mensajes íntegros del docente.
-   *   - Tabla comparativa «Resumen del ciclo escolar».
+   *   Construye la vista de Calificaciones del Portal Familiar organizada mediante 4 apartados internos
+   *   (1. Calificaciones, 2. Desempeño integral con 4 categorías, 3. Mensajes del docente, 4. Resumen anual):
+   *   - Navegación lateral izquierda en escritorio y tableta horizontal (>= 900px) y cuadrícula compacta
+   *     de 2 columnas en tableta vertical y celular (< 900px).
+   *   - Muestra únicamente el apartado activo reutilizando los datos en memoria (0 consultas al servidor)
+   *     y conservando el trimestre seleccionado ante cambios de apartado u orientación.
+   *   - Selector compacto de Trimestre 1, 2 y 3 con estados dinámicos y fechas institucionales de v46.
+   *   - Encabezado de informe publicado compactado sin duplicar nombre del alumno, grado/grupo ni ciclo ya visibles.
+   *   - Trimestres sin publicación en tarjeta compacta con acceso directo a Resumen anual y al trimestre publicado.
    *
    * PARA QUÉ SIRVE:
-   *   Permitir a los tutores consultar exclusivamente la información oficial publicada de sus hijos.
+   *   Eliminar el desplazamiento vertical excesivo y ofrecer una consulta clara y adaptable en cualquier dispositivo.
    *
-   * POR QUÉ SE CREÓ:
-   *   Cumplir las Secciones 4, 5, 6, 7, 8, 9 y 14 de la Etapa 8.
+   * POR QUÉ SE MODIFICÓ:
+   *   Cumplir las Secciones 11 a 18 de la Etapa 8.4.B aprobadas por el propietario.
    *
    * PARÁMETROS: Ninguno.
    * RESULTADO: {void}
    * DEPENDENCIAS:
    *   familyEvalState, FAMILY_EVAL_FIELDS, FAMILY_EVAL_SECTIONS, FAMILY_EVAL_INDICATORS,
-   *   FAMILY_EVAL_LEVELS, renderFamilyAnnualComparisonHtml, formatCancunDateTime, familySvg.
+   *   FAMILY_EVAL_LEVELS, FAMILY_EVAL_DISCLAIMER, renderFamilyAnnualComparisonHtml,
+   *   formatCancunDateTime, formatEvalPeriodDateShort, familySvg.
    *
    * HISTORIAL DE MODIFICACIONES:
-   *   - 06/12/2026 (Modificación funcional — Etapa 8): Creación inicial.
+   *   - 06/12/2026 (Modificación funcional — Etapa 8): Creación inicial de vista de Evaluaciones.
+   *   - 06/12/2026 (Modificación funcional — Etapa 8.3): Renombrado a «Calificaciones» y balanceo inicial.
+   *   - 06/12/2026 (Modificación funcional — Etapa 8.4.B): Reorganización en 4 apartados internos,
+   *     4 selectores de categoría en Desempeño integral, encabezado deduplicado y tarjeta compacta sin publicación.
    */
   function renderModernEvaluaciones() {
     const host = $('#familyEvaluaciones');
@@ -5259,7 +5362,7 @@ window.familyMessage = familyMessage;
       host.innerHTML = `
         <div class="family-eval-state-box">
           <div class="family-eval-spinner" aria-hidden="true"></div>
-          <h3>Cargando evaluaciones trimestrales…</h3>
+          <h3>Cargando calificaciones trimestrales…</h3>
           <p>Verificando informes oficiales publicados para tu cuenta familiar.</p>
         </div>
       `;
@@ -5270,7 +5373,7 @@ window.familyMessage = familyMessage;
       host.innerHTML = `
         <div class="family-eval-state-box is-error" role="alert">
           <span class="family-eval-state-icon is-error">${familySvg('alertCircle', 32)}</span>
-          <h3>No fue posible consultar las evaluaciones</h3>
+          <h3>No fue posible consultar las calificaciones</h3>
           <p>${escapeHtml(familyEvalState.error)}</p>
           <button type="button" class="family-btn-solid-teal" data-action="family-eval-retry">
             ${familySvg('refreshCw', 16)} <span>Reintentar</span>
@@ -5285,7 +5388,7 @@ window.familyMessage = familyMessage;
       host.innerHTML = `
         <div class="family-eval-state-box">
           <span class="family-eval-state-icon">${familySvg('award', 32)}</span>
-          <h3>Evaluaciones trimestrales</h3>
+          <h3>Calificaciones trimestrales</h3>
           <p>Inicia sesión o presiona actualizar para consultar los informes publicados.</p>
           <button type="button" class="family-btn-solid-teal" data-action="family-eval-retry">
             ${familySvg('refreshCw', 16)} <span>Actualizar</span>
@@ -5300,13 +5403,26 @@ window.familyMessage = familyMessage;
       : (Number(data.currentTrimester) || 1);
     familyEvalState.selectedTrimester = activeT;
 
+    const validSubSections = ['calificaciones', 'desempeno', 'mensajes', 'anual'];
+    const activeSub = validSubSections.includes(familyEvalState.activeSubSection)
+      ? familyEvalState.activeSubSection
+      : 'calificaciones';
+    familyEvalState.activeSubSection = activeSub;
+
+    const validIndCats = FAMILY_EVAL_SECTIONS.map(s => s.id);
+    const activeIndCat = validIndCats.includes(familyEvalState.activeIndicatorCategory)
+      ? familyEvalState.activeIndicatorCategory
+      : 'academico';
+    familyEvalState.activeIndicatorCategory = activeIndCat;
+
     const student = data.activeStudent || familyPortalData?.student || {};
     const school = data.school || familyPortalData?.school || {};
     const rawCycleLabel = String(school.cycle || data.cicloEscolar || '2026-2027').trim();
     const cycleLabel = rawCycleLabel.replace(/^ciclo\s+escolar\s*/i, '').trim() || '2026-2027';
-    const groupLabel = school.group || data.grupo || '4.º A';
     const trimData = (data.trimesters && data.trimesters[activeT]) ? data.trimesters[activeT] : null;
     const report = trimData && trimData.published ? trimData.report : null;
+    const publishedCount = Number(data.annualComparison?.publishedTrimestersCount || [1, 2, 3].filter(t => data.trimesters?.[t]?.published).length);
+    const isSyntheticMode = Boolean(data.esCuentaTecnica || report?.esSintetico || window.__familyDemoActive);
 
     const priorPublishedNotice = [1, 2, 3]
       .filter(t => t !== activeT && data.trimesters?.[t]?.published)
@@ -5339,9 +5455,55 @@ window.familyMessage = familyMessage;
       </div>
     `;
 
-    let bodyHtml = '';
+    const subSectionsMeta = [
+      { id: 'calificaciones', label: 'Calificaciones', icon: 'award', meta: report ? '4 campos · Promedio' : 'Sin publicación' },
+      { id: 'desempeno', label: 'Desempeño integral', icon: 'clipboardCheck', meta: report ? '23 indicadores' : 'Sin publicación' },
+      { id: 'mensajes', label: 'Mensajes del docente', icon: 'messageCircle', meta: report ? '3 mensajes' : 'Sin publicación' },
+      { id: 'anual', label: 'Resumen anual', icon: 'fileText', meta: `${publishedCount} de 3 publicados` }
+    ];
 
-    if (!report) {
+    const subNavHtml = `
+      <nav class="family-eval-subnav" role="tablist" aria-label="Apartados de calificaciones">
+        ${subSectionsMeta.map(sec => {
+          const isSel = (sec.id === activeSub);
+          return `
+            <button type="button"
+              role="tab"
+              id="familyEvalSubtab_${sec.id}"
+              aria-selected="${isSel ? 'true' : 'false'}"
+              aria-controls="familyEvalSubpanel_${sec.id}"
+              class="family-eval-subnav-btn ${isSel ? 'active' : ''}"
+              data-action="family-eval-select-subsection"
+              data-subsection="${sec.id}">
+              <span class="family-eval-subnav-icon">${familySvg(sec.icon, 18)}</span>
+              <span class="family-eval-subnav-texts">
+                <span class="family-eval-subnav-title">${escapeHtml(sec.label)}</span>
+                <span class="family-eval-subnav-meta">${escapeHtml(sec.meta)}</span>
+              </span>
+            </button>
+          `;
+        }).join('')}
+      </nav>
+    `;
+
+    const disclaimerHtml = `
+      <div class="family-eval-official-disclaimer" role="note">
+        ${familySvg('alertCircle', 16)}
+        <span>${escapeHtml(FAMILY_EVAL_DISCLAIMER)}</span>
+      </div>
+    `;
+
+    let panelHtml = '';
+
+    if (activeSub === 'anual') {
+      const annualHtml = renderFamilyAnnualComparisonHtml(data.annualComparison, cycleLabel);
+      panelHtml = `
+        <div id="familyEvalSubpanel_anual" role="tabpanel" aria-labelledby="familyEvalSubtab_anual" class="family-eval-subpanel">
+          ${annualHtml || `<div class="family-eval-empty-card is-compact"><p class="family-eval-empty-message">Aún no hay resumen anual disponible.</p></div>`}
+          ${disclaimerHtml}
+        </div>
+      `;
+    } else if (!report) {
       const pStatus = trimData?.periodStatus || 'proximamente';
       const pStatusLabel = trimData?.periodStatusLabel || 'Próximamente';
       const startStr = formatEvalPeriodDateShort(trimData?.fechaInicio);
@@ -5358,18 +5520,30 @@ window.familyMessage = familyMessage;
         }
       }
 
-      bodyHtml = `
-        <section class="family-eval-empty-card is-${escapeHtml(pStatus)}" id="familyEvalEmptyState" aria-live="polite">
-          <div class="family-eval-empty-badges">
-            <span class="family-eval-period-badge is-${escapeHtml(pStatus)}">Periodo: ${escapeHtml(pStatusLabel)}</span>
-            <span class="family-eval-pub-badge is-pending">Informe: Sin publicación</span>
-          </div>
-          <span class="family-eval-state-icon">${familySvg(pStatus === 'finalizado' ? 'clock' : 'calendarDays', 34)}</span>
-          <h3>Trimestre ${activeT}</h3>
-          <p class="family-eval-empty-message">${escapeHtml(exactMsg)}</p>
-          ${datesLabel ? `<p class="family-eval-empty-dates">${escapeHtml(datesLabel)}</p>` : ''}
-          ${priorPublishedNotice ? `<div class="family-eval-quick-links">${priorPublishedNotice}</div>` : ''}
-        </section>
+      panelHtml = `
+        <div id="familyEvalSubpanel_${activeSub}" role="tabpanel" aria-labelledby="familyEvalSubtab_${activeSub}" class="family-eval-subpanel">
+          <section class="family-eval-empty-card is-compact is-${escapeHtml(pStatus)}" id="familyEvalEmptyState" aria-live="polite">
+            <div class="family-eval-empty-compact-top">
+              <span class="family-eval-state-icon is-compact">${familySvg(pStatus === 'finalizado' ? 'clock' : 'calendarDays', 22)}</span>
+              <div class="family-eval-empty-compact-head">
+                <div class="family-eval-empty-badges">
+                  <span class="family-eval-period-badge is-${escapeHtml(pStatus)}">Periodo: ${escapeHtml(pStatusLabel)}</span>
+                  <span class="family-eval-pub-badge is-pending">Informe: Sin publicación</span>
+                </div>
+                <h3>Trimestre ${activeT}</h3>
+              </div>
+            </div>
+            <p class="family-eval-empty-message">${escapeHtml(exactMsg)}</p>
+            ${datesLabel ? `<p class="family-eval-empty-dates">${escapeHtml(datesLabel)}</p>` : ''}
+            <div class="family-eval-quick-links">
+              ${priorPublishedNotice}
+              <button type="button" class="family-eval-quick-pill is-secondary" data-action="family-eval-select-subsection" data-subsection="anual">
+                Ver Resumen anual
+              </button>
+            </div>
+          </section>
+          ${disclaimerHtml}
+        </div>
       `;
     } else {
       const pubMeta = report.publicacion || {};
@@ -5382,189 +5556,208 @@ window.familyMessage = familyMessage;
       const indicatorsMap = report.desempenoIntegral?.indicadores || {};
       const messages = Array.isArray(report.mensajesFamiliares) ? report.mensajesFamiliares : [];
 
-      bodyHtml = `
-        <!-- Encabezado del informe publicado -->
-        <section class="family-eval-report-banner" id="familyEvalPublishedHeader">
-          <div class="family-eval-banner-main">
-            <div class="family-eval-banner-pills">
-              <span class="family-eval-pub-badge is-published">✓ Publicado</span>
-              <span class="family-eval-version-pill">Versión v${escapeHtml(String(pubVersion))}</span>
-              <span class="family-eval-period-badge is-${escapeHtml(trimData?.periodStatus || 'finalizado')}">Periodo: ${escapeHtml(trimData?.periodStatusLabel || '')}</span>
-            </div>
-            <h3 class="family-eval-student-name">${escapeHtml(student.name || 'Alumno(a)')}</h3>
-            <p class="family-eval-meta-line">
-              <strong>Grado y grupo:</strong> ${escapeHtml(groupLabel)}
-              <span>·</span>
-              <strong>Ciclo escolar:</strong> ${escapeHtml(cycleLabel)}
-              <span>·</span>
-              <strong>Trimestre ${activeT}</strong>
-            </p>
-            <p class="family-eval-pub-date">Fecha de publicación: ${escapeHtml(pubDateText)}</p>
-          </div>
-          <div class="family-eval-banner-actions">
-            <button type="button"
-              class="family-btn-download-pdf"
-              data-action="family-download-eval-pdf"
-              data-student-id="${escapeHtml(student.id || '')}"
-              data-trimester="${activeT}"
-              ${familyEvalState.downloadingPdf ? 'disabled' : ''}>
-              ${familySvg('download', 18)}
-              <span>${familyEvalState.downloadingPdf ? 'Generando PDF…' : 'Descargar informe'}</span>
-            </button>
-          </div>
-        </section>
+      if (activeSub === 'calificaciones') {
+        panelHtml = `
+          <div id="familyEvalSubpanel_calificaciones" role="tabpanel" aria-labelledby="familyEvalSubtab_calificaciones" class="family-eval-subpanel">
+            <!-- Encabezado compacto del informe publicado (sin repetir alumno/grupo/ciclo de la barra superior) -->
+            <section class="family-eval-report-banner is-compact" id="familyEvalPublishedHeader">
+              <div class="family-eval-banner-main">
+                <div class="family-eval-banner-pills">
+                  <span class="family-eval-pub-badge is-published">✓ Publicado</span>
+                  <span class="family-eval-version-pill">Versión v${escapeHtml(String(pubVersion))}</span>
+                  <span class="family-eval-period-badge is-${escapeHtml(trimData?.periodStatus || 'finalizado')}">Periodo: ${escapeHtml(trimData?.periodStatusLabel || '')}</span>
+                  ${isSyntheticMode ? `<span class="family-eval-synth-pill">Datos sintéticos</span>` : ''}
+                </div>
+                <p class="family-eval-pub-date">
+                  <strong>Trimestre ${activeT}</strong> · Fecha de publicación: ${escapeHtml(pubDateText)}
+                </p>
+              </div>
+              <div class="family-eval-banner-actions">
+                <button type="button"
+                  class="family-btn-download-pdf"
+                  data-action="family-download-eval-pdf"
+                  data-student-id="${escapeHtml(student.id || '')}"
+                  data-trimester="${activeT}"
+                  ${familyEvalState.downloadingPdf ? 'disabled' : ''}>
+                  ${familySvg('download', 17)}
+                  <span>${familyEvalState.downloadingPdf ? 'Generando PDF…' : 'Descargar informe'}</span>
+                </button>
+              </div>
+            </section>
 
-        <!-- 1. Calificaciones por campo formativo + Promedio general -->
-        <section class="family-eval-section-card" id="familyEvalGradesSection" aria-label="Calificaciones por campo formativo">
-          <div class="family-eval-section-head">
-            <div>
-              <h3>Calificaciones por campo formativo</h3>
-              <p>Calificaciones oficiales publicadas para el Trimestre ${activeT}</p>
-            </div>
+            <!-- 1. Calificaciones por campo formativo + Promedio general -->
+            <section class="family-eval-section-card" id="familyEvalGradesSection" aria-label="Calificaciones por campo formativo">
+              <div class="family-eval-section-head">
+                <div>
+                  <h3>Calificaciones por campo formativo</h3>
+                  <p>Resultados oficiales publicados del Trimestre ${activeT}</p>
+                </div>
+              </div>
+
+              <div class="family-eval-grades-layout">
+                <div class="family-eval-fields-grid">
+                  ${FAMILY_EVAL_FIELDS.map(f => {
+                    const cObj = califs[f.key];
+                    const gradeVal = (cObj && cObj.calificacionOficial !== null && cObj.calificacionOficial !== undefined)
+                      ? String(Number(cObj.calificacionOficial))
+                      : '—';
+                    const numVal = Number(gradeVal);
+                    const tone = Number.isFinite(numVal)
+                      ? (numVal >= 9 ? 'is-high' : (numVal >= 7 ? 'is-mid' : 'is-low'))
+                      : 'is-neutral';
+                    return `
+                      <article class="family-eval-field-card ${tone}">
+                        <div class="family-eval-field-info">
+                          <span class="family-field-icon-wrap ${f.iconClass}">${familySvg(f.icon, 20)}</span>
+                          <h4>${escapeHtml(f.key)}</h4>
+                        </div>
+                        <strong class="family-eval-grade-number" aria-label="Calificación ${escapeHtml(gradeVal)}">${escapeHtml(gradeVal)}</strong>
+                      </article>
+                    `;
+                  }).join('')}
+                </div>
+
+                <aside class="family-eval-average-box" aria-label="Promedio general del trimestre">
+                  <span class="family-eval-average-label">PROMEDIO GENERAL</span>
+                  <strong class="family-eval-average-value">${escapeHtml(formatFamilyEvalAvg(avgOficial))}</strong>
+                  <span class="family-eval-average-sub">Trimestre ${activeT} · 4 campos</span>
+                </aside>
+              </div>
+            </section>
+
+            ${disclaimerHtml}
           </div>
+        `;
+      } else if (activeSub === 'desempeno') {
+        const selectedSection = FAMILY_EVAL_SECTIONS.find(s => s.id === activeIndCat) || FAMILY_EVAL_SECTIONS[0];
+        const selectedIndicators = FAMILY_EVAL_INDICATORS.filter(ind => ind.categoria === selectedSection.id);
 
-          <div class="family-eval-grades-layout">
-            <div class="family-eval-fields-grid">
-              ${FAMILY_EVAL_FIELDS.map(f => {
-                const cObj = califs[f.key];
-                const gradeVal = (cObj && cObj.calificacionOficial !== null && cObj.calificacionOficial !== undefined)
-                  ? String(Number(cObj.calificacionOficial))
-                  : '—';
-                const numVal = Number(gradeVal);
-                const tone = Number.isFinite(numVal)
-                  ? (numVal >= 9 ? 'is-high' : (numVal >= 7 ? 'is-mid' : 'is-low'))
-                  : 'is-neutral';
-                return `
-                  <article class="family-eval-field-card ${tone}">
-                    <div class="family-eval-field-info">
-                      <span class="family-field-icon-wrap ${f.iconClass}">${familySvg(f.icon, 22)}</span>
-                      <h4>${escapeHtml(f.key)}</h4>
-                    </div>
-                    <strong class="family-eval-grade-number" aria-label="Calificación ${escapeHtml(gradeVal)}">${escapeHtml(gradeVal)}</strong>
-                  </article>
-                `;
-              }).join('')}
-            </div>
+        panelHtml = `
+          <div id="familyEvalSubpanel_desempeno" role="tabpanel" aria-labelledby="familyEvalSubtab_desempeno" class="family-eval-subpanel">
+            <section class="family-eval-section-card" id="familyEvalIndicatorsSection" aria-label="Desempeño integral">
+              <div class="family-eval-section-head">
+                <div>
+                  <h3>Desempeño integral</h3>
+                  <p>Trimestre ${activeT} · Versión v${escapeHtml(String(pubVersion))} · 23 indicadores organizados en 4 categorías</p>
+                </div>
+              </div>
 
-            <aside class="family-eval-average-box" aria-label="Promedio general del trimestre">
-              <span class="family-eval-average-label">PROMEDIO GENERAL</span>
-              <strong class="family-eval-average-value">${escapeHtml(formatFamilyEvalAvg(avgOficial))}</strong>
-              <span class="family-eval-average-sub">Trimestre ${activeT} · 4 campos formativos</span>
-            </aside>
-          </div>
-        </section>
-
-        <!-- 2. Desempeño integral (23 indicadores en 4 secciones con semáforo accesible) -->
-        <section class="family-eval-section-card" id="familyEvalIndicatorsSection" aria-label="Desempeño integral">
-          <div class="family-eval-section-head">
-            <div>
-              <h3>Desempeño integral</h3>
-              <p>23 indicadores de seguimiento formativo (solo consulta)</p>
-            </div>
-          </div>
-
-          <div class="family-eval-legend" role="note" aria-label="Leyenda del semáforo de desempeño">
-            <span class="family-eval-legend-title">Escala de valoración:</span>
-            ${['E', 'B', 'R', 'A'].map(code => {
-              const lv = FAMILY_EVAL_LEVELS[code];
-              return `
-                <span class="family-eval-level-chip ${lv.cssClass}">
-                  <strong>${lv.code}</strong>
-                  <span>${escapeHtml(lv.label)}</span>
-                </span>
-              `;
-            }).join('')}
-          </div>
-
-          <div class="family-eval-indicators-groups">
-            ${[
-              FAMILY_EVAL_SECTIONS.filter(sec => sec.id === 'academico' || sec.id === 'habitos'),
-              FAMILY_EVAL_SECTIONS.filter(sec => sec.id === 'conducta' || sec.id === 'asistencia')
-            ].map(colSections => `
-              <div class="family-eval-ind-col">
-                ${colSections.map(sec => {
-                  const secIndicators = FAMILY_EVAL_INDICATORS.filter(ind => ind.categoria === sec.id);
+              <div class="family-eval-legend" role="note" aria-label="Leyenda del semáforo de desempeño">
+                <span class="family-eval-legend-title">Escala:</span>
+                ${['E', 'B', 'R', 'A'].map(code => {
+                  const lv = FAMILY_EVAL_LEVELS[code];
                   return `
-                    <div class="family-eval-ind-group">
-                      <div class="family-eval-ind-group-head">
-                        <h4>${escapeHtml(sec.title)}</h4>
-                        <span>${secIndicators.length} indicadores</span>
-                      </div>
-                      <ul class="family-eval-ind-list">
-                        ${secIndicators.map(ind => {
-                          const code = String(indicatorsMap[ind.id] || '').toUpperCase();
-                          const lv = FAMILY_EVAL_LEVELS[code] || null;
-                          return `
-                            <li class="family-eval-ind-row">
-                              <span class="family-eval-ind-name">
-                                <span class="family-eval-ind-num">${ind.numero}.</span>
-                                ${escapeHtml(ind.nombre)}
-                              </span>
-                              ${lv
-                                ? `<span class="family-eval-level-badge ${lv.cssClass}" aria-label="${escapeHtml(ind.nombre)}: ${lv.code} - ${escapeHtml(lv.label)}"><strong>${lv.code}</strong><span>${escapeHtml(lv.label)}</span></span>`
-                                : `<span class="family-eval-level-badge is-empty">Sin valoración</span>`}
-                            </li>
-                          `;
-                        }).join('')}
-                      </ul>
-                    </div>
+                    <span class="family-eval-level-chip ${lv.cssClass}">
+                      <strong>${lv.code}</strong>
+                      <span>${escapeHtml(lv.label)}</span>
+                    </span>
                   `;
                 }).join('')}
               </div>
-            `).join('')}
-          </div>
-        </section>
 
-        <!-- 3. Mensajes del docente (3 mensajes íntegros) -->
-        <section class="family-eval-section-card" id="familyEvalMessagesSection" aria-label="Mensajes del docente">
-          <div class="family-eval-section-head">
-            <div>
-              <h3>Mensajes del docente</h3>
-              <p>Observaciones y recomendaciones publicadas para el acompañamiento en casa</p>
-            </div>
-          </div>
+              <!-- 4 selectores internos de categoría (muestra únicamente la categoría seleccionada) -->
+              <div class="family-eval-ind-cats" role="tablist" aria-label="Categorías de desempeño integral">
+                ${FAMILY_EVAL_SECTIONS.map(sec => {
+                  const count = FAMILY_EVAL_INDICATORS.filter(ind => ind.categoria === sec.id).length;
+                  const isCatSel = (sec.id === selectedSection.id);
+                  return `
+                    <button type="button"
+                      role="tab"
+                      aria-selected="${isCatSel ? 'true' : 'false'}"
+                      class="family-eval-ind-cat-btn ${isCatSel ? 'active' : ''}"
+                      data-action="family-eval-select-ind-category"
+                      data-category="${sec.id}">
+                      <span class="family-eval-ind-cat-name">${escapeHtml(sec.title)}</span>
+                      <span class="family-eval-ind-cat-count">${count}</span>
+                    </button>
+                  `;
+                }).join('')}
+              </div>
 
-          <div class="family-eval-messages-list">
-            ${[0, 1, 2].map(idx => {
-              const txt = String(messages[idx] || '');
-              return `
-                <article class="family-eval-message-card">
-                  <div class="family-eval-message-head">
-                    <span class="family-eval-message-badge">Mensaje ${idx + 1}</span>
-                  </div>
-                  <p class="family-eval-message-body">${escapeHtml(txt)}</p>
-                </article>
-              `;
-            }).join('')}
-          </div>
-        </section>
+              <div class="family-eval-ind-group is-single-active">
+                <div class="family-eval-ind-group-head">
+                  <h4>${escapeHtml(selectedSection.title)}</h4>
+                  <span>${selectedIndicators.length} indicadores</span>
+                </div>
+                <ul class="family-eval-ind-list">
+                  ${selectedIndicators.map(ind => {
+                    const code = String(indicatorsMap[ind.id] || '').toUpperCase();
+                    const lv = FAMILY_EVAL_LEVELS[code] || null;
+                    return `
+                      <li class="family-eval-ind-row">
+                        <span class="family-eval-ind-name">
+                          <span class="family-eval-ind-num">${ind.numero}.</span>
+                          ${escapeHtml(ind.nombre)}
+                        </span>
+                        ${lv
+                          ? `<span class="family-eval-level-badge ${lv.cssClass}" aria-label="${escapeHtml(ind.nombre)}: ${lv.code} - ${escapeHtml(lv.label)}"><strong>${lv.code}</strong><span>${escapeHtml(lv.label)}</span></span>`
+                          : `<span class="family-eval-level-badge is-empty">Sin valoración</span>`}
+                      </li>
+                    `;
+                  }).join('')}
+                </ul>
+              </div>
+            </section>
 
-        <div class="family-eval-official-disclaimer" role="note">
-          ${familySvg('alertCircle', 18)}
-          <span>${escapeHtml(FAMILY_EVAL_DISCLAIMER)}</span>
-        </div>
-      `;
+            ${disclaimerHtml}
+          </div>
+        `;
+      } else if (activeSub === 'mensajes') {
+        panelHtml = `
+          <div id="familyEvalSubpanel_mensajes" role="tabpanel" aria-labelledby="familyEvalSubtab_mensajes" class="family-eval-subpanel">
+            <section class="family-eval-section-card" id="familyEvalMessagesSection" aria-label="Mensajes del docente">
+              <div class="family-eval-section-head">
+                <div>
+                  <h3>Mensajes del docente</h3>
+                  <p>Trimestre ${activeT} · Versión v${escapeHtml(String(pubVersion))} · Observaciones y recomendaciones publicadas</p>
+                </div>
+                ${isSyntheticMode ? `<span class="family-eval-synth-pill">Información sintética</span>` : ''}
+              </div>
+
+              <div class="family-eval-messages-list is-horizontal-3">
+                ${[0, 1, 2].map(idx => {
+                  const txt = String(messages[idx] || '');
+                  return `
+                    <article class="family-eval-message-card">
+                      <div class="family-eval-message-head">
+                        <span class="family-eval-message-badge">Mensaje ${idx + 1}</span>
+                      </div>
+                      <p class="family-eval-message-body">${escapeHtml(txt)}</p>
+                    </article>
+                  `;
+                }).join('')}
+              </div>
+            </section>
+
+            ${disclaimerHtml}
+          </div>
+        `;
+      }
     }
 
-    const annualHtml = renderFamilyAnnualComparisonHtml(data.annualComparison, cycleLabel);
     const calendarNoticeHtml = (data.calendarConfigured === false)
       ? `<div class="family-eval-calendar-notice" role="status">${familySvg('calendarDays', 16)}<span>Calendario trimestral pendiente de configuración.</span></div>`
       : '';
 
     host.innerHTML = `
       <div class="family-eval-container">
-        <div class="family-eval-page-header">
+        <div class="family-eval-page-header is-compact">
           <div>
             <h2>Calificaciones</h2>
-            <p>Consulta los informes trimestrales oficiales publicados · Ciclo escolar ${escapeHtml(cycleLabel)}</p>
+            <p>Informes trimestrales oficiales publicados · Ciclo escolar ${escapeHtml(cycleLabel)}</p>
           </div>
           ${familyEvalState.error ? `<span class="family-eval-inline-warn">${escapeHtml(familyEvalState.error)}</span>` : ''}
         </div>
 
         ${calendarNoticeHtml}
         ${trimesterSelectorHtml}
-        ${bodyHtml}
-        ${annualHtml}
+
+        <div class="family-eval-shell-layout">
+          ${subNavHtml}
+          <div class="family-eval-subcontent">
+            ${panelHtml}
+          </div>
+        </div>
       </div>
     `;
   }
@@ -6080,11 +6273,27 @@ window.familyMessage = familyMessage;
     }
   }
 
-  // Registro de acciones desacopladas Etapa 8 (Regla #2 GEMINI.md)
+  // Registro de acciones desacopladas Etapa 8 y Etapa 8.4.B (Regla #2 GEMINI.md)
   window.actions['family-eval-select-trimester'] = (btn) => {
     const t = Number(btn?.dataset?.trimester);
     if ([1, 2, 3].includes(t)) {
       familyEvalState.selectedTrimester = t;
+      renderModernEvaluaciones();
+    }
+  };
+
+  window.actions['family-eval-select-subsection'] = (btn) => {
+    const sub = String(btn?.dataset?.subsection || '').trim();
+    if (['calificaciones', 'desempeno', 'mensajes', 'anual'].includes(sub)) {
+      familyEvalState.activeSubSection = sub;
+      renderModernEvaluaciones();
+    }
+  };
+
+  window.actions['family-eval-select-ind-category'] = (btn) => {
+    const cat = String(btn?.dataset?.category || '').trim();
+    if (['academico', 'habitos', 'conducta', 'asistencia'].includes(cat)) {
+      familyEvalState.activeIndicatorCategory = cat;
       renderModernEvaluaciones();
     }
   };
@@ -6140,6 +6349,8 @@ window.familyMessage = familyMessage;
     error: familyEvalState.error,
     selectedTrimester: familyEvalState.selectedTrimester,
     selectedStudentId: familyEvalState.selectedStudentId,
+    activeSubSection: familyEvalState.activeSubSection,
+    activeIndicatorCategory: familyEvalState.activeIndicatorCategory,
     notificationsOpen: familyEvalState.notificationsOpen,
     hasData: Boolean(familyEvalState.data),
     unreadNotificationsCount: familyEvalState.data ? Number(familyEvalState.data.unreadNotificationsCount || 0) : 0

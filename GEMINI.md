@@ -153,60 +153,70 @@ Antes de preparar o ejecutar cualquier commit, integración de rama o despliegue
 
 ---
 
-## 9. PRINCIPIO PERMANENTE DE DISEÑO ADAPTATIVO DE CARPETA ACADÉMICA
+## 9. PRINCIPIO PERMANENTE DE DISEÑO ADAPTATIVO, COMPACTACIÓN Y ORGANIZACIÓN DE CARPETA ACADÉMICA
 **Fecha de formalización:** 06/12/2026  
-**Alcance:** Obligatorio para todas las funcionalidades actuales y futuras de Carpeta Académica, tanto en el sistema docente como en el Portal Familiar.
+**Fecha de ampliación y consolidación (Etapa 8.4.C):** 06/12/2026  
+**Alcance:** Obligatorio para todas las funcionalidades actuales y futuras de Carpeta Académica en toda la plataforma (sistema docente completo y Portal Familiar, no únicamente Evaluaciones Trimestrales).
 
-> **No se trata simplemente de reducir el tamaño de la página para el celular, sino de reorganizar los elementos según el dispositivo, sin perder información ni obligar al usuario a desplazarse horizontalmente.**
+> **«No se trata simplemente de reducir el tamaño de la página para el celular, sino de reorganizar los elementos según el dispositivo, sin perder información ni obligar al usuario a desplazarse horizontalmente».**
+
+> **«En computadora, se deberá procurar visualizar la mayor cantidad posible de información de cada pestaña dentro de una sola pantalla, siempre que la naturaleza del contenido lo permita, sin sacrificar la legibilidad ni la funcionalidad».**
 
 ### Reglas permanentes
-1. Aprovechar el espacio disponible de cada pantalla.
-2. Reorganizar los componentes según el dispositivo.
-3. Mantener la información completa y legible.
-4. Evitar espacios vacíos innecesarios.
-5. Evitar textos excesivamente pequeños.
-6. Priorizar los controles de uso frecuente.
-7. Facilitar la navegación y la interacción táctil.
-8. Mantener la identidad visual institucional.
-9. Conservar las funcionalidades en todos los dispositivos.
-10. Evitar desplazamientos horizontales de la página.
-11. Adaptar las tablas, tarjetas, formularios y menús según el espacio disponible.
-12. Verificar el funcionamiento en orientación vertical y horizontal.
-13. Evitar elementos excesivamente grandes que ocupen espacio sin aportar utilidad.
-14. Evitar la repetición de información.
-15. Mantener una jerarquía visual clara.
-16. Reutilizar componentes y estilos compartidos.
-17. Evitar crear versiones independientes del sistema para cada dispositivo.
-18. Mantener controles táctiles principales de al menos 44 píxeles.
-19. No ocultar información importante únicamente para que el contenido quepa en una pantalla pequeña.
-20. Adaptar la distribución sin alterar los resultados ni el funcionamiento de los procesos.
+1. Aprovechar el espacio disponible según el dispositivo.
+2. Agrupar información y controles relacionados.
+3. Reducir espacios internos y externos innecesarios.
+4. Mantener una jerarquía visual clara.
+5. Compactar títulos y subtítulos sin perder legibilidad.
+6. Ajustar el tamaño de los campos según el contenido que reciben.
+7. Evitar campos excesivamente grandes para valores numéricos breves.
+8. Evitar tarjetas con alturas desproporcionadas.
+9. Eliminar espacios blancos sin propósito funcional.
+10. Aprovechar la distribución horizontal en computadora.
+11. Procurar visualizar la mayor cantidad de información posible en una sola pantalla.
+12. Reducir el desplazamiento vertical innecesario.
+13. Compactar las barras de herramientas.
+14. Compactar las barras de guardado.
+15. Evitar que los elementos fijos oculten información.
+16. Mantener accesibles las acciones frecuentes.
+17. Reorganizar tablas, tarjetas, formularios y menús según el dispositivo.
+18. Adaptar las interfaces a orientación vertical y horizontal.
+19. Conservar la misma información y funcionalidades en todos los dispositivos.
+20. Evitar el desplazamiento horizontal de toda la página.
+21. Permitir desplazamiento interno únicamente en matrices especializadas que realmente lo requieran.
+22. Mantener controles táctiles adecuados, procurando áreas de interacción de al menos 44 × 44 píxeles CSS.
+23. Evitar tipografías excesivamente pequeñas.
+24. No ocultar información importante para conseguir una interfaz compacta.
+25. No repetir información innecesariamente.
+26. Utilizar navegación secundaria cuando una pestaña contenga múltiples categorías extensas.
+27. Mostrar estados de carga reales y evitar mensajes prematuros de información faltante.
+28. Mantener una identidad visual coherente en toda la plataforma.
+29. Reutilizar componentes existentes antes de crear otros nuevos.
+30. Evitar versiones independientes de una misma interfaz para cada dispositivo.
+31. Conservar el contexto del usuario al cambiar de orientación o tamaño de pantalla.
+32. No generar solicitudes innecesarias al servidor por cambios exclusivamente visuales.
+33. Mantener accesibilidad, seguridad y funcionalidad como prioridades.
+34. Verificar visualmente las interfaces antes de declarar concluida una mejora.
+35. No reconstruir módulos funcionales cuando sea suficiente reorganizar sus componentes.
 
 ### Computadora
-- Aprovechar el espacio horizontal.
-- Mostrar tablas completas cuando el espacio lo permita.
-- Distribuir información en columnas equilibradas.
+- Aprovechar el espacio horizontal y distribuir la información en columnas equilibradas.
+- Mostrar tablas completas cuando el espacio lo permita y compactar barras de herramientas y guardado.
 - Facilitar la navegación con teclado y ratón.
-- Evitar componentes excesivamente anchos o altos.
-- Reducir desplazamientos verticales innecesarios.
+- Evitar componentes excesivamente anchos o altos y reducir desplazamientos verticales innecesarios.
+- Procurar visualizar la mayor cantidad posible de información de cada pestaña en una sola pantalla sin sacrificar legibilidad ni funcionalidad.
 
 ### Tableta
-- Adaptar la distribución al espacio disponible.
-- Aprovechar las orientaciones vertical y horizontal.
-- Utilizar columnas cuando favorezcan la lectura.
-- Facilitar la interacción táctil.
-- Evitar que los controles queden demasiado juntos.
+- Adaptar la distribución al espacio disponible y aprovechar las orientaciones vertical y horizontal.
+- Utilizar navegación lateral en orientación horizontal cuando exista espacio suficiente y cuadrículas compactas en orientación vertical.
+- Facilitar la interacción táctil evitando que los controles queden demasiado juntos.
 
 ### Celular
-- Reorganizar la información según la prioridad de consulta.
-- Utilizar distribuciones verticales y componentes compactos.
-- Adaptar las tablas a formatos legibles sin perder datos.
-- Evitar desplazamientos horizontales de toda la página.
-- Facilitar el uso con los dedos.
-- Evitar encabezados excesivamente grandes.
-- Mantener visibles y accesibles los controles importantes.
-- Evitar que botones, menús o textos queden cortados.
+- Reorganizar la información según la prioridad de consulta mediante distribuciones verticales y navegación secundaria compacta de dos columnas (sin menús laterales permanentes).
+- Adaptar tablas y formularios a fichas legibles sin perder datos ni provocar desplazamiento horizontal de toda la página.
+- Facilitar el uso táctil (>= 44 × 44 píxeles CSS), evitar encabezados excesivamente grandes y mantener visibles y accesibles los controles importantes sin que el teclado virtual los oculte.
 - No limitarse a reducir el tamaño de fuentes y componentes.
 
-Cuando una herramienta especializada del sistema docente requiera una matriz amplia, conservar sus funcionalidades y utilizar soluciones adaptativas específicas, evitando que el desplazamiento horizontal afecte a toda la página.
+Cuando una herramienta especializada del sistema docente requiera una matriz amplia, conservar sus funcionalidades y limitar el desplazamiento horizontal exclusivamente a su contenedor interno, sin que afecte a toda la página.
 
-**Un mismo sistema, una misma información, una experiencia adaptada a cada dispositivo.**
+**«Un mismo sistema, una misma información, una experiencia adaptada a cada dispositivo».**
