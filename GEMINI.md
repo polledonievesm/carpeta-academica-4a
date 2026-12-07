@@ -245,3 +245,40 @@ Cuando una herramienta especializada del sistema docente requiera una matriz amp
 13. No sacrificar seguridad ni integridad de información para mejorar velocidad.
 14. Limpiar información sensible al finalizar la sesión.
 15. Priorizar soluciones compartidas antes de duplicar lógica.
+
+---
+
+## 11. REGLAS PERMANENTES DEL ENTORNO DE DESARROLLO Y VALIDACIÓN MULTIDISPOSITIVO
+**Fecha de formalización:** 06/12/2026  
+**Alcance:** Obligatorio para todas las mejoras presentes y futuras de Carpeta Académica durante el desarrollo y la validación local.
+
+> **«Toda mejora de Carpeta Académica deberá estar disponible para su validación local multidispositivo antes de autorizar su publicación».**
+
+### Reglas permanentes
+1. Toda mejora deberá contar con un entorno local de validación.
+2. El propietario podrá revisar los cambios sin publicarlos en Internet.
+3. El entorno deberá facilitar las pruebas desde computadora, tableta y celular.
+4. Antigravity deberá verificar y preparar automáticamente el servidor al finalizar cada implementación.
+5. Las direcciones de acceso deberán incluirse en cada informe de entrega.
+6. La dirección IP deberá detectarse dinámicamente.
+7. No deberán iniciarse servidores duplicados.
+8. No deberá exponerse información privada ni archivos internos.
+9. El acceso mediante red local deberá limitarse a las sesiones autorizadas de pruebas.
+10. Las pruebas autenticadas deberán utilizar una conexión segura.
+11. Las pruebas mediante HTTP deberán limitarse a datos sintéticos sin credenciales reales.
+12. No se deberán abrir puertos hacia Internet.
+13. No se deberá desactivar el firewall.
+14. No se deberán utilizar túneles públicos sin autorización expresa.
+15. No se deberán publicar cambios en GitHub Pages únicamente para realizar pruebas.
+16. El propietario deberá poder desactivar fácilmente el acceso desde la red privada.
+17. Las pruebas automatizadas no sustituyen completamente la validación en dispositivos físicos.
+18. Conservar las reglas anteriores de seguridad, privacidad, documentación, diseño y rendimiento.
+
+### Procedimiento automático obligatorio al concluir cada mejora
+1. Verificar el estado del servidor local (`node scratch/local_server.js --status`).
+2. Iniciarlo si no está activo y activar el modo multidispositivo seguro (`--lan --https`) durante la sesión autorizada de desarrollo y validación.
+3. Detectar dinámicamente la dirección IPv4 vigente y verificar la disponibilidad del puerto (`5500`).
+4. Comprobar que se sirvan los archivos actualizados y que permanezcan bloqueados los recursos privados o internos.
+5. Verificar el acceso desde `localhost` y desde la interfaz de red privada.
+6. Mantener el servidor disponible durante la validación del propietario.
+7. Incluir obligatoriamente en cada informe de entrega la sección **Entorno de validación multidispositivo** (estado del servidor, IPv4 vigente, puerto, direcciones de computadora/docente/Portal Familiar, estado HTTPS, verificaciones, limitaciones e instrucciones para desactivar el acceso de red privada).
