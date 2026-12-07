@@ -413,3 +413,8 @@ Una mejora se considera **técnicamente terminada** únicamente cuando:
 13. Está preparada para validación del propietario en el entorno multidispositivo local.
 
 > **Distinción obligatoria de estados:** diferenciar siempre entre *implementación terminada*, *validación técnica*, *aceptación del propietario* y *publicación efectiva*.
+
+### 13.9. Confirmaciones de cierre de la Etapa 9.2.A (07/12/2026)
+- **Columna `numeroLista` confirmada:** el propietario confirmó en Google Sheets que la hoja `Alumnos` tiene la columna S (19) poblada sin duplicados para los alumnos activos; `InstalacionNumeroLista4a.gs` queda clasificado como instalador cumplido candidato a retiro seguro previa autorización.
+- **Manifiesto `appsscript.json` documentado:** los parámetros vigentes del editor (`America/Cancun`, `V8`, `STACKDRIVER`, `USER_DEPLOYING`, `ANYONE_ANONYMOUS`, sin `oauthScopes` explícitos) constan externamente en [docs/INVENTARIO_TECNICO.md](file:///c:/Users/Polledo/Documents/GitHub/carpeta-academica-4a/docs/INVENTARIO_TECNICO.md).
+- **Saneamiento pendiente de autorización:** ninguna eliminación de archivos (instalador, HTML antiguos, conector experimental Supabase ni copias `.txt` históricas) ha sido ejecutada aún; todas las acciones esperan aprobación expresa del propietario.

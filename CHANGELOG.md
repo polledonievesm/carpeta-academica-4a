@@ -5,7 +5,14 @@ Registro cronológico y acumulativo de etapas, mejoras funcionales, correcciones
 
 ---
 
-## [Etapa 9.2.A] — 07/12/2026 (`desarrollo-7b2`) — Normalización Profesional de Ingeniería de Software
+## [Etapa 9.2.A — Cierre y Saneamiento Técnico] — 07/12/2026 (`desarrollo-7b2`)
+- **Tipo:** Exclusivamente documental y de verificación de solo lectura (**0 cambios en código funcional**, **0 archivos eliminados**).
+- **Actualizaciones realizadas:**
+  - `docs/INVENTARIO_TECNICO.md`: Incorporación del manifiesto correcto `appsscript.json` (con mapa de rutas protegidas bajo `ANYONE_ANONYMOUS`), estado definitivo de `InstalacionNumeroLista4a.gs`, `Index.html`/`Scripts.html`/`styles.html` y `js/core/supabase-client.js`.
+  - `GEMINI.md`: Registro conciso de confirmaciones de cierre 9.2.A (§13.9: columna S/19 confirmada sin duplicados, manifiesto documentado y saneamiento pendiente de autorización).
+  - Informe técnico `etapa_9_2_a_normalizacion_ingenieria.md`: Añadido apartado §25 con diagnóstico definitivo del instalador, relación SHA-256 de archivos `.txt` históricos en 4 ubicaciones, estado de HTML antiguos, estado funcional/seguridad de Supabase, consolidación de `P-19` (incluyendo escrituras implícitas de `gradesEnsure_`/`seedEvaluationPeriods_` durante consultas) y tabla de decisiones para autorización.
+
+## [Etapa 9.2.A] — 07/12/2026 (`2c84973`) — Normalización Profesional de Ingeniería de Software
 - **Tipo:** Exclusivamente documental, de inventariado, auditoría de privacidad y diagnóstico complementario (**0 cambios en código funcional**).
 - **Archivos agregados:**
   - `docs/INVENTARIO_TECNICO.md`: Inventario maestro automatizado de los 18 archivos de Apps Script, módulos frontend SPA, mapa de dependencias, catálogo de 421 funciones y clasificación de duplicidades.

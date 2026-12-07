@@ -24,17 +24,30 @@
 | `Enrollment.gs` | Módulo de inscripciones y reinscripciones en línea (cuentas, borradores, fotos Drive) | 26.5 | 365 | 34 | Api.gs, Database.gs, DirectoryFamily.gs | **Activo** | Medio | Media (26 readRows_) | Sin encabezado estándar |
 | `EvaluacionesTrimestrales.txt` | Motor de Evaluaciones Trimestrales (captura, cierre, publicación y Portal Familiar) | 317.3 | 6892 | 55 | AttendanceLegacy.gs, Database.gs, DirectoryFamily.gs | **Activo** | Crítico | Crítica (bucle N+1 18-24 lecturas) | Documentado (JSDoc) |
 | `grades.gs` | Calificaciones continuas, reportes semanales y seguimiento académico familiar | 40.2 | 540 | 25 | AcademicV2.gs, Api.gs, AttendanceLegacy.gs, Database.gs, Instruments.gs | **Activo** | Alto | Crítica (gradesEnsure/provisionales descartados) | Sin encabezado estándar |
-| `InstalacionNumeroLista4a.gs` | Instalador administrativo único de asignación inicial de números de lista (4.º A) | 5.8 | 222 | 3 | Database.gs | **Instalador administrativo / Candidato a eliminación** | Bajo (0 refs) | Retiro por privacidad (PII) | Sin encabezado estándar |
+| `InstalacionNumeroLista4a.gs` | Instalador administrativo único de asignación inicial de números de lista (4.º A) | 5.8 | 222 | 3 | Database.gs | **Instalador cumplido / Candidato a eliminación (pendiente autorización)** | Bajo (0 refs) | Retiro por privacidad (PII) | Sin encabezado estándar |
 | `Instruments.gs` | Catálogo, evaluación y cálculo de instrumentos de evaluación (cotejo/escalas) | 11.3 | 206 | 12 | Database.gs | **Activo** | Medio | Baja-Media | Sin encabezado estándar |
 | `PaymentsIntegration.gs` | Integración de control de pagos escolares, abonos, cortes y movimientos | 22.5 | 451 | 23 | AcademicV2.gs, Api.gs, Database.gs | **Activo** | Medio | Media (7 locks / 6 appendRow) | Sin encabezado estándar |
-| `Index.html` | Interfaz HTML embebida histórica (pre-GitHub Pages, google.script.run) | 13.3 | 150 | 0 | Ninguna directa | **Posiblemente obsoleto / Candidato a eliminación** | Bajo (sin refs activas) | N/A (retiro previa verificación) | N/A |
-| `Scripts.html` | JavaScript cliente histórico de Index.html (pre-GitHub Pages) | 17.7 | 110 | 0 | Ninguna directa | **Posiblemente obsoleto / Candidato a eliminación** | Bajo (sin refs activas) | N/A (retiro previa verificación) | N/A |
-| `styles.html` | CSS histórico de Index.html (pre-GitHub Pages) | 10.2 | 12 | 0 | Ninguna directa | **Posiblemente obsoleto / Candidato a eliminación** | Bajo (sin refs activas) | N/A (retiro previa verificación) | N/A |
-| `appscript.json` | Manifiesto de proyecto Google Apps Script (exportación recibida inválida: contiene texto de chat) | 5.2 | 45 | 0 | Ninguna directa | **Pendiente de verificar (re-exportar)** | Medio | N/A | Documentación externa obligatoria |
+| `Index.html` | Interfaz HTML embebida histórica (pre-GitHub Pages, google.script.run) | 13.3 | 150 | 0 | Ninguna directa | **Sin uso activo confirmado / Candidato a eliminación (pendiente autorización)** | Bajo (0 refs) | N/A (retiro en 9.2.G) | N/A |
+| `Scripts.html` | JavaScript cliente histórico de Index.html (pre-GitHub Pages) | 17.7 | 110 | 0 | Ninguna directa | **Sin uso activo confirmado / Candidato a eliminación (pendiente autorización)** | Bajo (0 refs) | N/A (retiro en 9.2.G) | N/A |
+| `styles.html` | CSS histórico de Index.html (pre-GitHub Pages) | 10.2 | 12 | 0 | Ninguna directa | **Sin uso activo confirmado / Candidato a eliminación (pendiente autorización)** | Bajo (0 refs) | N/A (retiro en 9.2.G) | N/A |
+| `appsscript.json` | Manifiesto de proyecto Google Apps Script (recuperado del editor el 07/12/2026) | 0.2 | 11 | 0 | Ninguna directa | **Activo (verificación contra snapshot v46 pendiente en panel de despliegues)** | Medio | N/A | Documentado externamente |
 
 ### Documentación externa de `appsscript.json` (JSON sin comentarios)
-- **Propósito:** Definir zona horaria (`America/Cancun`), runtime V8, registro de excepciones, configuración de Web App (`executeAs`, `access`) y `oauthScopes`.
-- **Estado actual (07/12/2026):** El archivo `appscript.json` recibido en la exportación local contenía accidentalmente texto plano de una conversación anterior (JSON inválido). **Pendiente re-exportación desde Configuración del proyecto en Apps Script** para auditar sus scopes OAuth y configuración exacta de despliegue.
+- **Contenido confirmado del editor (07/12/2026, sin modificar valores):**
+  - `timeZone`: `"America/Cancun"` (coherente con las reglas horarias del sistema).
+  - `runtimeVersion`: `"V8"` (motor JavaScript moderno de Apps Script).
+  - `exceptionLogging`: `"STACKDRIVER"` (registro centralizado de excepciones en Cloud Logging).
+  - `dependencies`: `{}` (sin bibliotecas externas declaradas).
+  - `oauthScopes`: **ausente / no declarados explícitamente** (Apps Script infiere automáticamente los permisos OAuth según los servicios invocados; su restricción explícita por mínimo privilegio queda reservada a revisión posterior sin alterar v46).
+  - `webapp.executeAs`: `"USER_DEPLOYING"` (ejecuta bajo la identidad del responsable del despliegue).
+  - `webapp.access`: `"ANYONE_ANONYMOUS"` (permite recibir solicitudes HTTP desde GitHub Pages sin exigir sesión Google al usuario final).
+- **Distinción Editor vs v46:** los valores anteriores corresponden al manifiesto actual del editor confirmado por el propietario; su coincidencia exacta con la instantánea inmutable `v46` requiere comprobación visual en *Implementar → Administrar implementaciones*.
+- **Control de acceso obligatorio bajo `ANYONE_ANONYMOUS`:** dado que la capa HTTP acepta peticiones anónimas, toda operación privada depende estrictamente de la autenticación propia del servidor:
+  - **Rutas docentes (~77 acciones en `AttendanceLegacy.gs:ejecutarAccionApi_`):** protegidas obligatoriamente por `validarSesion_(sessionToken)`.
+  - **Rutas familiares de Evaluaciones (3 acciones en `ejecutarAccionEvaluacionesFamilia_`):** protegidas por `evalValidateFamilySession_(token)` (delegado en `directoryValidateFamilySession_`).
+  - **Rutas familiares del directorio (`DirectoryFamily.gs:ejecutarAccionDirectorioPublica_`):** protegidas por `directoryValidateFamilySession_` (`getFamilyProfile`, `saveFamilyProfile`, `getFamilyPortalData`, `getFamilyPortalInitialData`, `getFamilyAcademicData`, `getFamilyAcademicPeriodData`, `completeFamilyOnboarding`, `saveFamilyAccountSettings`).
+  - **Rutas de inscripciones autenticadas (`Enrollment.gs`):** protegidas por `enrollmentSession_` (`getEnrollmentDraft`, `checkEnrollmentCurp`, `saveEnrollmentDraft`, `uploadEnrollmentPhoto`, `getEnrollmentPhoto`, `submitEnrollment`).
+  - **Únicas rutas públicas sin sesión previa:** `login`, `familyLogin`, `enrollmentLogin`, `createEnrollmentAccount`, validación de enlaces/invitaciones/resets (`validateFamilyInvitation`, `registerFamilyAccount`, `requestFamilyPasswordReset`, `validateFamilyReset`, `resetFamilyPassword`, `validateGroupInvitation`, `searchGroupStudents`, `registerGroupFamilyAccount`, `validateEnrollmentLink`) y `doGet` (solo página estática informativa *"Conexión activa"*).
 
 ---
 
@@ -52,7 +65,7 @@
 | `js/core/bancos-loader.js` | Cargador diferido de bancos pedagógicos (3.51 MB) | 1.6 | Inyección de `banco-pda/matematicas/conducta.js` | **Activo** | Bajo | **Crítica** (precarga en Portal Familiar y 4G) |
 | `js/core/backup.js` | Respaldo y restauración local JSON del grupo | 3.4 | Exportación/importación grupal | **Activo** | Bajo | Baja |
 | `js/core/pwa-manager.js` | Registro de Service Worker y aviso de instalación PWA | 3.0 | Ciclo de vida PWA | **Activo** | Bajo | Baja |
-| `js/core/supabase-client.js` | Conector experimental a Supabase PostgreSQL | 5.4 | Prueba/sincronización opcional Supabase | **Pendiente de verificar** | Medio | Media (CDN 48 KB / revisar clave anon) |
+| `js/core/supabase-client.js` | Conector experimental a Supabase PostgreSQL (sin uso operativo en módulos escolares) | 5.4 | 2 botones manuales en Configuración (`test-supabase`, `sync-supabase`) | **Sin uso operativo / Candidato a retiro en 9.3–9.4 (verificación RLS pendiente por propietario)** | Medio | Alta (`~53.4 KB` + `~1.98 s` CDN 4G) |
 | `js/vistas/evaluaciones-trimestrales.js` | Módulo docente Evaluaciones Trimestrales (5 pestañas) | 795.2 | Captura, criterios, desempeño, mensajes, publicación | **Activo** | Alto | **Alta** (peso 795 KB cargado también en familias) |
 | `js/vistas/familias.js` | Directorio, accesos familiares y Portal Familiar completo (5 pestañas + PDF) | 410.6 | Gestión docente familiar + Portal Familiar + `familyRuntime` | **Activo** | Alto | Media (ya optimizado 8.4.E/8.4.F; dividir carga por rol) |
 | `js/vistas/registro-diario.js` | Registro diario de clases y evaluación formativa | 186.4 | Clases, actividades y evaluación por alumno | **Activo** | Alto | Media |
