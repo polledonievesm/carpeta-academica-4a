@@ -315,3 +315,101 @@ Cuando una herramienta especializada del sistema docente requiera una matriz amp
 - Validación física en tableta aplazada por decisión del propietario.
 - Compatibilidad del certificado con Brave pendiente.
 - Verificación independiente de la huella digital del certificado pendiente.
+
+---
+
+## 13. ESTÁNDAR DE INGENIERÍA DE SOFTWARE DE CARPETA ACADÉMICA
+**Fecha de formalización (Etapa 9.2.A):** 07/12/2026  
+**Alcance:** Obligatorio para todas las modificaciones futuras del sistema (Apps Script, JavaScript Vanilla, HTML, CSS, pruebas y documentación). Se integra con las Secciones 1 a 12 sin eliminar restricciones previas ni generar contradicciones.
+
+### 13.1. Principios profesionales obligatorios (aplicación razonada, sin sobreingeniería)
+1. **DRY:** evitar duplicidades reales y reutilizar funciones existentes tras consultar el inventario técnico.
+2. **KISS:** preferir soluciones sencillas, legibles y comprensibles frente a abstracciones innecesarias.
+3. **YAGNI:** no implementar funcionalidades ni capas especulativas no solicitadas.
+4. **SOLID:** aplicar sus principios de forma pragmática cuando mejoren la modularidad en JavaScript Vanilla / Apps Script.
+5. **Clean Code:** mantener código claro, consistente, bien nombrado y mantenible.
+6. **Clean Architecture:** separar progresivamente presentación, comunicación, seguridad, lógica académica, acceso a datos y almacenamiento.
+7. **Separation of Concerns:** delimitar claramente las responsabilidades de cada archivo y módulo.
+8. **Single Source of Truth:** establecer una única fuente autoritativa para cada tipo de información y regla.
+9. **Privacy by Design:** incorporar la protección de datos personales desde el diseño (en armonía con la Sección 7).
+10. **Security by Design:** incorporar autenticación, autorización y validación de servidor desde el desarrollo.
+11. **Fail Secure:** rechazar operaciones no autorizadas y proteger los datos ante errores o estados incompletos.
+12. **Refactoring:** mejorar la estructura interna progresivamente sin alterar el comportamiento esperado.
+13. **Version Control:** mantener trazabilidad limpia en Git sin publicar sin autorización (Sección 5).
+14. **Automated Testing:** comprobar cada modificación mediante pruebas proporcionales a su riesgo (sin auditorías integrales tras cambios menores).
+15. **Performance Engineering:** medir antes y después de optimizar, diferenciando mediciones reales, locales, simuladas y estimadas (Sección 10).
+16. **Scalability:** evitar nuevas dependencias fijas a un único alumno, docente, grupo o escuela, preparando el crecimiento futuro sin reescribir el esquema actual.
+17. **Observability:** facilitar la detección de errores y cuellos de botella mediante métricas técnicas anonimizadas, jamás exponiendo PII ni secretos.
+18. **Accessibility:** garantizar interfaces comprensibles, accesibles y adaptables en computadora, tableta y celular (Sección 9).
+
+> **Regla anti-burocracia:** evitar la sobreingeniería, las abstracciones artificiales y la creación de archivos únicamente para aparentar una arquitectura compleja.
+
+### 13.2. Evolución armonizada del estándar de documentación (actualización de la Sección 6)
+**Qué cambió respecto a la Sección 6 y por qué:** se conserva íntegro el mandato de encabezados, separadores numerados, JSDoc e historial acumulativo de la Sección 6, precisando cinco criterios prácticos para evitar inflación burocrática y mantener documentación verificable:
+- **Fechas reales:** no inventar fechas, autores ni antecedentes; cuando no pueda comprobarse una fecha histórica, escribir exactamente «Fecha histórica no verificada» (equivalente actualizado de «Fecha de creación no registrada»).
+- **Separadores adaptados a responsabilidades reales:** usar bloques numerados (`// 01. ...`, `// 02. ...`) acordes al archivo concreto, sin imponer secciones artificiales vacías.
+- **JSDoc proporcional:** obligatorio y completo (`@param`, `@returns`, `@throws`, dependencias, efectos secundarios, reglas de seguridad y decisiones técnicas — priorizando el *por qué*) en funciones relevantes; breve en utilidades triviales; evitar comentarios que repitan literalmente el código.
+- **Historial sin código muerto:** conservar el historial detallado en `CHANGELOG.md` y Git; dejar en cada archivo únicamente la trazabilidad necesaria para comprenderlo; **nunca** conservar grandes bloques de código eliminado como comentarios.
+- **Registro de comandos y archivos JSON:** registrar los comandos ejecutados (propósito, resultado, errores y correcciones, sin secretos ni PII) en el informe técnico de cada etapa, no dentro de funciones. Documentar `appsscript.json` y otros archivos JSON externamente (en `docs/INVENTARIO_TECNICO.md`) sin agregar comentarios que rompan su sintaxis JSON.
+
+### 13.3. Reglas del inventario maestro y reutilización de funciones
+- Antes de crear cualquier función nueva, es obligatorio consultar [docs/INVENTARIO_TECNICO.md](file:///c:/Users/Polledo/Documents/GitHub/carpeta-academica-4a/docs/INVENTARIO_TECNICO.md) y buscar una implementación reutilizable existente.
+- No fusionar funciones únicamente porque tengan nombres o estructuras similares; verificar antes diferencias de seguridad, validación, concurrencia (`ScriptLock` vs `DocumentLock`), compatibilidad y efectos secundarios.
+- Preferir generación automatizada del inventario para evitar documentos obsoletos.
+
+### 13.4. Organización progresiva de CSS y HTML
+Orden de referencia por responsabilidades al estructurar o mantener estilos:
+1. Variables y colores · 2. Tipografías · 3. Configuración general · 4. Distribución y navegación · 5. Encabezados · 6. Botones · 7. Formularios · 8. Tablas · 9. Tarjetas · 10. Ventanas emergentes · 11. Componentes específicos de módulo · 12. Estados visuales · 13. Accesibilidad · 14. Computadora · 15. Tableta · 16. Celular.
+- **Prohibido** mover reglas CSS indiscriminadamente si ello altera orden, especificidad o cascada.
+- **Prohibido** cambiar selectores, clases, IDs o eventos únicamente por estética organizativa.
+- Conservar siempre código fuente legible y documentado; no introducir procesos de compilación innecesarios sin justificar beneficio medible.
+
+### 13.5. Distribución de la documentación
+- `README.md` (cuando corresponda): descripción general, arquitectura e instalación.
+- `GEMINI.md`: reglas permanentes de desarrollo (fuente única de normas).
+- `CHANGELOG.md`: historial de cambios por etapa (mejoras, correcciones, sustituciones, eliminaciones y commits).
+- `docs/INVENTARIO_TECNICO.md`: inventario maestro de archivos, funciones, dependencias y documentación externa de JSON.
+- Código fuente: propósito, secciones y decisiones técnicas relevantes.
+- Git: trazabilidad exacta de modificaciones.
+- Informes técnicos de etapa: comandos, pruebas, métricas y resultados.
+
+### 13.6. Arquitectura objetivo en 6 capas (evolución progresiva)
+1. **Capa de presentación:** HTML, CSS y JavaScript de vistas.
+2. **Capa de comunicación:** API, enrutador `doPost`, transporte cliente y contratos de solicitud/respuesta.
+3. **Capa de seguridad:** autenticación, autorización, validación Zero-Trust y aislamiento institucional/familiar.
+4. **Capa de lógica académica:** asistencia, evaluaciones trimestrales, calificaciones, directorio, pagos, inscripciones, registro diario y reportes.
+5. **Capa de acceso a datos:** operaciones centralizadas, memoizadas por ejecución y controladas sobre Google Sheets y Google Drive.
+6. **Capa de almacenamiento:** Google Sheets privado y Google Drive privado (nunca datos reales incrustados en código ni GitHub).
+
+### 13.7. Metodología permanente de desarrollo (13 pasos)
+1. Comprender los requisitos.
+2. Consultar `GEMINI.md`.
+3. Revisar el inventario técnico (`docs/INVENTARIO_TECNICO.md`).
+4. Buscar funciones existentes reutilizables.
+5. Identificar dependencias y riesgos.
+6. Diseñar una solución proporcional a la necesidad.
+7. Implementar únicamente el alcance autorizado.
+8. Documentar las modificaciones.
+9. Ejecutar pruebas focalizadas proporcionales al riesgo (la auditoría integral permanece reservada a la Etapa 10).
+10. Verificar privacidad e integridad.
+11. Registrar los cambios en Git cuando corresponda.
+12. Preparar la validación multidispositivo del propietario.
+13. Solicitar autorización expresa antes de publicar o desplegar.
+
+### 13.8. Definition of Done (Definición de una mejora terminada)
+Una mejora se considera **técnicamente terminada** únicamente cuando:
+1. Cumple los requisitos autorizados.
+2. Reutiliza funciones existentes cuando corresponda.
+3. No introduce duplicidades injustificadas.
+4. Respeta la arquitectura del sistema y las reglas de `GEMINI.md`.
+5. Mantiene código legible y documentado conforme a la Sección 13.2.
+6. Protege los datos personales (Sección 7).
+7. Preserva la integridad de los registros.
+8. Supera las pruebas proporcionales a su riesgo (0 excepciones no capturadas en navegador).
+9. No introduce regresiones injustificadas de rendimiento.
+10. Conserva las funcionalidades anteriores.
+11. Registra los cambios realizados (`CHANGELOG.md` / historial / commit local).
+12. Identifica claramente las limitaciones y verificaciones pendientes.
+13. Está preparada para validación del propietario en el entorno multidispositivo local.
+
+> **Distinción obligatoria de estados:** diferenciar siempre entre *implementación terminada*, *validación técnica*, *aceptación del propietario* y *publicación efectiva*.

@@ -1,0 +1,40 @@
+# Historial de Cambios — Carpeta Académica
+
+Registro cronológico y acumulativo de etapas, mejoras funcionales, correcciones de seguridad, optimizaciones y normalizaciones documentales.  
+*(Las versiones anteriores a la formalización de este archivo permanecen trazadas íntegramente en el historial de Git).*
+
+---
+
+## [Etapa 9.2.A] — 07/12/2026 (`desarrollo-7b2`) — Normalización Profesional de Ingeniería de Software
+- **Tipo:** Exclusivamente documental, de inventariado, auditoría de privacidad y diagnóstico complementario (**0 cambios en código funcional**).
+- **Archivos agregados:**
+  - `docs/INVENTARIO_TECNICO.md`: Inventario maestro automatizado de los 18 archivos de Apps Script, módulos frontend SPA, mapa de dependencias, catálogo de 421 funciones y clasificación de duplicidades.
+  - `CHANGELOG.md`: Registro centralizado de historial de cambios por etapa.
+- **Archivos modificados:**
+  - `GEMINI.md`: Incorporación de la Sección 13 (*Estándar de Ingeniería de Software de Carpeta Académica*: 18 principios obligatorios, estándar definitivo de documentación armonizado con Sección 6, organización progresiva CSS/HTML, distribución documental, arquitectura objetivo en 6 capas, metodología de 13 pasos y Definition of Done).
+- **Diagnóstico y privacidad:**
+  - Verificados los 18 archivos exportados de Apps Script con huellas SHA-256; resueltas 63/63 funciones privadas pendientes de la Etapa 9.1 (421 funciones, 0 colisiones).
+  - Diagnosticado `InstalacionNumeroLista4a.gs` como instalador único sin referencias activas que contiene datos reales incrustados (propuesta de retiro seguro pendiente de autorización).
+  - Detectado que `appscript.json` exportado contenía texto no JSON y requiere re-exportación; reportada revisión recomendada de `js/core/supabase-client.js` (clave `anon` pública).
+  - Completado diagnóstico de rendimiento en `grades.gs`, `AttendanceMonthly.gs`, `PaymentsIntegration.gs`, `Enrollment.gs`, `AcademicV2.gs`, `DailyReport.gs` e `Instruments.gs`, y diseñada propuesta de instrumentación opt-in para la Etapa 9.2.B.
+
+## [Etapa 9.1] — 06/12/2026 (`db44c9a`) — Cierre Documental Etapa 8 y Diagnóstico de Rendimiento
+- **Tipo:** Diagnóstico, medición CDP (escritorio y móvil 4G simulado) y cierre documental de la Etapa 8.
+- **Archivos modificados:** `GEMINI.md` (Sección 12: registro formal de aprobaciones de computadora y Samsung Galaxy A55 5G, 12/12 pruebas visuales, 7/7 autenticadas Chrome y certificado CA instalado).
+- **Resultados clave:** Identificación de 18 problemas priorizados (`P-01` a `P-18`) en frontend (`7.01 MB` carga fría móvil 4G / `34.76 s`), Apps Script v46 y Google Sheets.
+
+## [Etapa 8.4.F] — 06/12/2026 (`b523eab`) — Refinamiento Visual Móvil del Portal Familiar
+- **Archivos modificados:** `js/vistas/familias.js`, `css/familias.css`, `GEMINI.md` (Sección 9 reglas 36–47).
+- **Cambios:** Calendario semanal de Tareas permanente en 1 fila (`Lun`–`Vie`), filtro desplegable único `<select>`, tarjetas compactas legibles, Desempeño integral sin escala `E/B/R/A` ni contadores numéricos con tipografía `15px` y valoración a la derecha, y corrección definitiva de superposición del encabezado móvil (`0px`).
+
+## [Entorno Multidispositivo] — 06/12/2026 (`992802f`) — Servidor Local Seguro LAN/HTTPS
+- **Archivos modificados:** `GEMINI.md` (Sección 11) y herramienta local `scratch/local_server.js` (no rastreada).
+- **Cambios:** Soporte `--lan --https` con detección dinámica de IPv4, SAN locales, instancia única y bloqueo estricto de archivos internos/privados.
+
+## [Etapa 8.4.E] — 06/12/2026 (`18b21b3`) — Optimización de Carga y Actualización Automática del Portal Familiar
+- **Archivos modificados:** `js/vistas/familias.js`, `css/familias.css`, `GEMINI.md` (Sección 10).
+- **Cambios:** Corrección de actualización automática en Datos familiares y Mi cuenta (`familyRuntime.uiHooks`), caché en RAM multi-semana con TTL, deduplicación in-flight, protección contra respuestas fuera de orden y actualización dirigida de lista en Tareas.
+
+## [Etapa 8.4 / 8.3 / 8.2 / 8] — 06/12/2026 (`0c62c5d`, `3be2b37`, `033f586`, `2b86204`, `7c477c4`, `1de8a45`)
+- **Despliegue de backend:** Apps Script `v46`.
+- **Cambios:** Integración integral de Evaluaciones Trimestrales en Portal Familiar, cuenta técnica aislada (`revisor.tecnico`), exclusión en servidor de calificaciones provisionales, reorganización en 5 pestañas familiares y 4 apartados de Calificaciones, y optimización visual del panel docente en 5 pestañas.
