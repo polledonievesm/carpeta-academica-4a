@@ -78,7 +78,15 @@
  *     * Estados de carga/actualización/error reales en Resumen, Tareas, Calificaciones, Datos familiares y
  *       Mi cuenta (sin confundir carga pendiente con ausencia de registros), actualización dirigida de lista
  *       al filtrar Tareas, detección de nuevas publicaciones/republicaciones y memoización de shell.
- *       vacíos verticales innecesarios y actualización de avisos y notificaciones hacia «Calificaciones».
+ *   - 06/12/2026 (Modificación funcional y documental — Etapa 8.4.F Refinamiento Visual del Portal Familiar):
+ *     * Rediseño de la pestaña Tareas: calendario semanal compacto permanente en una sola fila (Lun–Vie)
+ *       con navegación entre semanas, día actual seleccionado por defecto, opción compacta «Ver semana»,
+ *       un solo selector desplegable (<select>) con los 6 estados de filtro sin consultas al servidor y
+ *       tarjetas de tareas más compactas y legibles.
+ *     * Rediseño de Calificaciones — Desempeño integral: retiro visual de la caja de escala E/B/R/A,
+ *       de las letras E/B/R/A en etiquetas, de los contadores numéricos de categoría y de textos
+ *       redundantes de conteo, conservando internamente los códigos E/B/R/A y los 23 indicadores con
+ *       listado compacto cebra, tipografía más grande y valoración textual alineada a la derecha.
  * ============================================================================
  */
 
@@ -1949,8 +1957,8 @@ window.familyMessage = familyMessage;
   let familyCurrentDate = null;
   window.resetFamilyCurrentDate = () => { familyCurrentDate = null; window.familyCurrentDate = null; };
   window.getFamilyDefaultDate = () => resolveSchoolDate(getCancunTodayDate());
-  let familyTasksScope = 'week'; // 'week' | 'day'
-  let familyTasksFilter = 'all'; // 'all' | 'entregada' | 'pendiente' | 'incompleta' | 'tarde'
+  let familyTasksScope = 'day'; // 'day' (predeterminado Etapa 8.4.F) | 'week'
+  let familyTasksFilter = 'all'; // 'all' | 'entregada' | 'tarde' | 'incompleta' | 'pendiente' | 'no_entregada'
   let familyEditingAccordion = null; // null | 0..5
   let familyPasswordFolded = true;
 
@@ -3300,8 +3308,96 @@ window.familyMessage = familyMessage;
   }
 
   // ------------------------------------------------------------------------
-  // 2. PESTAÑA: TAREAS (5 ESTADOS COMPLETOS Y FILTROS PRECISOS — ETAPA 8.3)
+  // 2. PESTAÑA: TAREAS (CALENDARIO SEMANAL COMPACTO 1 FILA Y FILTRO DESPLEGABLE — ETAPA 8.4.F)
   // ------------------------------------------------------------------------
+
+  /**
+   * TÍTULO: Construcción compartida de tarjetas compactas de tareas escolares
+   * NOMBRE TÉCNICO: buildFamilyTaskCardsHtml
+   * FECHA DE CREACIÓN: 06/12/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 06/12/2026
+   *
+   * QUÉ HACE:
+   *   Genera el marcado HTML compacto y legible de la lista de tareas filtradas, organizando
+   *   título + estado en la cabecera, fecha + campo formativo en la meta, descripción en línea
+   *   propia sin amontonamiento y observación del docente cuando exista.
+   *
+   * PARA QUÉ SIRVE:
+   *   Reutilizar exactamente el mismo diseño compacto entre el render completo de Tareas y
+   *   la actualización dirigida al cambiar el filtro desplegable (0 peticiones al servidor).
+   *
+   * POR QUÉ SE CREÓ:
+   *   Eliminar duplicación entre renderModernTasks y updateModernTasksListOnly y mejorar la
+   *   legibilidad móvil en la Etapa 8.4.F.
+   *
+   * PARÁMETROS:
+   *   @param {Array<Object>} itemsList Arreglo de objetos { task, cls } filtrados.
+   *
+   * RESULTADO: @return {string} HTML de las tarjetas de tareas.
+   * DEPENDENCIAS: escapeHtml, formatEvalPeriodDateShort, familySvg.
+   * HISTORIAL: 06/12/2026 (Modificación funcional — Etapa 8.4.F): Creación inicial.
+   */
+  function buildFamilyTaskCardsHtml(itemsList) {
+    return `
+      <div class="family-task-horizontal-list">
+        ${itemsList.map(({ task, cls }) => {
+          const extraMeta = [task.type, task.material, task.pages ? `Pág. ${task.pages}` : ''].filter(Boolean).join(' · ');
+          const descriptionText = String(task.description || task.descripcion || '').trim();
+          const detailLine = [descriptionText, extraMeta].filter(Boolean).join(' · ');
+          const authorizedNote = String(task.feedback || task.indication || task.instructions || task.opportunities || '').trim();
+          const dateShort = formatEvalPeriodDateShort(task.date) || task.date || '';
+
+          return `
+            <article class="family-task-card-row ${escapeHtml(cls.borderClass)}">
+              <div class="family-task-card-head">
+                <h3 class="family-task-card-title">${escapeHtml(task.title || task.name || 'Actividad escolar')}</h3>
+                <span class="family-task-status-badge ${escapeHtml(cls.badgeClass)}">
+                  ${escapeHtml(cls.badgeText)}
+                </span>
+              </div>
+              <div class="family-task-card-meta">
+                <span class="family-task-date-chip">${familySvg('calendarDays', 14)} ${escapeHtml(dateShort)}${task.dueTime ? ' · ' + escapeHtml(task.dueTime) : ''}</span>
+                <span class="family-task-field-tag">${escapeHtml(task.source || 'Campo formativo')}</span>
+              </div>
+              ${detailLine ? `<p class="family-task-desc-line">${escapeHtml(detailLine)}</p>` : ''}
+              ${authorizedNote ? `<p class="family-task-note-line">${escapeHtml(authorizedNote)}</p>` : ''}
+            </article>
+          `;
+        }).join('')}
+      </div>
+    `;
+  }
+
+  /**
+   * TÍTULO: Renderizado principal de la pestaña «Tareas» con calendario semanal permanente en 1 fila
+   * NOMBRE TÉCNICO: renderModernTasks
+   * FECHA DE CREACIÓN: Fecha de creación no registrada.
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 06/12/2026
+   *
+   * QUÉ HACE:
+   *   Renderiza el calendario semanal compacto permanente (Lunes a Viernes en una sola fila con
+   *   navegación entre semanas, día actual seleccionado por defecto y opción secundaria «Ver semana»),
+   *   resumen compacto de cumplimiento con barra de progreso, un único selector desplegable de estado
+   *   (6 opciones) y el listado compacto de tareas.
+   *
+   * PARA QUÉ SIRVE:
+   *   Mostrar más tareas visibles desde la primera pantalla móvil sin botones repetitivos ni saltos
+   *   de fila, manteniendo 0 solicitudes al servidor al cambiar día dentro de la misma semana o filtrar.
+   *
+   * POR QUÉ SE MODIFICÓ:
+   *   Cumplir la Sección 2 de la Etapa 8.4.F a partir de pruebas en dispositivo móvil físico.
+   *
+   * PARÁMETROS: Ninguno.
+   * RESULTADO: {void}
+   * DEPENDENCIAS:
+   *   familyPortalData, collectFamilyAllTasks, classifyFamilyTaskStatus, getPeriodForDate,
+   *   getWeekDaysForPeriod, getSchoolPeriods, buildFamilyTaskCardsHtml, updateModernTasksListOnly.
+   * HISTORIAL:
+   *   - 06/12/2026 (Modificación funcional — Etapa 8.3): 5 estados completos de tareas.
+   *   - 06/12/2026 (Modificación funcional — Etapa 8.4.E): Contenedor dirigido de lista y estados de carga reales.
+   *   - 06/12/2026 (Modificación funcional — Etapa 8.4.F): Calendario 5 días en 1 fila permanente,
+   *     filtro único desplegable (<select>) y tarjetas reorganizadas de mayor legibilidad.
+   */
   function renderModernTasks() {
     const host = $('#familyTasks');
     if (!host || !familyPortalData) return;
@@ -3310,12 +3406,14 @@ window.familyMessage = familyMessage;
     const reportAttendance = academic.weeklyReport?.attendance?.records || [];
     const allTasks = collectFamilyAllTasks(academic);
 
+    const periods = getSchoolPeriods();
     const curPeriod = getPeriodForDate(familyCurrentDate);
     const days = getWeekDaysForPeriod(curPeriod, familyCurrentDate);
+    const weekTasksAll = allTasks.filter(t => t.date >= curPeriod.startMondayIso && t.date <= curPeriod.endFridayIso);
 
     const scopedTasks = familyTasksScope === 'day'
       ? allTasks.filter(t => t.date === familyCurrentDate)
-      : allTasks.filter(t => t.date >= curPeriod.startMondayIso && t.date <= curPeriod.endFridayIso);
+      : weekTasksAll;
 
     const classifiedScoped = scopedTasks.map(t => ({ task: t, cls: classifyFamilyTaskStatus(t.status) }));
     const totalCount = classifiedScoped.length;
@@ -3327,7 +3425,6 @@ window.familyMessage = familyMessage;
       return x.cls.key === familyTasksFilter;
     });
 
-    const periodHtml = renderPeriodSelectorHtml('familyTasks');
     const curMonIso = curPeriod?.startMondayIso || '';
     const isWeekLoading = Boolean(curMonIso && familyRuntime.academic.loadingWeeks.has(curMonIso));
     const isWeekRefreshing = Boolean(curMonIso && familyRuntime.academic.refreshingWeeks.has(curMonIso));
@@ -3367,108 +3464,142 @@ window.familyMessage = familyMessage;
       if (!itemsList.length) {
         return `
           <div class="family-tasks-empty-card">
-            <div style="display: flex; justify-content: center; color: #94a3b8;">${familySvg('clipboardCheck', 40)}</div>
-            <p>${familyTasksScope === 'day' ? escapeHtml(dayEmptyMessage) : (totalCount === 0 ? 'No se encontraron tareas registradas para esta semana.' : 'No se encontraron tareas con el filtro seleccionado.')}</p>
+            <div style="display: flex; justify-content: center; color: #94a3b8;">${familySvg('clipboardCheck', 36)}</div>
+            <p>${familyTasksScope === 'day'
+              ? (totalCount === 0 ? escapeHtml(dayEmptyMessage) : 'No se encontraron tareas de este día con el filtro seleccionado.')
+              : (totalCount === 0 ? 'No se encontraron tareas registradas para esta semana.' : 'No se encontraron tareas con el filtro seleccionado.')}</p>
           </div>
         `;
       }
-      return `
-        <div class="family-task-horizontal-list">
-          ${itemsList.map(({ task, cls }) => {
-            let fieldIcon = familySvg('bookOpen', 22);
-            const sourceLower = String(task.source || '').toLowerCase();
-            if (sourceLower.includes('saber') || sourceLower.includes('cient') || sourceLower.includes('mat')) {
-              fieldIcon = familySvg('flask', 22);
-            } else if (sourceLower.includes('ética') || sourceLower.includes('sociedad')) {
-              fieldIcon = familySvg('leaf', 22);
-            } else if (sourceLower.includes('humano') || sourceLower.includes('comunitar')) {
-              fieldIcon = familySvg('users', 22);
-            }
+      return buildFamilyTaskCardsHtml(itemsList);
+    };
 
-            const extraMeta = [task.type, task.material, task.pages ? `Pág. ${task.pages}` : ''].filter(Boolean).join(' · ');
-            const authorizedNote = task.feedback || task.indication || task.instructions || task.opportunities || '';
+    // Indicadores reales discretos por día escolar (sin inventar datos)
+    const daySummaryMap = {};
+    weekTasksAll.forEach(t => {
+      if (!t || !t.date) return;
+      if (!daySummaryMap[t.date]) daySummaryMap[t.date] = { total: 0, delivered: 0 };
+      daySummaryMap[t.date].total += 1;
+      if (classifyFamilyTaskStatus(t.status).isDelivered) {
+        daySummaryMap[t.date].delivered += 1;
+      }
+    });
 
+    const canPrevWeek = curPeriod.number > 1;
+    const canNextWeek = curPeriod.number < periods.length;
+    const dayHeadingShort = formatDayLong(familyCurrentDate);
+    const scopeTitleText = familyTasksScope === 'day'
+      ? `Tareas · ${dayHeadingShort.charAt(0).toUpperCase() + dayHeadingShort.slice(1)}`
+      : `Tareas de la semana ${curPeriod.number}`;
+
+    const filterOptions = [
+      { value: 'all', label: 'Todas' },
+      { value: 'entregada', label: 'Entregadas' },
+      { value: 'tarde', label: 'Tardías' },
+      { value: 'incompleta', label: 'Incompletas' },
+      { value: 'pendiente', label: 'Pendientes' },
+      { value: 'no_entregada', label: 'No entregadas' }
+    ];
+
+    host.innerHTML = `
+      <div id="familyPeriodLiveRegion" class="sr-only" aria-live="polite"></div>
+      ${isWeekRefreshing ? `<div class="family-inline-status-banner is-updating" role="status" aria-live="polite"><span class="family-inline-spinner" aria-hidden="true"></span><span>Actualizando tareas de esta semana…</span></div>` : ''}
+
+      <!-- Calendario semanal compacto permanente (5 días escolares en 1 fila) -->
+      <section class="family-tasks-week-strip" aria-label="Calendario semanal de tareas">
+        <div class="family-tasks-week-nav">
+          <button type="button"
+            class="family-tasks-week-arrow"
+            data-action="family-period-prev-week"
+            aria-label="Semana anterior"
+            ${canPrevWeek ? '' : 'disabled'}>
+            ${familySvg('chevronLeft', 18)}
+          </button>
+
+          <div class="family-tasks-week-title-wrap">
+            <span class="family-tasks-week-label">Semana ${curPeriod.number} · ${escapeHtml(curPeriod.rangeLabel)}</span>
+            <button type="button"
+              class="family-tasks-week-toggle-btn ${familyTasksScope === 'week' ? 'is-active' : ''}"
+              data-action="family-tasks-scope"
+              data-scope="${familyTasksScope === 'day' ? 'week' : 'day'}"
+              aria-pressed="${familyTasksScope === 'week' ? 'true' : 'false'}">
+              ${familyTasksScope === 'day' ? 'Ver toda la semana' : 'Volver al día'}
+            </button>
+          </div>
+
+          <button type="button"
+            class="family-tasks-week-arrow"
+            data-action="family-period-next-week"
+            aria-label="Semana siguiente"
+            ${canNextWeek ? '' : 'disabled'}>
+            ${familySvg('chevronRight', 18)}
+          </button>
+        </div>
+
+        <div class="family-tasks-5day-grid" role="tablist" aria-label="Días escolares de lunes a viernes">
+          ${days.slice(0, 5).map(d => {
+            const isSelected = (familyTasksScope === 'day' && d.date === familyCurrentDate);
+            const info = daySummaryMap[d.date] || null;
+            const dotClass = !info
+              ? 'is-none'
+              : (info.delivered === info.total ? 'is-done' : 'is-pending');
+            const ariaTasks = info ? `, ${info.total} tarea${info.total > 1 ? 's' : ''}` : ', sin tareas registradas';
             return `
-              <article class="family-task-card-row ${escapeHtml(cls.borderClass)}">
-                <div class="family-task-left-section">
-                  <span class="family-task-square-badge is-${escapeHtml(cls.badgeClass)}">
-                    ${fieldIcon}
-                  </span>
-                  <div class="family-task-info-content">
-                    <h3>${escapeHtml(task.title || task.name || 'Actividad escolar')}</h3>
-                    <div class="family-task-datetime-line">
-                      <span>${familySvg('calendarDays', 15)} Fecha: ${escapeHtml(formatEvalPeriodDateShort(task.date) || task.date || '')}${task.dueTime ? ' · ' + escapeHtml(task.dueTime) : ''}</span>
-                      ${extraMeta ? `<span class="family-task-extra-meta">${escapeHtml(extraMeta)}</span>` : ''}
-                    </div>
-                    <div class="family-task-meta-row">
-                      <span class="family-task-field-tag">${escapeHtml(task.source || 'Campo formativo')}</span>
-                      ${authorizedNote ? `<span class="family-task-indication-pill">${escapeHtml(authorizedNote)}</span>` : ''}
-                    </div>
-                  </div>
-                </div>
-                <div class="family-task-right-status">
-                  <span class="family-task-status-badge ${escapeHtml(cls.badgeClass)}">
-                    ${escapeHtml(cls.badgeText)}
-                  </span>
-                </div>
-              </article>
+              <button type="button"
+                role="tab"
+                aria-selected="${isSelected ? 'true' : 'false'}"
+                aria-label="${escapeHtml(d.label)} ${escapeHtml(String(d.day))}${ariaTasks}"
+                class="family-tasks-day-cell ${isSelected ? 'active' : ''} ${familyTasksScope === 'week' ? 'is-week-scope' : ''}"
+                data-action="family-tasks-day-click"
+                data-date="${d.date}">
+                <span class="family-tasks-day-abbr">${escapeHtml(d.label)}</span>
+                <strong class="family-tasks-day-num">${escapeHtml(String(d.day))}</strong>
+                <span class="family-tasks-day-dot ${dotClass}" aria-hidden="true"></span>
+              </button>
             `;
           }).join('')}
         </div>
-      `;
-    };
+      </section>
 
-    host.innerHTML = `
-      ${periodHtml}
-      ${isWeekRefreshing ? `<div class="family-inline-status-banner is-updating" role="status" aria-live="polite"><span class="family-inline-spinner" aria-hidden="true"></span><span>Actualizando tareas de esta semana…</span></div>` : ''}
-
-      <div class="family-tasks-top-header">
-        <div class="family-tasks-headline">
-          <h2>Tareas de la semana</h2>
-          <p>${familyTasksScope === 'day' ? 'Mostrando tareas de ' + escapeHtml(formatDayLong(familyCurrentDate)) : 'Semana ' + curPeriod.number + ' · ' + escapeHtml(curPeriod.rangeLabel)}</p>
+      <!-- Barra compacta: título + cumplimiento + filtro único desplegable -->
+      <section class="family-tasks-summary-bar" aria-label="Resumen y filtro de tareas">
+        <div class="family-tasks-summary-top">
+          <div class="family-tasks-summary-left">
+            <h2 class="family-tasks-scope-heading">${escapeHtml(scopeTitleText)}</h2>
+            <span class="family-tasks-delivered-pill">
+              ${isWeekLoading && totalCount === 0 ? 'Cargando…' : `✓ ${completedCount}/${totalCount} entregadas`}
+            </span>
+          </div>
+          <label class="family-tasks-filter-wrap" for="familyTasksFilterSelect">
+            <span class="sr-only">Filtrar tareas por estado</span>
+            <select id="familyTasksFilterSelect" class="family-tasks-filter-select" aria-label="Filtrar tareas por estado">
+              ${filterOptions.map(opt => `<option value="${opt.value}" ${familyTasksFilter === opt.value ? 'selected' : ''}>${escapeHtml(opt.label)}</option>`).join('')}
+            </select>
+          </label>
         </div>
-        <div class="family-tasks-delivered-pill">
-          ${isWeekLoading && totalCount === 0 ? 'Cargando…' : `✓ ${completedCount} de ${totalCount} entregadas`}
+        <div class="family-mini-progress family-tasks-progress-slim" aria-label="Avance de cumplimiento ${progressPct}%">
+          <i style="width: ${progressPct}%"></i>
         </div>
-      </div>
-
-      <div class="family-mini-progress" style="margin-bottom: 14px;">
-        <i style="width: ${progressPct}%"></i>
-      </div>
-
-      <!-- Controles: Ámbito y Filtros (5 estados completos) -->
-      <div class="family-tasks-controls-bar">
-        <div class="family-scope-segmented">
-          <button type="button" class="family-scope-pill-btn ${familyTasksScope === 'week' ? 'active' : ''}" data-action="family-tasks-scope" data-scope="week">Toda la semana</button>
-          <button type="button" class="family-scope-pill-btn ${familyTasksScope === 'day' ? 'active' : ''}" data-action="family-tasks-scope" data-scope="day">Día seleccionado</button>
-        </div>
-
-        <div class="family-filter-pills-row">
-          <button type="button" class="family-filter-tag-btn ${familyTasksFilter === 'all' ? 'active' : ''}" data-action="family-tasks-filter" data-filter="all">Todas</button>
-          <button type="button" class="family-filter-tag-btn ${familyTasksFilter === 'entregada' ? 'active' : ''}" data-action="family-tasks-filter" data-filter="entregada">Entregadas</button>
-          <button type="button" class="family-filter-tag-btn ${familyTasksFilter === 'tarde' ? 'active' : ''}" data-action="family-tasks-filter" data-filter="tarde">Tardías</button>
-          <button type="button" class="family-filter-tag-btn ${familyTasksFilter === 'incompleta' ? 'active' : ''}" data-action="family-tasks-filter" data-filter="incompleta">Incompletas</button>
-          <button type="button" class="family-filter-tag-btn ${familyTasksFilter === 'pendiente' ? 'active' : ''}" data-action="family-tasks-filter" data-filter="pendiente">Pendientes</button>
-          <button type="button" class="family-filter-tag-btn ${familyTasksFilter === 'no_entregada' ? 'active' : ''}" data-action="family-tasks-filter" data-filter="no_entregada">No entregadas</button>
-        </div>
-      </div>
-
-      <!-- Sub-fila de 5 botones de día cuando Día seleccionado está activo -->
-      ${familyTasksScope === 'day' ? `
-        <div class="family-tasks-days-subrow" aria-label="Seleccionar día de tareas">
-          ${days.map(d => `
-            <button type="button" class="family-task-day-btn ${d.date === familyCurrentDate ? 'active' : ''}" data-action="family-tasks-day-click" data-date="${d.date}">
-              <span>${escapeHtml(d.label)}</span> <b>${escapeHtml(String(d.day))}</b>
-            </button>
-          `).join('')}
-        </div>
-      ` : ''}
+      </section>
 
       <!-- Contenedor dirigido de lista de tareas (evita reconstruir toda la pestaña al filtrar) -->
       <div id="familyTasksListContainer">
         ${buildTasksListInnerHtml(filteredItems)}
       </div>
     `;
+
+    // Listener delegado único para el selector desplegable de estado (sin acumular listeners ni consultar servidor)
+    if (host.dataset.tasksFilterBound !== '1') {
+      host.dataset.tasksFilterBound = '1';
+      host.addEventListener('change', (evt) => {
+        const sel = evt.target && evt.target.closest ? evt.target.closest('#familyTasksFilterSelect') : null;
+        if (!sel) return;
+        familyTasksFilter = String(sel.value || 'all');
+        if (!updateModernTasksListOnly()) {
+          renderModernTasks();
+        }
+      });
+    }
   }
 
   /**
@@ -3478,26 +3609,33 @@ window.familyMessage = familyMessage;
    * FECHA DE ÚLTIMA MODIFICACIÓN: 06/12/2026
    *
    * QUÉ HACE:
-   *   Actualiza únicamente las clases activas de los botones de filtro y el contenedor #familyTasksListContainer
-   *   en memoria (0 consultas al servidor) sin destruir el encabezado ni los controles de periodo.
+   *   Sincroniza el valor del selector desplegable #familyTasksFilterSelect y actualiza únicamente
+   *   el contenedor #familyTasksListContainer en memoria (0 consultas al servidor) sin destruir
+   *   el calendario semanal ni el resumen de cumplimiento.
    *
    * PARA QUÉ SIRVE:
-   *   Evitar parpadeos, pérdida de foco y renderizados completos innecesarios al filtrar Tareas (Sección 6).
+   *   Evitar parpadeos, pérdida de foco y renderizados completos innecesarios al filtrar Tareas.
    *
-   * POR QUÉ SE CREÓ: Cumplir la Sección 6 de la Etapa 8.4.E.
+   * POR QUÉ SE MODIFICÓ:
+   *   Adaptar la actualización dirigida al filtro desplegable único (<select>) y tarjetas compactas
+   *   introducidos en la Etapa 8.4.F.
+   *
    * PARÁMETROS: Ninguno.
    * RESULTADO: {boolean} true si se actualizó de forma dirigida; false si requirió render completo.
-   * DEPENDENCIAS: familyPortalData, collectFamilyAllTasks, classifyFamilyTaskStatus, familyTasksFilter.
-   * HISTORIAL: 06/12/2026 — Creación inicial (Etapa 8.4.E).
+   * DEPENDENCIAS: familyPortalData, collectFamilyAllTasks, classifyFamilyTaskStatus, buildFamilyTaskCardsHtml.
+   * HISTORIAL:
+   *   - 06/12/2026 (Modificación funcional — Etapa 8.4.E): Creación inicial.
+   *   - 06/12/2026 (Modificación funcional — Etapa 8.4.F): Soporte para #familyTasksFilterSelect y buildFamilyTaskCardsHtml.
    */
   function updateModernTasksListOnly() {
     const host = $('#familyTasks');
     const listWrap = host ? host.querySelector('#familyTasksListContainer') : null;
     if (!host || !listWrap || !familyPortalData) return false;
 
-    host.querySelectorAll('.family-filter-tag-btn').forEach(btn => {
-      btn.classList.toggle('active', btn.dataset.filter === familyTasksFilter);
-    });
+    const filterSelect = host.querySelector('#familyTasksFilterSelect');
+    if (filterSelect && filterSelect.value !== familyTasksFilter) {
+      filterSelect.value = familyTasksFilter;
+    }
 
     const academic = familyPortalData.academic || {};
     const reportAttendance = academic.weeklyReport?.attendance?.records || [];
@@ -3517,51 +3655,16 @@ window.familyMessage = familyMessage;
     if (!filteredItems.length) {
       listWrap.innerHTML = `
         <div class="family-tasks-empty-card">
-          <div style="display: flex; justify-content: center; color: #94a3b8;">${familySvg('clipboardCheck', 40)}</div>
-          <p>${familyTasksScope === 'day' ? escapeHtml(dayEmptyMessage) : (classifiedScoped.length === 0 ? 'No se encontraron tareas registradas para esta semana.' : 'No se encontraron tareas con el filtro seleccionado.')}</p>
+          <div style="display: flex; justify-content: center; color: #94a3b8;">${familySvg('clipboardCheck', 36)}</div>
+          <p>${familyTasksScope === 'day'
+            ? (classifiedScoped.length === 0 ? escapeHtml(dayEmptyMessage) : 'No se encontraron tareas de este día con el filtro seleccionado.')
+            : (classifiedScoped.length === 0 ? 'No se encontraron tareas registradas para esta semana.' : 'No se encontraron tareas con el filtro seleccionado.')}</p>
         </div>
       `;
       return true;
     }
 
-    listWrap.innerHTML = `
-      <div class="family-task-horizontal-list">
-        ${filteredItems.map(({ task, cls }) => {
-          let fieldIcon = familySvg('bookOpen', 22);
-          const sourceLower = String(task.source || '').toLowerCase();
-          if (sourceLower.includes('saber') || sourceLower.includes('cient') || sourceLower.includes('mat')) {
-            fieldIcon = familySvg('flask', 22);
-          } else if (sourceLower.includes('ética') || sourceLower.includes('sociedad')) {
-            fieldIcon = familySvg('leaf', 22);
-          } else if (sourceLower.includes('humano') || sourceLower.includes('comunitar')) {
-            fieldIcon = familySvg('users', 22);
-          }
-          const extraMeta = [task.type, task.material, task.pages ? `Pág. ${task.pages}` : ''].filter(Boolean).join(' · ');
-          const authorizedNote = task.feedback || task.indication || task.instructions || task.opportunities || '';
-          return `
-            <article class="family-task-card-row ${escapeHtml(cls.borderClass)}">
-              <div class="family-task-left-section">
-                <span class="family-task-square-badge is-${escapeHtml(cls.badgeClass)}">${fieldIcon}</span>
-                <div class="family-task-info-content">
-                  <h3>${escapeHtml(task.title || task.name || 'Actividad escolar')}</h3>
-                  <div class="family-task-datetime-line">
-                    <span>${familySvg('calendarDays', 15)} Fecha: ${escapeHtml(formatEvalPeriodDateShort(task.date) || task.date || '')}${task.dueTime ? ' · ' + escapeHtml(task.dueTime) : ''}</span>
-                    ${extraMeta ? `<span class="family-task-extra-meta">${escapeHtml(extraMeta)}</span>` : ''}
-                  </div>
-                  <div class="family-task-meta-row">
-                    <span class="family-task-field-tag">${escapeHtml(task.source || 'Campo formativo')}</span>
-                    ${authorizedNote ? `<span class="family-task-indication-pill">${escapeHtml(authorizedNote)}</span>` : ''}
-                  </div>
-                </div>
-              </div>
-              <div class="family-task-right-status">
-                <span class="family-task-status-badge ${escapeHtml(cls.badgeClass)}">${escapeHtml(cls.badgeText)}</span>
-              </div>
-            </article>
-          `;
-        }).join('')}
-      </div>
-    `;
+    listWrap.innerHTML = buildFamilyTaskCardsHtml(filteredItems);
     return true;
   }
 
@@ -5072,6 +5175,7 @@ window.familyMessage = familyMessage;
   window.actions['family-tasks-day-click'] = (btn) => {
     const date = btn.dataset.date;
     if (date) {
+      familyTasksScope = 'day';
       setFamilyDateModern(date, true);
     }
   };
@@ -6003,6 +6107,9 @@ window.familyMessage = familyMessage;
    *   - 06/12/2026 (Modificación funcional — Etapa 8.3): Renombrado a «Calificaciones» y balanceo inicial.
    *   - 06/12/2026 (Modificación funcional — Etapa 8.4.B): Reorganización en 4 apartados internos,
    *     4 selectores de categoría en Desempeño integral, encabezado deduplicado y tarjeta compacta sin publicación.
+   *   - 06/12/2026 (Modificación funcional — Etapa 8.4.F): Retiro visual de escala E/B/R/A, letras de código,
+   *     contadores numéricos de categoría y textos redundantes en Desempeño integral; listado compacto cebra
+   *     con tipografía ampliada y valoración textual alineada a la derecha conservando internamente códigos E/B/R/A.
    */
   function renderModernEvaluaciones() {
     const host = $('#familyEvaluaciones');
@@ -6108,7 +6215,7 @@ window.familyMessage = familyMessage;
 
     const subSectionsMeta = [
       { id: 'calificaciones', label: 'Calificaciones', icon: 'award', meta: report ? '4 campos · Promedio' : 'Sin publicación' },
-      { id: 'desempeno', label: 'Desempeño integral', icon: 'clipboardCheck', meta: report ? '23 indicadores' : 'Sin publicación' },
+      { id: 'desempeno', label: 'Desempeño integral', icon: 'clipboardCheck', meta: report ? '4 categorías' : 'Sin publicación' },
       { id: 'mensajes', label: 'Mensajes del docente', icon: 'messageCircle', meta: report ? '3 mensajes' : 'Sin publicación' },
       { id: 'anual', label: 'Resumen anual', icon: 'fileText', meta: `${publishedCount} de 3 publicados` }
     ];
@@ -6285,31 +6392,17 @@ window.familyMessage = familyMessage;
 
         panelHtml = `
           <div id="familyEvalSubpanel_desempeno" role="tabpanel" aria-labelledby="familyEvalSubtab_desempeno" class="family-eval-subpanel">
-            <section class="family-eval-section-card" id="familyEvalIndicatorsSection" aria-label="Desempeño integral">
-              <div class="family-eval-section-head">
+            <section class="family-eval-section-card family-eval-ind-compact-section" id="familyEvalIndicatorsSection" aria-label="Desempeño integral">
+              <div class="family-eval-section-head family-eval-ind-section-head">
                 <div>
                   <h3>Desempeño integral</h3>
-                  <p>Trimestre ${activeT} · Versión v${escapeHtml(String(pubVersion))} · 23 indicadores organizados en 4 categorías</p>
+                  <p>Trimestre ${activeT} · Versión v${escapeHtml(String(pubVersion))}</p>
                 </div>
               </div>
 
-              <div class="family-eval-legend" role="note" aria-label="Leyenda del semáforo de desempeño">
-                <span class="family-eval-legend-title">Escala:</span>
-                ${['E', 'B', 'R', 'A'].map(code => {
-                  const lv = FAMILY_EVAL_LEVELS[code];
-                  return `
-                    <span class="family-eval-level-chip ${lv.cssClass}">
-                      <strong>${lv.code}</strong>
-                      <span>${escapeHtml(lv.label)}</span>
-                    </span>
-                  `;
-                }).join('')}
-              </div>
-
-              <!-- 4 selectores internos de categoría (muestra únicamente la categoría seleccionada) -->
+              <!-- 4 tarjetas compactas de categoría sin contadores numéricos (Etapa 8.4.F) -->
               <div class="family-eval-ind-cats" role="tablist" aria-label="Categorías de desempeño integral">
                 ${FAMILY_EVAL_SECTIONS.map(sec => {
-                  const count = FAMILY_EVAL_INDICATORS.filter(ind => ind.categoria === sec.id).length;
                   const isCatSel = (sec.id === selectedSection.id);
                   return `
                     <button type="button"
@@ -6319,18 +6412,14 @@ window.familyMessage = familyMessage;
                       data-action="family-eval-select-ind-category"
                       data-category="${sec.id}">
                       <span class="family-eval-ind-cat-name">${escapeHtml(sec.title)}</span>
-                      <span class="family-eval-ind-cat-count">${count}</span>
                     </button>
                   `;
                 }).join('')}
               </div>
 
-              <div class="family-eval-ind-group is-single-active">
-                <div class="family-eval-ind-group-head">
-                  <h4>${escapeHtml(selectedSection.title)}</h4>
-                  <span>${selectedIndicators.length} indicadores</span>
-                </div>
-                <ul class="family-eval-ind-list">
+              <!-- Listado compacto de indicadores con texto ampliado y valoración textual alineada a la derecha -->
+              <div class="family-eval-ind-group is-single-active is-compact-list">
+                <ul class="family-eval-ind-list" aria-label="${escapeHtml(selectedSection.title)}">
                   ${selectedIndicators.map(ind => {
                     const code = String(indicatorsMap[ind.id] || '').toUpperCase();
                     const lv = FAMILY_EVAL_LEVELS[code] || null;
@@ -6341,7 +6430,7 @@ window.familyMessage = familyMessage;
                           ${escapeHtml(ind.nombre)}
                         </span>
                         ${lv
-                          ? `<span class="family-eval-level-badge ${lv.cssClass}" aria-label="${escapeHtml(ind.nombre)}: ${lv.code} - ${escapeHtml(lv.label)}"><strong>${lv.code}</strong><span>${escapeHtml(lv.label)}</span></span>`
+                          ? `<span class="family-eval-level-badge ${lv.cssClass}" aria-label="${escapeHtml(ind.nombre)}: ${escapeHtml(lv.label)}">${escapeHtml(lv.label)}</span>`
                           : `<span class="family-eval-level-badge is-empty">Sin valoración</span>`}
                       </li>
                     `;

@@ -156,6 +156,7 @@ Antes de preparar o ejecutar cualquier commit, integración de rama o despliegue
 ## 9. PRINCIPIO PERMANENTE DE DISEÑO ADAPTATIVO, COMPACTACIÓN Y ORGANIZACIÓN DE CARPETA ACADÉMICA
 **Fecha de formalización:** 06/12/2026  
 **Fecha de ampliación y consolidación (Etapa 8.4.C):** 06/12/2026  
+**Fecha de ampliación móvil y legibilidad (Etapa 8.4.F):** 06/12/2026  
 **Alcance:** Obligatorio para todas las funcionalidades actuales y futuras de Carpeta Académica en toda la plataforma (sistema docente completo y Portal Familiar, no únicamente Evaluaciones Trimestrales).
 
 > **«No se trata simplemente de reducir el tamaño de la página para el celular, sino de reorganizar los elementos según el dispositivo, sin perder información ni obligar al usuario a desplazarse horizontalmente».**
@@ -198,6 +199,18 @@ Antes de preparar o ejecutar cualquier commit, integración de rama o despliegue
 33. Mantener accesibilidad, seguridad y funcionalidad como prioridades.
 34. Verificar visualmente las interfaces antes de declarar concluida una mejora.
 35. No reconstruir módulos funcionales cuando sea suficiente reorganizar sus componentes.
+36. Priorizar la información principal sobre controles secundarios o repetitivos.
+37. No confundir compactación visual con reducción indiscriminada del tamaño de letra.
+38. Aumentar la legibilidad de textos importantes en pantallas pequeñas reduciendo espacios vacíos, bordes innecesarios y elementos repetitivos.
+39. Reemplazar grupos numerosos de botones de filtro por selectores desplegables compactos cuando ahorren espacio y mejoren la claridad.
+40. Mostrar calendarios semanales escolares (lunes a viernes) en una sola fila aprovechando todo el ancho disponible, evitando que el último día baje a una segunda fila.
+41. Eliminar leyendas o escalas redundantes cuando la valoración visible ya sea clara por sí misma mediante texto y color.
+42. No mostrar letras de códigos internos (como E, B, R, A) al usuario final cuando exista una descripción clara y completa.
+43. Eliminar contadores numéricos innecesarios cuando no aporten valor directo al usuario.
+44. En listados de indicadores o conceptos con valoración, utilizar filas compactas con texto a la izquierda y valoración alineada a la derecha, usando divisores sutiles y alternancia ligera de color de fondo para facilitar la lectura.
+45. Verificar siempre en dispositivos móviles que los encabezados fijos no oculten ni se superpongan sobre información importante.
+46. Procurar que los contenidos principales sean visibles desde la primera pantalla, reduciendo el desplazamiento vertical innecesario.
+47. Considerar las pruebas en dispositivos físicos reales como referencia prioritaria para refinar la experiencia de usuario.
 
 ### Computadora
 - Aprovechar el espacio horizontal y distribuir la información en columnas equilibradas.
