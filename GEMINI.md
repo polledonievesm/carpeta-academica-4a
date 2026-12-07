@@ -295,3 +295,23 @@ Cuando una herramienta especializada del sistema docente requiera una matriz amp
 5. Verificar el acceso desde `localhost` y desde la interfaz de red privada.
 6. Mantener el servidor disponible durante la validación del propietario.
 7. Incluir obligatoriamente en cada informe de entrega la sección **Entorno de validación multidispositivo** (estado del servidor, IPv4 vigente, puerto, direcciones de computadora/docente/Portal Familiar, estado HTTPS, verificaciones, limitaciones e instrucciones para desactivar el acceso de red privada).
+
+---
+
+## 12. CIERRE FUNCIONAL DE LA ETAPA 8 Y ESTADO DE VALIDACIÓN
+**Fecha de registro:** 06/12/2026  
+**Commit de referencia de cierre:** `b523eab` (`desarrollo-7b2`)  
+**Implementación activa de Apps Script:** `v46`
+
+### Confirmaciones registradas por el propietario
+- Validación funcional en computadora aprobada.
+- Validación física en Samsung Galaxy A55 5G aprobada.
+- 12 de 12 verificaciones visuales de la Etapa 8.4.F satisfactorias.
+- 7 de 7 verificaciones autenticadas desde Google Chrome satisfactorias.
+- Certificado CA local instalado en el dispositivo móvil.
+- Conexión HTTPS reconocida como segura por Google Chrome.
+
+### Pendientes registrados (no bloqueantes para Etapa 9)
+- Validación física en tableta aplazada por decisión del propietario.
+- Compatibilidad del certificado con Brave pendiente.
+- Verificación independiente de la huella digital del certificado pendiente.
