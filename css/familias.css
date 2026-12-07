@@ -15,6 +15,8 @@
        (navegación lateral >= 900px y cuadrícula 2x2 < 900px), 4 selectores de categoría en Desempeño integral,
        tarjetas horizontales de mensajes, fichas móviles de Resumen anual sin scroll horizontal, compactación de
        Datos familiares/Mi cuenta/Resumen/Tareas, fichas de personas autorizadas y badges de estado de carga real.
+     - 06/12/2026 (Modificación funcional — Etapa 8.4.E): Estilos compactos no bloqueantes para estados de carga,
+       actualización en segundo plano y error con reintento (.family-inline-status-banner, .family-eval-refresh-btn).
    ========================================================================== */
 /* Directorio familiar */
 .directory-controls{display:grid;grid-template-columns:minmax(240px,1fr) 260px;gap:12px;margin-bottom:14px}.directory-list{display:grid;gap:11px}.directory-card{background:#fff;border:1px solid var(--line);border-radius:15px;padding:15px;box-shadow:var(--shadow);display:grid;grid-template-columns:minmax(260px,1fr) auto;gap:12px 18px;align-items:center}.directory-card-main{display:flex;align-items:center;gap:12px}.directory-card-number{width:42px;height:42px;flex:0 0 42px;border-radius:12px;background:#e7f5f5;color:var(--teal);display:grid;place-items:center;font-size:19px;font-weight:900}.directory-card h3{margin:0 0 4px;font-size:16px}.directory-card p{margin:0 0 4px;color:var(--muted);font-size:13px}.directory-card small{color:var(--muted)}.directory-badges{display:flex;gap:7px;flex-wrap:wrap;justify-content:flex-end}.directory-state{border-radius:999px;padding:6px 9px;font-size:11px;font-weight:800}.directory-state.success{background:#e9f8ef;color:#1b7c4b}.directory-state.warning{background:#fff7da;color:#806100}.directory-state.danger{background:#fff0ef;color:#a32929}.directory-state.muted-state{background:#eef3f6;color:#607484}.directory-actions{grid-column:1/-1;display:flex;gap:7px;flex-wrap:wrap;border-top:1px solid var(--line);padding-top:11px}.directory-report-builder{margin-bottom:14px}.directory-builder-grid{display:grid;grid-template-columns:minmax(260px,1.2fr) minmax(240px,.8fr);gap:22px}.directory-builder-grid h3{margin:12px 0 8px}.directory-check-list{margin-top:10px;max-height:280px;overflow:auto;border:1px solid var(--line);border-radius:11px;padding:8px 12px}.directory-check-list label,.directory-field-checks label{display:flex;align-items:center;gap:8px;margin:7px 0;font-weight:600}.directory-check-list input,.directory-field-checks input{width:auto}.directory-report-preview{margin-top:14px;overflow:auto}.directory-student-banner{background:#eef8f8;border-radius:12px;padding:13px 15px;margin:15px 0;display:grid;gap:3px}.directory-student-banner span{color:var(--teal);font-size:11px;font-weight:900;text-transform:uppercase;letter-spacing:.08em}.directory-student-banner small{color:var(--muted)}.directory-contact{border:1px solid var(--line);border-radius:12px;padding:5px 14px 10px;margin:12px 0}.directory-contact legend{padding:0 7px;color:var(--teal);font-weight:800}.directory-print-table{width:100%;font-size:11px}.directory-print-table th,.directory-print-table td{vertical-align:top}.directory-report-preview h2{margin-top:0}.directory-profile-print{font-size:13px}.directory-profile-print h2{margin-bottom:4px}.directory-profile-print dl{display:grid;grid-template-columns:180px 1fr}.directory-profile-print dt,.directory-profile-print dd{padding:7px;border-bottom:1px solid var(--line);margin:0}.directory-profile-print dt{font-weight:800}
@@ -4954,4 +4956,150 @@
     padding: 6px 8px;
   }
 }
+
+/* ==========================================================================
+   ETAPA 8.4.E — ESTADOS NO BLOQUEANTES DE CARGA, ACTUALIZACIÓN Y ERROR
+   ========================================================================== */
+.family-inline-status-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  margin: 8px 0 10px;
+  font-size: 13px;
+  line-height: 1.4;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #1e293b;
+  flex-wrap: wrap;
+}
+
+.family-inline-status-banner strong {
+  display: block;
+  font-size: 13.5px;
+  color: #0b315d;
+}
+
+.family-inline-status-banner p {
+  margin: 2px 0 0;
+  font-size: 12.5px;
+  color: #475569;
+}
+
+.family-inline-status-banner.is-loading,
+.family-inline-status-banner.is-updating {
+  background: #f0fdfa;
+  border-color: #99f6e4;
+  color: #0f766e;
+}
+
+.family-inline-status-banner.is-updating {
+  padding: 7px 12px;
+  font-weight: 600;
+}
+
+.family-inline-status-banner.is-error {
+  background: #fef2f2;
+  border-color: #fecaca;
+  color: #b91c1c;
+  justify-content: space-between;
+}
+
+.family-inline-status-banner.is-error strong {
+  color: #991b1b;
+}
+
+.family-inline-spinner {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2px solid rgba(15, 118, 110, 0.22);
+  border-top-color: #0f766e;
+  animation: famInlineSpin 0.8s linear infinite;
+  flex-shrink: 0;
+}
+
+@keyframes famInlineSpin {
+  to { transform: rotate(360deg); }
+}
+
+.family-eval-header-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.family-eval-updating-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #e0f2fe;
+  color: #0369a1;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.family-eval-refresh-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px;
+  min-height: 36px;
+  border-radius: 9px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #0b315d;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.family-eval-refresh-btn:hover:not(:disabled) {
+  background: #f0fdfa;
+  border-color: #0f766e;
+  color: #0f766e;
+}
+
+.family-eval-refresh-btn:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.family-notif-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.family-notif-refresh-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  border: 1px solid #dbe4ee;
+  background: #ffffff;
+  color: #0b315d;
+  cursor: pointer;
+}
+
+.family-notif-refresh-btn:hover:not(:disabled) {
+  background: #f0fdfa;
+  color: #0f766e;
+  border-color: #0f766e;
+}
+
+@media (max-width: 899px) {
+  .family-eval-refresh-btn {
+    min-height: 44px;
+    padding: 8px 12px;
+  }
+}
+
 

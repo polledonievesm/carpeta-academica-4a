@@ -220,3 +220,28 @@ Antes de preparar o ejecutar cualquier commit, integración de rama o despliegue
 Cuando una herramienta especializada del sistema docente requiera una matriz amplia, conservar sus funcionalidades y limitar el desplazamiento horizontal exclusivamente a su contenedor interno, sin que afecte a toda la página.
 
 **«Un mismo sistema, una misma información, una experiencia adaptada a cada dispositivo».**
+
+---
+
+## 10. REGLAS PERMANENTES DE CARGA, NAVEGACIÓN Y RENDIMIENTO DE CARPETA ACADÉMICA
+**Fecha de formalización (Etapa 8.4.E):** 06/12/2026  
+**Alcance:** Obligatorio para todas las futuras mejoras de toda la plataforma Carpeta Académica (sistema docente y Portal Familiar).
+
+> **«La información debe consultarse cuando sea necesario, reutilizarse mientras continúe siendo válida y actualizarse automáticamente cuando corresponda, sin obligar al usuario a realizar acciones innecesarias».**
+
+### Reglas permanentes de carga y rendimiento
+1. La información deberá mostrarse automáticamente cuando esté disponible.
+2. El usuario no deberá cambiar de pestaña para actualizar una interfaz.
+3. Evitar solicitudes duplicadas e innecesarias.
+4. Reutilizar información autorizada y vigente durante la sesión.
+5. Mantener mecanismos adecuados de actualización e invalidación.
+6. No confundir información pendiente de carga con ausencia de registros.
+7. Gestionar correctamente las respuestas asíncronas.
+8. Evitar que respuestas antiguas sobrescriban información reciente.
+9. Mantener estados de carga y error claros.
+10. No bloquear toda una interfaz por información secundaria.
+11. Medir el rendimiento antes de declarar una optimización exitosa.
+12. Distinguir mediciones reales, simuladas y estimadas.
+13. No sacrificar seguridad ni integridad de información para mejorar velocidad.
+14. Limpiar información sensible al finalizar la sesión.
+15. Priorizar soluciones compartidas antes de duplicar lógica.
