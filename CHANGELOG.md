@@ -5,7 +5,14 @@ Registro cronológico y acumulativo de etapas, mejoras funcionales, correcciones
 
 ---
 
-## [Etapa 9.2.B — Complemento de Instrumentación y Preparación Final v47] — 07/12/2026 (`desarrollo-7b2`)
+## [Etapa 9.2.B.3 — Cierre de Despliegue v47 y Protocolo Preventivo de Privacidad] — 08/12/2026 (`desarrollo-7b2`)
+- **Tipo:** Registro documental de validación física en producción (`v47`), nueva regla permanente de privacidad y preparación de `9.2.B.4` (**0 cambios en código funcional**, sin `git push`, sin activar `CARPETA_PERF_TRACE`, sin modificar propiedades ni credenciales).
+- **Confirmación oficial de Apps Script `v47`:** despliegue completado el `08/12/2026` a las `8:55 a. m.` (8 archivos actualizados, misma URL `/exec`, telemetría desactivada por defecto) con **`11/11` pruebas físicas aprobadas por el propietario** (inicio de sesión docente, carga de 35 alumnos, pase de lista diario y mensual, registro diario, calificaciones, Evaluaciones Trimestrales, directorio familiar, pagos, Portal Familiar con cuenta técnica `revisor.tecnico` y cierre de sesión). Etapa `9.2.B.3` declarada **concluida y validada físicamente**.
+- **Nueva regla permanente en `GEMINI.md` (§7.7):** incorporación del *Protocolo preventivo de solicitud y tratamiento de información sensible* (advertencias previas, ocultamiento obligatorio de datos/identificadores, preferencia por confirmaciones escritas y protocolo de contención de 6 pasos ante compartición accidental).
+- **Atención prioritaria de seguridad:** análisis focalizado en código de `ATTENDANCE_AUTH_SECRET` (firma HMAC de sesiones docentes y familiares) y `ATTENDANCE_AUTH_SALT` (exclusivo del hash docente en `Configuración`, sin impacto en contraseñas familiares ni de inscripción) y preparación del procedimiento seguro de rotación y recuperación (en espera de autorización).
+- **Estado `9.2.B.4`:** plan definitivo de mediciones preparado; en espera de autorización expresa del propietario para ejecutar la rotación preventiva y activar temporalmente `CARPETA_PERF_TRACE`.
+
+## [Etapa 9.2.B — Complemento de Instrumentación y Preparación Final v47] — 07/12/2026 (`desarrollo-7b2`: `82b521e`)
 - **Tipo:** Integración final de telemetría opt-in en `AttendanceLegacy.gs`, cobertura focalizada en los 6 archivos `.gs` autorizados, endurecimiento Frontend, corrección del harness CDP y preparación de los 8 entregables completos `v47` (**sin desplegar `v47`**, sin `git push`, sin eliminar `InstalacionNumeroLista4a.gs`, sin optimizaciones anticipadas).
 - **Integración `AttendanceLegacy.gs` y promoción sin duplicación (`Database.gs`, `Api.gs`, `DirectoryFamily.gs`):**
   - `doPost` integrado con `perfExecuteAuthorizedBridge_` preservando `crearRespuestaPuente_`, autenticación y contratos intactos.

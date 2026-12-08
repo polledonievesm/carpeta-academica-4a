@@ -124,6 +124,42 @@ Antes de preparar o ejecutar cualquier commit, integración de rama o despliegue
 - Esta regla tiene jerarquía superior y **prioridad absoluta** sobre cualquier requerimiento o instrucción de desarrollo que pudiera comprometer la privacidad.
 - Es de observancia obligatoria para todos los desarrollos actuales (incluyendo las etapas de Evaluaciones Trimestrales y el Portal Familiar) y para cualquier futura fase de escalabilidad o arquitectura comercial multiinstitucional.
 
+### 7.7. Protocolo Preventivo de Solicitud y Tratamiento de Información Sensible
+**Fecha de formalización:** 08/12/2026  
+**Alcance:** Aplicable de forma permanente durante todas las etapas futuras de desarrollo, mantenimiento y soporte (no únicamente durante auditorías).
+
+Antes de solicitar al propietario cualquier captura, documento, archivo, código, registro, resultado de consola o configuración:
+- Determinar si puede contener información sensible.
+- Advertir al propietario antes de solicitarla.
+- Indicar específicamente qué información debe ocultar.
+- Solicitar únicamente los datos indispensables.
+- Preferir confirmaciones escritas cuando no sea necesaria una captura.
+- Utilizar información sintética para pruebas y ejemplos.
+- Evitar copiar información sensible al contexto de trabajo cuando no sea indispensable.
+
+Nunca solicitar ni incorporar innecesariamente:
+- Contraseñas.
+- Tokens de autenticación.
+- Claves secretas.
+- Claves privadas.
+- Credenciales de servicios externos.
+- CURP.
+- Matrículas reales.
+- Información personal de alumnos y familias.
+- Fotografías identificables de menores.
+- Información académica individualizada.
+- Contenido completo de bases de datos reales.
+
+Los identificadores internos de proyectos, hojas de cálculo e implementaciones deberán ocultarse cuando no sean necesarios.
+
+Si se detecta información sensible compartida accidentalmente:
+1. Advertir inmediatamente al propietario.
+2. No reproducir sus valores.
+3. No incorporarlos a Git, documentación, informes, archivos temporales innecesarios ni registros de pruebas.
+4. Evaluar el riesgo de exposición.
+5. Proponer medidas de contención y corrección.
+6. No afirmar que la información ha sido eliminada de sistemas externos sin evidencia.
+
 ---
 
 ## 8. CUENTA TÉCNICA PERMANENTE DE REVISIÓN DEL PORTAL FAMILIAR
@@ -425,4 +461,4 @@ Una mejora se considera **técnicamente terminada** únicamente cuando:
 ### 13.10. Instrumentación opt-in de rendimiento — Etapa 9.2.B (07/12/2026)
 - **Política permanente de observabilidad sin PII:** toda instrumentación de rendimiento (Frontend en `js/core/perf-telemetry.js` y Backend en `Database.gs`/`Api.gs`) deberá permanecer **desactivada por defecto**, operar exclusivamente mediante **listas permitidas (allowlists)** de acciones, tablas, vistas y códigos de error, jamás almacenar métricas en `localStorage`/`sessionStorage` ni crear hojas nuevas en Google Sheets, y limpiarse automáticamente al cerrar o cambiar de sesión.
 - **Doble cerrojo Fail-Secure en servidor:** la telemetría del backend requiere simultáneamente `PropertiesService('CARPETA_PERF_TRACE') === '1'`, bandera explícita `__perfTrace` y verificación en servidor de sesión docente o cuenta técnica (`revisor.tecnico`), rechazando siempre rutas anónimas, banderas falsificadas y cuentas familiares reales.
-- **Estado 9.2.B.1, 9.2.B.2 y preparación final de `v47` (9.2.B.3):** completados en entorno local (`desarrollo-7b2`). Se integró `doPost` en `AttendanceLegacy.gs` mediante promoción verificada sin duplicar validaciones de sesión ni añadir lecturas de Sheets, se completó la cobertura en los 8 archivos `.gs` preparados para `v47` (verificados end-to-end desde `doPost` hasta `crearRespuestaPuente_` en `12/12` pruebas), se endureció la idempotencia concurrente del cargador diferido en `index.html`, se corrigió el harness CDP (`0` excepciones y `0` rechazos no controlados) y se revalidó el presupuesto de sobrecarga con `N = 15` frías y `N = 15` tibias en escritorio (`172.3 ms` instalada-desactivada vs `175.9 ms` sin instrumentación, `+4.44 KB` / `+0.131%`). Quedan pendientes de autorización expresa del propietario el despliegue controlado `v47`, el retiro de `InstalacionNumeroLista4a.gs` y la ejecución de la medición de referencia real `9.2.B.4`.
+- **Estado 9.2.B.3 — Cierre oficial y validación física de Apps Script `v47` (08/12/2026):** el propietario confirmó la actualización completa de los 8 archivos en Apps Script y el despliegue exitoso de **`v47`** el `08/12/2026` a las `8:55 a. m.` conservando la misma implementación `/exec`, con la telemetría **desactivada por defecto** (`CARPETA_PERF_TRACE` ausente/inactiva) y con **`11/11` pruebas físicas aprobadas** (inicio de sesión docente, carga de los 35 alumnos, pase de lista diario, pase de lista mensual, registro diario, calificaciones, Evaluaciones Trimestrales, directorio familiar, pagos, Portal Familiar con cuenta técnica `revisor.tecnico` y cierre de sesión). Se declara concluida y validada físicamente la Etapa `9.2.B.3`. Quedan pendientes de autorización expresa la rotación preventiva de `ATTENDANCE_AUTH_SECRET`/`ATTENDANCE_AUTH_SALT` y la activación temporal de `CARPETA_PERF_TRACE` para ejecutar la Etapa `9.2.B.4`.
