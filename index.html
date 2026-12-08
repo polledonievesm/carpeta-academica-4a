@@ -2716,32 +2716,6 @@
               </div>
             </div>
           </div>
-
-          <div class="panel">
-            <h2 style="display:flex;align-items:center;gap:8px;">
-              <span>⚡</span> Base de Datos en la Nube (Supabase)
-            </h2>
-            <p class="muted" style="margin-bottom:14px;">
-              Conectado a PostgreSQL en la nube para guardar calificaciones y asistencias a ultra-alta velocidad (sub-100 ms).
-            </p>
-            <div style="background:var(--bg-subtle,#f8fafc);border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:14px;">
-              <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
-                <span class="muted" style="font-size:12px;">Servidor Supabase:</span>
-                <span class="badge" style="background:#e0f2fe;color:#0369a1;font-size:11px;">wdnzjopfrpkqomsoywwu</span>
-              </div>
-              <div id="supabaseConnectionStatus" style="font-size:13px;display:flex;align-items:center;gap:6px;font-weight:600;color:var(--text-muted);">
-                <span class="status-indicator warning"></span> Listo para vincular esquema
-              </div>
-            </div>
-            <div style="display:flex;gap:10px;flex-wrap:wrap;">
-              <button type="button" class="btn secondary" id="btnTestSupabase" onclick="window.testSupabaseConnectionUI && window.testSupabaseConnectionUI()" data-action="test-supabase" style="display:inline-flex;align-items:center;gap:6px;padding:10px 14px;font-size:13px;">
-                <span>🔌</span> Probar Conexión
-              </button>
-              <button type="button" class="btn primary" id="btnSyncSupabase" onclick="window.syncStudentsToSupabaseUI && window.syncStudentsToSupabaseUI()" data-action="sync-supabase" style="display:inline-flex;align-items:center;gap:6px;padding:10px 14px;font-size:13px;">
-                <span>☁️</span> Sincronizar Alumnos a la Nube
-              </button>
-            </div>
-          </div>
         </div>
       </section>
     
@@ -3472,9 +3446,6 @@
   <script src="js/core/utils.js" defer></script>
   <script src="js/core/backup.js" defer></script>
   <script src="js/core/pwa-manager.js" defer></script>
-  <!-- Conector de Base de Datos Supabase (Ultra Rápida) -->
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
-  <script src="js/core/supabase-client.js" defer></script>
 
   <!-- Controladores Modulares por Vista -->
   <script src="js/vistas/expediente.js" defer></script>
