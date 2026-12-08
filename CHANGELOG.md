@@ -5,6 +5,15 @@ Registro cronológico y acumulativo de etapas, mejoras funcionales, correcciones
 
 ---
 
+## [Etapa 9.2.A — Cierre Técnico y Estado de Contención] — 07/12/2026 (`desarrollo-7b2`)
+- **Tipo:** Registro técnico exclusivamente documental (**0 cambios en código funcional**, sin `git push`, Apps Script `v46`, Google Sheets y proyecto externo de Supabase sin modificaciones).
+- **Validación física en producción aprobada por el propietario:** `5/5` verificaciones físicas en el sitio oficial publicado (`https://polledonievesm.github.io/carpeta-academica-4a/`) aprobadas satisfactoriamente.
+- **Estado de contención verificado en el proyecto externo de Supabase:**
+  - `5/5` tablas con seguridad a nivel de fila (RLS) habilitada, `0` políticas de acceso vigentes y permisos comprobados bloqueados.
+  - Revisión de registros de actividad (API Gateway, últimas 24 horas consultadas): ausencia de solicitudes a la API REST (`/rest/v1/`). **Limitación expresa:** la ventana de registros disponible **no demuestra inexistencia de accesos históricos anteriores** ni permite descartar de forma concluyente una posible extracción previa al bloqueo.
+- **Resguardo privado y documentación institucional:** el propietario confirmó el resguardo privado de las evidencias técnicas del incidente y la elaboración del informe confidencial de uso institucional. Tanto el informe confidencial como dichas evidencias permanecen **estrictamente fuera de este repositorio y de GitHub**.
+- **Estado de la Etapa 9.2.A:** se considera **concluido el componente técnico de la Etapa 9.2.A**. Permanecen abiertos únicamente el seguimiento y valoración institucional del incidente (estado: *contenido, pendiente de valoración institucional*) y la eliminación definitiva del proyecto externo de Supabase (pendiente de autorización expresa). Esta acción pendiente **no bloquea** el avance de las siguientes etapas de optimización (Etapa 9.2.B en adelante).
+
 ## [Etapa 9.2.A — Publicación Controlada del Retiro de Supabase] — 07/12/2026 (`main`: `8f8e179`)
 - **Tipo:** Publicación selectiva de seguridad y privacidad en producción (`origin/main` / GitHub Pages), preservando intactas la rama `desarrollo-7b2` y la implementación activa de Apps Script `v46` (sin `merge`, sin `--force`).
 - **Validación previa del propietario:** `14/14` verificaciones funcionales físicas aprobadas en plataforma local; servidor HTTPS local validado correctamente en Google Chrome y Brave.
