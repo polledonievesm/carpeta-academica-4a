@@ -235,18 +235,50 @@ function ejecutarAccionEvaluacionesFamilia_(action, args, familySessionToken) {
 
 function doPost(event) {
   const requestId = event && event.parameter ? String(event.parameter.requestId || '') : '';
-  try {
-    const parameters = event && event.parameter ? event.parameter : {};
-    const action = String(parameters.action || '').trim();
+  const parameters = event && event.parameter ? event.parameter : {};
+  const action = String(parameters.action || '').trim();
+  const perfRequested = parameters.__perfTrace === '1' || parameters.__perfTrace === 'true';
+  const executeRoute = function () {
     const args = JSON.parse(parameters.args || '[]');
     if (!Array.isArray(args)) throw new Error('La solicitud recibida no es válida.');
-    const data = action === 'login'
-      ? iniciarSesion_(args[0], args[1])
+    if (action === 'login') {
+      return iniciarSesion_(args[0], args[1]);
+    }
+    if (isFamilyEvaluationsAction_(action)) {
+      return ejecutarAccionEvaluacionesFamilia_(action, args, parameters.sessionToken);
+    }
+    if (isDirectoryPublicAction_(action)) {
+      return ejecutarAccionDirectorioPublica_(action, args, parameters.sessionToken);
+    }
+    const auth = validarSesion_(parameters.sessionToken);
+    if (perfRequested && auth && auth.ok === true && typeof perfTracePromoteVerified_ === 'function') {
+      perfTracePromoteVerified_('teacher', APP.SHEETS.CONFIG, __PERF_LAST_AUTH_READ_MS__);
+    }
+    return ejecutarAccionApi_(action, args, parameters.sessionToken);
+  };
+
+  if (typeof perfExecuteAuthorizedBridge_ === 'function') {
+    const routeKind = action === 'login'
+      ? 'login'
       : isFamilyEvaluationsAction_(action)
-        ? ejecutarAccionEvaluacionesFamilia_(action, args, parameters.sessionToken)
+        ? 'family_eval'
         : isDirectoryPublicAction_(action)
-          ? ejecutarAccionDirectorioPublica_(action, args, parameters.sessionToken)
-          : (validarSesion_(parameters.sessionToken), ejecutarAccionApi_(action, args, parameters.sessionToken));
+          ? 'directory_public'
+          : 'teacher';
+    return perfExecuteAuthorizedBridge_({
+      source: API_MESSAGE_SOURCE,
+      requestId: requestId,
+      action: action,
+      routeKind: routeKind,
+      sessionToken: parameters.sessionToken,
+      perfRequested: perfRequested,
+      executeFn: executeRoute,
+      serializeFn: crearRespuestaPuente_
+    });
+  }
+
+  try {
+    const data = executeRoute();
     return crearRespuestaPuente_({ source: API_MESSAGE_SOURCE, requestId, ok: true, data });
   } catch (error) {
     return crearRespuestaPuente_({
@@ -474,7 +506,10 @@ function iniciarSesion_(username, password) {
  *   - 05/12/2026 (Etapa 7B Finalización de Seguridad): Eliminación de respaldo implícito con usuario
  *     predeterminado y exigencia estricta de usuario y hash SHA-256 configurados.
  */
+var __PERF_LAST_AUTH_READ_MS__ = 0;
+
 function validarSesion_(token) {
+  __PERF_LAST_AUTH_READ_MS__ = 0;
   const parts = String(token || '').split('.');
   if (parts.length !== 2) throw new Error('Tu sesión no es válida. Inicia sesión nuevamente.');
   let payload;
@@ -486,7 +521,14 @@ function validarSesion_(token) {
   const ss = obtenerLibro_();
   const sheet = ss.getSheetByName(APP.SHEETS.CONFIG);
   if (!sheet) throw new Error('Primero ejecuta la función configurar_.');
+  const __vsR0 = ((typeof __PERF_PENDING__ !== 'undefined' && __PERF_PENDING__) || (typeof __PERF_CTX__ !== 'undefined' && __PERF_CTX__)) ? Date.now() : 0;
   const values = sheet.getRange(1, 1, Math.max(sheet.getLastRow(), 1), 2).getDisplayValues();
+  if (__vsR0) {
+    __PERF_LAST_AUTH_READ_MS__ = Date.now() - __vsR0;
+    if (typeof __PERF_CTX__ !== 'undefined' && __PERF_CTX__ && typeof perfTraceRecordRead_ === 'function') {
+      perfTraceRecordRead_(APP.SHEETS.CONFIG, __PERF_LAST_AUTH_READ_MS__);
+    }
+  }
   const config = {};
   values.forEach(row => config[String(row[0]).trim()] = String(row[1]).trim());
   const expectedUser = normalizarUsuario_(config[ACCESS_USER_LABEL] || '');
@@ -887,7 +929,9 @@ function saveNoClass_(payload) {
   }
 
   const lock = LockService.getScriptLock();
+  var __ptL0 = (typeof __PERF_CTX__ !== 'undefined' && __PERF_CTX__) ? Date.now() : 0;
   lock.waitLock(30000);
+  var __ptL1 = __ptL0 ? Date.now() : 0;
 
   try {
     const ss = obtenerLibro_();
@@ -929,6 +973,7 @@ function saveNoClass_(payload) {
 
   } finally {
     lock.releaseLock();
+    if (__ptL0 && typeof perfTraceRecordLock_ === 'function') perfTraceRecordLock_(__ptL1 - __ptL0, Date.now() - __ptL1);
   }
 }
 
@@ -939,7 +984,9 @@ function saveAttendance_(payload) {
   if (!Array.isArray(payload.records)) throw new Error('No se recibieron las asistencias.');
 
   const lock = LockService.getScriptLock();
+  var __ptL0 = (typeof __PERF_CTX__ !== 'undefined' && __PERF_CTX__) ? Date.now() : 0;
   lock.waitLock(30000);
+  var __ptL1 = __ptL0 ? Date.now() : 0;
   try {
     const ss = obtenerLibro_();
     const students = obtenerAlumnos_(ss);
@@ -997,6 +1044,7 @@ function saveAttendance_(payload) {
     };
   } finally {
     lock.releaseLock();
+    if (__ptL0 && typeof perfTraceRecordLock_ === 'function') perfTraceRecordLock_(__ptL1 - __ptL0, Date.now() - __ptL1);
   }
 }
 
@@ -1397,9 +1445,11 @@ function refrescarHojaMes_(ss, year, month) {
   const suspended = dates.map(date => noClass.has(isoDesdeFecha_(date)));
   const range = sheet.getRange(5, firstDateCol, students.length, dates.length);
   range.setDataValidations(students.map(() => suspended.map(flag => flag ? null : rule)));
+  var __ptW0 = (typeof __PERF_CTX__ !== 'undefined' && __PERF_CTX__) ? Date.now() : 0;
   range.setBackgrounds(students.map(() => suspended.map(flag => flag ? '#E2E8F0' : '#FFFFFF')))
     .setFontColors(students.map(() => suspended.map(flag => flag ? '#64748B' : '#102A43')))
     .setValues(values).setNotes(notes);
+  if (__ptW0 && typeof perfTraceRecordWrite_ === 'function') perfTraceRecordWrite_('Hoja mensual', Date.now() - __ptW0);
   const headerBackgrounds = [[]];
   const headerNotes = [[]];
   dates.forEach((date, index) => {
@@ -1473,7 +1523,11 @@ function reconstruirResumenMensual_(ss, students, months, stats) {
     sheet.getRange(1, 3).getValue() === `RESUMEN MENSUAL DE ASISTENCIA · ${APP.CYCLE}` &&
     JSON.stringify(sheet.getRange(3, 1, 1, headers.length).getValues()[0]) === JSON.stringify(headers);
   if (ready) {
-    if (rows.length) sheet.getRange(4, 1, rows.length, headers.length).setValues(rows);
+    if (rows.length) {
+      var __ptW0 = (typeof __PERF_CTX__ !== 'undefined' && __PERF_CTX__) ? Date.now() : 0;
+      sheet.getRange(4, 1, rows.length, headers.length).setValues(rows);
+      if (__ptW0 && typeof perfTraceRecordWrite_ === 'function') perfTraceRecordWrite_(APP.SHEETS.SUMMARY, Date.now() - __ptW0);
+    }
     return;
   }
   sheet.getDataRange().breakApart();
@@ -1516,7 +1570,11 @@ function reconstruirFaltasPorMes_(ss, students, months, stats) {
     sheet.getRange(1, 3).getValue() === `FALTAS POR ALUMNO Y MES · ${APP.CYCLE}` &&
     JSON.stringify(sheet.getRange(3, 1, 1, headers.length).getValues()[0]) === JSON.stringify(headers);
   if (ready) {
-    if (rows.length) sheet.getRange(4, 1, rows.length, headers.length).setValues(rows);
+    if (rows.length) {
+      var __ptW0 = (typeof __PERF_CTX__ !== 'undefined' && __PERF_CTX__) ? Date.now() : 0;
+      sheet.getRange(4, 1, rows.length, headers.length).setValues(rows);
+      if (__ptW0 && typeof perfTraceRecordWrite_ === 'function') perfTraceRecordWrite_(APP.SHEETS.ABSENCES, Date.now() - __ptW0);
+    }
     return;
   }
   sheet.getDataRange().breakApart();
@@ -1565,7 +1623,9 @@ function reconstruirGraficas_(ss, students, months, stats) {
     JSON.stringify(sheet.getRange('A3:E3').getValues()[0]) === JSON.stringify(['Mes', 'Asistencias A+R', 'Inasistencias F+J', 'Retardos', 'Justificadas']) &&
     charts.length === 1 && charts[0].getRanges().some(r => r.getSheet().getSheetId() === sheet.getSheetId() && r.getRow() === 3 && r.getColumn() === 1 && r.getNumRows() === rows.length + 1 && r.getNumColumns() === 3);
   if (ready) {
+    var __ptW0 = (typeof __PERF_CTX__ !== 'undefined' && __PERF_CTX__) ? Date.now() : 0;
     sheet.getRange(4, 1, rows.length, 5).setValues(rows);
+    if (__ptW0 && typeof perfTraceRecordWrite_ === 'function') perfTraceRecordWrite_(APP.SHEETS.CHARTS, Date.now() - __ptW0);
     return;
   }
   sheet.getDataRange().breakApart();
@@ -1611,7 +1671,9 @@ function obtenerOCrearHoja_(ss, name) {
 
 function leerConfiguracion_(ss) {
   const sheet = ss.getSheetByName(APP.SHEETS.CONFIG);
+  var __ptR0 = (typeof __PERF_CTX__ !== 'undefined' && __PERF_CTX__) ? Date.now() : 0;
   const values = sheet.getRange(2, 1, Math.max(sheet.getLastRow() - 1, 1), 2).getValues();
+  if (__ptR0 && typeof perfTraceRecordRead_ === 'function') perfTraceRecordRead_(APP.SHEETS.CONFIG, Date.now() - __ptR0);
   const map = {};
   values.forEach(row => map[row[0]] = row[1]);
   return {
@@ -1632,7 +1694,9 @@ function obtenerAlumnos_(ss) {
 function obtenerTodosAlumnos_(ss) {
   const sheet = ss.getSheetByName(APP.SHEETS.STUDENTS);
   if (!sheet || sheet.getLastRow() < 2) return [];
+  var __ptR0 = (typeof __PERF_CTX__ !== 'undefined' && __PERF_CTX__) ? Date.now() : 0;
   const values = sheet.getDataRange().getValues();
+  if (__ptR0 && typeof perfTraceRecordRead_ === 'function') perfTraceRecordRead_(APP.SHEETS.STUDENTS, Date.now() - __ptR0);
   const headers = values.shift().map(value => String(value).trim());
   const idCol = headers.indexOf('id') >= 0 ? headers.indexOf('id') : headers.indexOf('ID');
   const nameCol = headers.indexOf('nombreCompleto') >= 0 ? headers.indexOf('nombreCompleto') : headers.indexOf('Nombre completo');
@@ -1676,7 +1740,10 @@ function crearMensajeAlumnos_(added, reactivated, repeated) {
 
 function obtenerRegistrosCrudos_(sheet) {
   if (!sheet || sheet.getLastRow() < 2) return [];
-  return sheet.getRange(2, 1, sheet.getLastRow() - 1, 8).getValues().filter(row => row[0] && row[1]);
+  var __ptR0 = (typeof __PERF_CTX__ !== 'undefined' && __PERF_CTX__) ? Date.now() : 0;
+  const rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, 8).getValues();
+  if (__ptR0 && typeof perfTraceRecordRead_ === 'function') perfTraceRecordRead_(APP.SHEETS.RECORDS, Date.now() - __ptR0);
+  return rows.filter(row => row[0] && row[1]);
 }
 
 function obtenerRegistros_(ss) {
@@ -1692,9 +1759,18 @@ function obtenerRegistros_(ss) {
 }
 
 function reemplazarDatos_(sheet, rows, columns) {
+  const sheetName = sheet && typeof sheet.getName === 'function' ? sheet.getName() : 'Registro';
   const oldRows = Math.max(sheet.getLastRow() - 1, 0);
-  if (oldRows) sheet.getRange(2, 1, oldRows, columns).clearContent();
-  if (rows.length) sheet.getRange(2, 1, rows.length, columns).setValues(rows);
+  if (oldRows) {
+    var __ptW0 = (typeof __PERF_CTX__ !== 'undefined' && __PERF_CTX__) ? Date.now() : 0;
+    sheet.getRange(2, 1, oldRows, columns).clearContent();
+    if (__ptW0 && typeof perfTraceRecordWrite_ === 'function') perfTraceRecordWrite_(sheetName, Date.now() - __ptW0);
+  }
+  if (rows.length) {
+    var __ptW1 = (typeof __PERF_CTX__ !== 'undefined' && __PERF_CTX__) ? Date.now() : 0;
+    sheet.getRange(2, 1, rows.length, columns).setValues(rows);
+    if (__ptW1 && typeof perfTraceRecordWrite_ === 'function') perfTraceRecordWrite_(sheetName, Date.now() - __ptW1);
+  }
 }
 
 function guardarExcepcionDia_(ss, dateIso, reason, detail, active) {
@@ -1754,7 +1830,10 @@ function obtenerFechasSinClaseConMotivo_(ss) {
   const overrides = new Map();
   const overrideSheet = ss.getSheetByName(APP.SHEETS.NO_CLASS);
   if (overrideSheet && overrideSheet.getLastRow() >= 2) {
-    overrideSheet.getRange(2, 1, overrideSheet.getLastRow() - 1, 5).getValues().forEach(row => {
+    var __ptR0 = (typeof __PERF_CTX__ !== 'undefined' && __PERF_CTX__) ? Date.now() : 0;
+    const ovRows = overrideSheet.getRange(2, 1, overrideSheet.getLastRow() - 1, 5).getValues();
+    if (__ptR0 && typeof perfTraceRecordRead_ === 'function') perfTraceRecordRead_(APP.SHEETS.NO_CLASS, Date.now() - __ptR0);
+    ovRows.forEach(row => {
       if (!row[0]) return;
       overrides.set(isoDesdeFecha_(row[0]), {
         active: row[3] === true,
@@ -1767,7 +1846,10 @@ function obtenerFechasSinClaseConMotivo_(ss) {
   const calendarRanges = [];
   const calendarSheet = ss.getSheetByName(APP.SHEETS.CALENDAR);
   if (calendarSheet && calendarSheet.getLastRow() >= 2) {
-    calendarSheet.getRange(2, 1, calendarSheet.getLastRow() - 1, 5).getValues().forEach(row => {
+    var __ptR1 = (typeof __PERF_CTX__ !== 'undefined' && __PERF_CTX__) ? Date.now() : 0;
+    const calRows = calendarSheet.getRange(2, 1, calendarSheet.getLastRow() - 1, 5).getValues();
+    if (__ptR1 && typeof perfTraceRecordRead_ === 'function') perfTraceRecordRead_(APP.SHEETS.CALENDAR, Date.now() - __ptR1);
+    calRows.forEach(row => {
       if (row[4] !== true || !row[1] || !row[2]) return;
       calendarRanges.push({
         start: normalizarFecha_(row[1]),

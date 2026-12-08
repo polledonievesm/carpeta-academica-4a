@@ -615,13 +615,16 @@ function validateTeacherAuth_(sessionToken, targetGroup, ciclo) {
 function evalWithScriptLock_(callback, waitMs) {
   var lock = LockService.getScriptLock();
   var timeout = waitMs || 25000;
+  var __ptL0 = (typeof __PERF_CTX__ !== 'undefined' && __PERF_CTX__) ? Date.now() : 0;
   if (!lock.tryLock(timeout)) {
     throw new Error('El servidor escolar está procesando otra solicitud concurrente. Intente nuevamente en unos segundos.');
   }
+  var __ptL1 = __ptL0 ? Date.now() : 0;
   try {
     return callback();
   } finally {
     lock.releaseLock();
+    if (__ptL0 && typeof perfTraceRecordLock_ === 'function') perfTraceRecordLock_(__ptL1 - __ptL0, Date.now() - __ptL1);
   }
 }
 

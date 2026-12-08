@@ -1168,6 +1168,7 @@ function migrateAlumnosRosterSchema_(ss) {
  * instancia V8 ya atendió otra solicitud; NO constituye evidencia concluyente de arranque frío.
  */
 var __PERF_CTX__ = null;
+var __PERF_PENDING__ = null;
 var __PERF_RUNTIME_SEEN__ = false;
 
 const PERF_TRACE_PROPERTY_KEY_ = 'CARPETA_PERF_TRACE';
@@ -1175,9 +1176,21 @@ const PERF_TRACE_PROPERTY_KEY_ = 'CARPETA_PERF_TRACE';
 const PERF_ALLOWED_LEGACY_TABLES_ = Object.freeze({
   'Configuración': true,
   'Registro': true,
+  'Días sin clase': true,
   'Sin clase': true,
   'Seguimiento familiar': true,
+  'Calendario': true,
+  'Resumen mensual': true,
+  'Faltas por mes': true,
+  'Gráficas': true,
   'Resultados': true,
+  'Eventos': true,
+  'Participantes': true,
+  'Pagos': true,
+  'Cortes': true,
+  'Movimientos': true,
+  'Entregas': true,
+  'Hoja mensual': true,
   'Alumnos respaldo antes de unificar': true
 });
 
@@ -1274,7 +1287,7 @@ function perfClassifyErrorCode_(err) {
   const raw = String(typeof err === 'string' ? err : (err.message || '')).trim();
   if (/sesión.*venci|sesión.*válid|inicia sesión/i.test(raw)) return 'SESSION_EXPIRED';
   if (/no está permitid|bloquead|autoriz|acceso deneg/i.test(raw)) return 'AUTH_DENIED';
-  if (/lock|procesando otra solicitud|espera/i.test(raw)) return 'LOCK_TIMEOUT';
+  if (/lock|SERVER_BUSY|procesando otra solicitud|otro proceso/i.test(raw)) return 'LOCK_TIMEOUT';
   if (/no se encontr|no encontrado/i.test(raw)) return 'NOT_FOUND';
   if (/obligatori|inválid|requiere/i.test(raw)) return 'VALIDATION_ERROR';
   return 'SERVER_ERROR';
@@ -1297,8 +1310,9 @@ function perfClassifyErrorCode_(err) {
  * RESULTADO: @return {Object|null} Contexto activo o null si no autorizado/inactivo.
  * DEPENDENCIAS: perfIsServerTraceEnabled_, perfSanitizeActionName_.
  */
-function perfTraceBeginAuthorized_(action, verifiedAccountMode, perfRequested) {
+function perfTraceBeginAuthorized_(action, verifiedAccountMode, perfRequested, customStartMs) {
   __PERF_CTX__ = null;
+  __PERF_PENDING__ = null;
   const requested = perfRequested === true || String(perfRequested || '').trim() === '1' || String(perfRequested || '').trim().toLowerCase() === 'true';
   if (!requested) return null;
   if (verifiedAccountMode !== 'teacher' && verifiedAccountMode !== 'technical_synthetic') return null;
@@ -1313,7 +1327,7 @@ function perfTraceBeginAuthorized_(action, verifiedAccountMode, perfRequested) {
     instanceStateHint: isFirstObserved ? 'first_observed_in_runtime' : 'subsequent_in_runtime',
     coldStartVerified: false,
     propertyReads: 1,
-    startMs: Date.now(),
+    startMs: Number.isFinite(Number(customStartMs)) ? Number(customStartMs) : Date.now(),
     sheetsReadCount: 0,
     sheetsReadMs: 0,
     sheetsReadByTable: {},
@@ -1327,6 +1341,45 @@ function perfTraceBeginAuthorized_(action, verifiedAccountMode, perfRequested) {
     logicalResponseBytes: null
   };
   return __PERF_CTX__;
+}
+
+/**
+ * TÍTULO: Registro diferido y promoción verificada sin duplicar validaciones de sesión
+ * NOMBRE TÉCNICO: perfTraceRegisterPending_ / perfTracePromoteVerified_
+ * FECHA DE CREACIÓN: 07/12/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 07/12/2026
+ * QUÉ HACE: Registra la intención __perfTrace en doPost sin leer PropertiesService ni activar
+ *           recolección, y promueve a __PERF_CTX__ únicamente cuando la validación real existente
+ *           (docente o cuenta técnica) concluye con éxito en el servidor.
+ * PARA QUÉ SIRVE: Evitar validaciones duplicadas y lecturas adicionales de Google Sheets.
+ * RESULTADO: @return {Object|null} Contexto activo tras promoción o null si no autorizado.
+ */
+function perfTraceRegisterPending_(action, perfRequested) {
+  __PERF_CTX__ = null;
+  __PERF_PENDING__ = null;
+  const requested = perfRequested === true || String(perfRequested || '').trim() === '1' || String(perfRequested || '').trim().toLowerCase() === 'true';
+  if (!requested) return null;
+  __PERF_PENDING__ = {
+    action: perfSanitizeActionName_(action),
+    perfRequested: true,
+    startMs: Date.now()
+  };
+  return __PERF_PENDING__;
+}
+
+function perfTracePromoteVerified_(verifiedAccountMode, initialTableName, initialReadMs) {
+  if (__PERF_CTX__) return __PERF_CTX__;
+  if (!__PERF_PENDING__) return null;
+  const pending = __PERF_PENDING__;
+  if (verifiedAccountMode !== 'teacher' && verifiedAccountMode !== 'technical_synthetic') {
+    __PERF_PENDING__ = null;
+    return null;
+  }
+  const ctx = perfTraceBeginAuthorized_(pending.action, verifiedAccountMode, true, pending.startMs);
+  if (ctx && initialTableName) {
+    perfTraceRecordRead_(initialTableName, Number(initialReadMs || 0));
+  }
+  return ctx;
 }
 
 /**
@@ -1391,6 +1444,7 @@ function perfTraceSetSerialization_(serializationMs, logicalResponseBytes) {
 function perfTraceFinalize_(errorOrNull) {
   const ctx = __PERF_CTX__;
   __PERF_CTX__ = null;
+  __PERF_PENDING__ = null;
   if (!ctx) return null;
   const totalMs = Math.max(0, Date.now() - ctx.startMs);
   const serMs = Number(ctx.serializationMs || 0);
@@ -1424,4 +1478,5 @@ function perfTraceFinalize_(errorOrNull) {
 
 function perfTraceAbort_() {
   __PERF_CTX__ = null;
+  __PERF_PENDING__ = null;
 }

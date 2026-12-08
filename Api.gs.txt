@@ -2427,16 +2427,19 @@ function perfExecuteAuthorizedBridge_(opts) {
     : (typeof crearRespuestaPuente_ === 'function' ? crearRespuestaPuente_ : function (m) { return m; });
 
   const perfRequested = o.perfRequested === true || String(o.perfRequested || '').trim() === '1' || String(o.perfRequested || '').trim().toLowerCase() === 'true';
-  let traceActive = false;
-  if (perfRequested && typeof perfTraceBeginAuthorized_ === 'function') {
-    const mode = perfResolveVerifiedAccountMode_(o.routeKind, o.action, o.sessionToken, o.verifiedAuth);
-    traceActive = Boolean(perfTraceBeginAuthorized_(o.action, mode, perfRequested));
+  if (perfRequested) {
+    if (o.verifiedAuth && typeof perfTraceBeginAuthorized_ === 'function') {
+      const mode = perfResolveVerifiedAccountMode_(o.routeKind, o.action, o.sessionToken, o.verifiedAuth);
+      perfTraceBeginAuthorized_(o.action, mode, true);
+    } else if (typeof perfTraceRegisterPending_ === 'function') {
+      perfTraceRegisterPending_(o.action, true);
+    }
   }
 
   try {
     const data = o.executeFn();
     const envelope = { source: source, requestId: requestId, ok: true, data: data };
-    if (traceActive && typeof perfTraceFinalize_ === 'function') {
+    if (typeof __PERF_CTX__ !== 'undefined' && __PERF_CTX__ && typeof perfTraceFinalize_ === 'function') {
       const s0 = Date.now();
       const dataJson = JSON.stringify(data === undefined ? null : data);
       const serMs = Date.now() - s0;
@@ -2454,7 +2457,7 @@ function perfExecuteAuthorizedBridge_(opts) {
       ok: false,
       error: error && error.message ? error.message : 'No fue posible completar la solicitud.'
     };
-    if (traceActive && typeof perfTraceFinalize_ === 'function') {
+    if (typeof __PERF_CTX__ !== 'undefined' && __PERF_CTX__ && typeof perfTraceFinalize_ === 'function') {
       errEnvelope.__perf = perfTraceFinalize_(error);
     }
     return serializeFn(errEnvelope);

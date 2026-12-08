@@ -5,7 +5,19 @@ Registro cronológico y acumulativo de etapas, mejoras funcionales, correcciones
 
 ---
 
-## [Etapa 9.2.B — Instrumentación Opt-in de Rendimiento (9.2.B.1 y 9.2.B.2)] — 07/12/2026 (`desarrollo-7b2`)
+## [Etapa 9.2.B — Complemento de Instrumentación y Preparación Final v47] — 07/12/2026 (`desarrollo-7b2`)
+- **Tipo:** Integración final de telemetría opt-in en `AttendanceLegacy.gs`, cobertura focalizada en los 6 archivos `.gs` autorizados, endurecimiento Frontend, corrección del harness CDP y preparación de los 8 entregables completos `v47` (**sin desplegar `v47`**, sin `git push`, sin eliminar `InstalacionNumeroLista4a.gs`, sin optimizaciones anticipadas).
+- **Integración `AttendanceLegacy.gs` y promoción sin duplicación (`Database.gs`, `Api.gs`, `DirectoryFamily.gs`):**
+  - `doPost` integrado con `perfExecuteAuthorizedBridge_` preservando `crearRespuestaPuente_`, autenticación y contratos intactos.
+  - Promoción diferida verificada en servidor (`perfTraceRegisterPending_` / `perfTracePromoteVerified_`): **0** validaciones duplicadas de sesión, **0** lecturas extra de Google Sheets y **0** lecturas de `PropertiesService` en tráfico normal, rutas anónimas, sesiones inválidas o cuentas familiares reales.
+- **Cobertura focalizada completada en entregables locales `v47` (`scratch/v47_entregables/`):** `Database.gs`, `Api.gs`, `AttendanceLegacy.gs`, `EvaluacionesTrimestrales.gs` (`evalWithScriptLock_`), `DirectoryFamily.gs` (`directoryValidateFamilySession_`, `directoryWithScriptLock_`), `AcademicV2.gs` (`withDocumentLockV2_`), `AttendanceMonthly.gs` (`attendanceMonthlyRead_`, `saveMonthAttendance_`, `removeNoClass_`) y `PaymentsIntegration.gs` (`paymentsRows_` y locks/escrituras activas). Excluidas explícitamente funciones administrativas/setup de un solo uso.
+- **Endurecimiento Frontend, harness y revalidación de sobrecarga:**
+  - `index.html` y `js/core/perf-telemetry.js`: cargador diferido idempotente con promesa compartida ante llamadas concurrentes (`idempotencyCheck: PASS`).
+  - `scratch/benchmark_etapa_92b_cdp.js`: causa exacta corregida (`fields: []` en stub sintético para `calificaciones.js` + `Promise.allSettled` antes de restaurar entorno; `0` excepciones y `0` rechazos no controlados).
+  - Muestras ampliadas escritorio `1280×800` (`N = 15` frías + `N = 15` tibias, cuartiles `R7-linear-interpolation`): sin instrumentación `175.9 ms` vs instalada-desactivada `172.3 ms` (`-3.6 ms` / `-2.05%`, `+4.44 KB` / `+0.131%`) vs instalada-activada `178.3 ms` (`+2.4 ms` / `+1.36%`, `+32.86 KB` / `+0.972%`) → presupuesto de sobrecarga confirmado.
+- **Validación end-to-end y verificación del instalador:** suite `test_perf_v47_integration.js` (`12/12 PASS` desde `doPost` hasta `crearRespuestaPuente_`); confirmados `0` triggers, `0` menús y `0` dependencias cruzadas de `InstalacionNumeroLista4a.gs` (instrucciones de retiro preparadas sin ejecutar aún).
+
+## [Etapa 9.2.B — Instrumentación Opt-in de Rendimiento (9.2.B.1 y 9.2.B.2)] — 07/12/2026 (`desarrollo-7b2`: `7903283`)
 - **Tipo:** Instrumentación opt-in de observabilidad y medición de referencia en entorno local (**0 optimizaciones anticipadas**, **0 cambios en contratos de API**, sin `git push`, sin despliegue de Apps Script `v47`).
 - **Archivos creados:**
   - `js/core/perf-telemetry.js`: Módulo opt-in de telemetría frontend en RAM (ring buffer `200` RPC / `150` vistas / `150` eventos caché), desactivado por defecto, activable por `?perf=1` o memoria sin activar traza de servidor, recopilación estricta por allowlists (0 PII, 0 `localStorage`/`sessionStorage`, limpieza automática en logout/cambio de cuenta) y exportación manual sanitizada.

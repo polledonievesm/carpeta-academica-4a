@@ -45,6 +45,7 @@
  */
 (function initCarpetaPerfTelemetry(global) {
   'use strict';
+  if (global.carpetaPerf && global.carpetaPerf.__initialized === true) return;
 
   // ============================================================================
   // SECCIÓN 1: CONSTANTES, LÍMITES DE MEMORIA Y LISTAS PERMITIDAS (ALLOWLISTS)
@@ -743,6 +744,7 @@
 
   // API pública congelada en memoria
   const api = Object.freeze({
+    __initialized: true,
     LIMITS,
     isEnabled,
     enable,
