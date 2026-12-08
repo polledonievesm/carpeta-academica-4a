@@ -5,7 +5,25 @@ Registro cronológico y acumulativo de etapas, mejoras funcionales, correcciones
 
 ---
 
-## [Etapa 9.2.A — Retiro Controlado de Supabase] — 07/12/2026 (`desarrollo-7b2`)
+## [Etapa 9.2.A — Publicación Controlada del Retiro de Supabase] — 07/12/2026 (`main`: `8f8e179`)
+- **Tipo:** Publicación selectiva de seguridad y privacidad en producción (`origin/main` / GitHub Pages), preservando intactas la rama `desarrollo-7b2` y la implementación activa de Apps Script `v46` (sin `merge`, sin `--force`).
+- **Validación previa del propietario:** `14/14` verificaciones funcionales físicas aprobadas en plataforma local; servidor HTTPS local validado correctamente en Google Chrome y Brave.
+- **Motivo del cambio:** Eliminar de producción toda referencia ejecutable, dependencia CDN y caché PWA del conector experimental de Supabase tras el bloqueo preventivo de privacidad.
+- **Commits de producción (`main`):** Anterior `2fcda5a` → Nuevo `8f8e179` (`fix(seguridad): retirar integracion experimental de Supabase en produccion (Etapa 9.2.A)`).
+- **Archivos afectados en producción (4 archivos, `+3 / -191` líneas):**
+  - `js/core/supabase-client.js` (eliminado; HTTP `404` confirmado en GitHub Pages).
+  - `index.html` (`-29` líneas: retiro del panel de Supabase en Configuración y de los `<script>` `@supabase/supabase-js@2` y `js/core/supabase-client.js`).
+  - `js/core/navigation.js` (`-31` líneas: retiro de `test-supabase` y `sync-supabase`).
+  - `sw.js` (`+3 / -4` líneas: `CACHE_NAME` actualizado de `carpeta-academica-v3.2` a `carpeta-academica-v3.3`, retiro de `./js/core/supabase-client.js` de `STATIC_ASSETS` y retiro del filtro `supabase.co`).
+- **Resultados de verificación en vivo (`https://polledonievesm.github.io/carpeta-academica-4a/`):**
+  - Despliegue efectivo confirmado (`Last-Modified: Tue, 08 Dec 2026 02:30:04 GMT`).
+  - `0/92` solicitudes de red a Supabase, `0` excepciones JavaScript, `0` globales y `0` controles de Supabase en DOM.
+  - Service Worker registrado y caché activa `carpeta-academica-v3.3` (purga automática de `v3.2` al activarse).
+  - Autenticación, `12/12` vistas docentes, Portal Familiar (`/?familia=acceso`) y enlace a Apps Script `v46` verificados sin escrituras reales (`PASS`).
+  - Comprobación de privacidad limpia (`0` datos personales, CURPs, credenciales, tokens o certificados en los archivos publicados).
+- **Pendiente de decisión/ejecución del propietario:** Preservación privada y segura (fuera de GitHub y carpetas públicas) de las evidencias técnicas del incidente y posterior eliminación definitiva del proyecto externo de Supabase y sus 35 registros.
+
+## [Etapa 9.2.A — Retiro Controlado de Supabase] — 07/12/2026 (`desarrollo-7b2`: `88f3565`)
 - **Tipo:** Modificación controlada de saneamiento y privacidad en entorno local (**0 cambios** en Google Sheets, Apps Script v46, autenticación, cálculos o contratos API; sin `git push`).
 - **Motivo del retiro:** El conector experimental de Supabase no cumplía ninguna función operativa en Carpeta Académica y su proyecto externo mantenía 5 tablas (`alumnos` con 35 registros, `asistencia`, `calificaciones`, `configuracion`, `tareas_registro_diario`) con políticas permisivas de acceso anónimo previamente detectadas y bloqueadas por el propietario (RLS activo, políticas permisivas eliminadas, privilegios revocados a `PUBLIC`/`anon`/`authenticated`, 0 buckets en Storage, 0 usuarios en `auth.users`).
 - **Archivos eliminados:**
