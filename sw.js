@@ -1,7 +1,7 @@
 /* ==========================================================================
    SERVICE WORKER - CARPETA ACADÉMICA (MODO OFFLINE Y CACHÉ)
    ========================================================================== */
-const CACHE_NAME = 'carpeta-academica-v3.2';
+const CACHE_NAME = 'carpeta-academica-v3.3';
 const STATIC_ASSETS = [
   './',
   './index.html',
@@ -27,7 +27,6 @@ const STATIC_ASSETS = [
   './js/core/utils.js',
   './js/core/backup.js',
   './js/core/pwa-manager.js',
-  './js/core/supabase-client.js',
   './js/vistas/dashboard.js',
   './js/vistas/registro-diario.js',
   './js/vistas/asistencia.js',
@@ -64,8 +63,8 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
 
-  // No interceptar peticiones de Google Apps Script, Supabase o APIs externas
-  if (url.hostname.includes('script.google.com') || url.hostname.includes('googleusercontent.com') || url.hostname.includes('supabase.co')) {
+  // No interceptar peticiones de Google Apps Script o APIs externas
+  if (url.hostname.includes('script.google.com') || url.hostname.includes('googleusercontent.com')) {
     return;
   }
 

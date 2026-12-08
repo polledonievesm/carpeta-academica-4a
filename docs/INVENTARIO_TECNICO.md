@@ -57,7 +57,7 @@
 |---|---|---:|---|---|---|---|
 | `index.html` | Documento SPA principal (docente, inscripciones y Portal Familiar) | 274.8 | Estructura HTML unificada (~3,730 nodos DOM) | **Activo** (Núcleo protegido) | Crítico | **Crítica** (carga monolítica y CDNs) |
 | `config.js` | Configuración de endpoint Web App Apps Script | 0.3 | URL `/exec` | **Activo** | Alto | Baja |
-| `sw.js` | Service Worker PWA y caché offline | 3.0 | Interceptación GET / caché estática | **Activo** | Medio | **Alta** (Network-First + lista incompleta) |
+| `sw.js` | Service Worker PWA y caché offline (`carpeta-academica-v3.3`, sin Supabase) | 2.9 | Interceptación GET / caché estática | **Activo** | Medio | **Alta** (Network-First + lista incompleta) |
 | `js/core/state-api.js` | Estado global, seguridad de sesiones y transporte RPC | 53.1 | `apiRequest`, `server`, `familyServer`, `sessionGeneration` | **Activo** (Núcleo protegido) | Crítico | **Alta** (iframe POST) |
 | `js/core/navigation.js` | Enrutador SPA, barra lateral y despachador `window.actions` | 33.2 | `bindUI`, `showView`, acciones globales | **Activo** (Núcleo protegido) | Crítico | Media (listener duplicado + TTL vistas) |
 | `js/core/auth-boot.js` | Autenticación docente, arranque `loadApp` y cierre de sesión | 15.0 | `login`, `logout`, `loadApp` | **Activo** | Alto | Baja |
@@ -65,7 +65,7 @@
 | `js/core/bancos-loader.js` | Cargador diferido de bancos pedagógicos (3.51 MB) | 1.6 | Inyección de `banco-pda/matematicas/conducta.js` | **Activo** | Bajo | **Crítica** (precarga en Portal Familiar y 4G) |
 | `js/core/backup.js` | Respaldo y restauración local JSON del grupo | 3.4 | Exportación/importación grupal | **Activo** | Bajo | Baja |
 | `js/core/pwa-manager.js` | Registro de Service Worker y aviso de instalación PWA | 3.0 | Ciclo de vida PWA | **Activo** | Bajo | Baja |
-| `js/core/supabase-client.js` | Conector experimental a Supabase PostgreSQL (sin uso operativo en módulos escolares) | 5.4 | 2 botones manuales en Configuración (`test-supabase`, `sync-supabase`) | **Sin uso operativo / Candidato a retiro en 9.3–9.4 (verificación RLS pendiente por propietario)** | Medio | Alta (`~53.4 KB` + `~1.98 s` CDN 4G) |
+| `js/core/supabase-client.js` | Conector experimental a Supabase PostgreSQL | — | Retirado en entorno local el 07/12/2026 (sin uso operativo; CDN y UI eliminados) | **Retirado (pendiente publicación y decisión sobre proyecto externo)** | Bajo | Completado en local |
 | `js/vistas/evaluaciones-trimestrales.js` | Módulo docente Evaluaciones Trimestrales (5 pestañas) | 795.2 | Captura, criterios, desempeño, mensajes, publicación | **Activo** | Alto | **Alta** (peso 795 KB cargado también en familias) |
 | `js/vistas/familias.js` | Directorio, accesos familiares y Portal Familiar completo (5 pestañas + PDF) | 410.6 | Gestión docente familiar + Portal Familiar + `familyRuntime` | **Activo** | Alto | Media (ya optimizado 8.4.E/8.4.F; dividir carga por rol) |
 | `js/vistas/registro-diario.js` | Registro diario de clases y evaluación formativa | 186.4 | Clases, actividades y evaluación por alumno | **Activo** | Alto | Media |

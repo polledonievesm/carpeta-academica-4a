@@ -5,7 +5,23 @@ Registro cronológico y acumulativo de etapas, mejoras funcionales, correcciones
 
 ---
 
-## [Etapa 9.2.A — Cierre y Saneamiento Técnico] — 07/12/2026 (`desarrollo-7b2`)
+## [Etapa 9.2.A — Retiro Controlado de Supabase] — 07/12/2026 (`desarrollo-7b2`)
+- **Tipo:** Modificación controlada de saneamiento y privacidad en entorno local (**0 cambios** en Google Sheets, Apps Script v46, autenticación, cálculos o contratos API; sin `git push`).
+- **Motivo del retiro:** El conector experimental de Supabase no cumplía ninguna función operativa en Carpeta Académica y su proyecto externo mantenía 5 tablas (`alumnos` con 35 registros, `asistencia`, `calificaciones`, `configuracion`, `tareas_registro_diario`) con políticas permisivas de acceso anónimo previamente detectadas y bloqueadas por el propietario (RLS activo, políticas permisivas eliminadas, privilegios revocados a `PUBLIC`/`anon`/`authenticated`, 0 buckets en Storage, 0 usuarios en `auth.users`).
+- **Archivos eliminados:**
+  - `js/core/supabase-client.js` (conector experimental, configuración de URL/clave pública `anon` y funciones `getSupabase`, `testSupabaseConnection`, `syncStudentsToSupabase`, `testSupabaseConnectionUI`, `syncStudentsToSupabaseUI`).
+- **Archivos modificados:**
+  - `index.html`: Retiro del panel experimental de Supabase en Configuración (`#btnTestSupabase`, `#btnSyncSupabase`, `#supabaseConnectionStatus`) y de las etiquetas `<script>` de `@supabase/supabase-js@2` y `js/core/supabase-client.js`.
+  - `js/core/navigation.js`: Retiro de las acciones `test-supabase` y `sync-supabase`.
+  - `sw.js`: Retiro de `./js/core/supabase-client.js` de `STATIC_ASSETS`, retiro del filtro `supabase.co` y actualización de `CACHE_NAME` a `carpeta-academica-v3.3`.
+  - `GEMINI.md` y `docs/INVENTARIO_TECNICO.md`: Actualización de estado permanente.
+- **Dependencias eliminadas:** `@supabase/supabase-js@2` (CDN jsDelivr) y `js/core/supabase-client.js`.
+- **Funciones conservadas intactas:** Toda la infraestructura de Google Sheets y Google Apps Script v46, autenticación docente/familiar/inscripciones, respaldos JSON (`download-backup` / `restore-backup-file`), todos los módulos docentes y el Portal Familiar completo.
+- **Evidencias de funcionamiento (pruebas CDP locales/sintéticas, 0 escrituras reales):** `12/12` módulos verificados (`exceptionsCount = 0`), `0/107` solicitudes de red a Supabase, `0` globales y `0` referencias ejecutables en código. Verificación física en dispositivos del propietario pendiente.
+- **Limitaciones de privacidad histórica:** La ausencia de solicitudes a `/rest/v1/` en las 24 horas revisadas en API Gateway **no demuestra** que nunca hayan existido accesos externos históricos previos al bloqueo. Se conservan las evidencias documentales sin borrar registros de auditoría.
+- **Recomendación antes de eliminar el proyecto externo de Supabase:** Exportar/archivar de forma privada y segura las evidencias de logs/auditoría que el propietario desee conservar para trazabilidad del posible incidente, verificar una última vez en producción tras publicar este retiro que el sitio opera 100% sin Supabase, y únicamente entonces proceder con el borrado definitivo de los 35 registros y del proyecto externo.
+
+## [Etapa 9.2.A — Cierre y Saneamiento Técnico] — 07/12/2026 (`f3af0ce`)
 - **Tipo:** Exclusivamente documental y de verificación de solo lectura (**0 cambios en código funcional**, **0 archivos eliminados**).
 - **Actualizaciones realizadas:**
   - `docs/INVENTARIO_TECNICO.md`: Incorporación del manifiesto correcto `appsscript.json` (con mapa de rutas protegidas bajo `ANYONE_ANONYMOUS`), estado definitivo de `InstalacionNumeroLista4a.gs`, `Index.html`/`Scripts.html`/`styles.html` y `js/core/supabase-client.js`.

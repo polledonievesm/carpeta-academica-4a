@@ -5,7 +5,7 @@ Este proyecto es una Single Page Application (SPA) modular en JavaScript Vanilla
 ## 1. COMPONENTES NÚCLEO PROTEGIDOS (PROHIBIDO TOCAR SIN PETICIÓN EXPLÍCITA)
 Los siguientes archivos son los cimientos del sistema y están BLINDADOS. Si el usuario pide cambios en una vista (ej. Expediente, Asistencia, Familias), NO modifiques:
 - `js/core/navigation.js` (Enrutador, historial y despachador de eventos).
-- `js/core/state-api.js` (Conexiones con Google Sheets / Supabase y estado global).
+- `js/core/state-api.js` (Conexiones con Google Sheets / Apps Script y estado global; referencia histórica a Supabase retirada el 07/12/2026).
 - `index.html` (Estructura de la aplicación, barra de navegación y modales globales).
 
 ## 2. REGLA DE ACCIONES DESACOPLADAS (MODULARIDAD OBLIGATORIA)
@@ -417,4 +417,5 @@ Una mejora se considera **técnicamente terminada** únicamente cuando:
 ### 13.9. Confirmaciones de cierre de la Etapa 9.2.A (07/12/2026)
 - **Columna `numeroLista` confirmada:** el propietario confirmó en Google Sheets que la hoja `Alumnos` tiene la columna S (19) poblada sin duplicados para los alumnos activos; `InstalacionNumeroLista4a.gs` queda clasificado como instalador cumplido candidato a retiro seguro previa autorización.
 - **Manifiesto `appsscript.json` documentado:** los parámetros vigentes del editor (`America/Cancun`, `V8`, `STACKDRIVER`, `USER_DEPLOYING`, `ANYONE_ANONYMOUS`, sin `oauthScopes` explícitos) constan externamente en [docs/INVENTARIO_TECNICO.md](file:///c:/Users/Polledo/Documents/GitHub/carpeta-academica-4a/docs/INVENTARIO_TECNICO.md).
-- **Saneamiento pendiente de autorización:** ninguna eliminación de archivos (instalador, HTML antiguos, conector experimental Supabase ni copias `.txt` históricas) ha sido ejecutada aún; todas las acciones esperan aprobación expresa del propietario.
+- **Saneamiento pendiente de autorización:** siguen pendientes de autorización el retiro de `InstalacionNumeroLista4a.gs`, `Index.html`/`Scripts.html`/`styles.html` y la depuración de copias `.txt` históricas.
+- **Retiro controlado de Supabase ejecutado en entorno local (07/12/2026):** se retiró definitivamente el conector experimental (`js/core/supabase-client.js`), su biblioteca CDN (`@supabase/supabase-js@2`), su panel y botones en `index.html`, sus dos acciones en `js/core/navigation.js` y sus referencias en `sw.js` (`carpeta-academica-v3.3`), conservando íntegramente Google Sheets y Apps Script v46 como única infraestructura académica vigente. Se actualizó la descripción de `js/core/state-api.js` en la Sección 1 para reflejar este retiro. Las evidencias documentales del bloqueo preventivo (5 tablas con políticas anónimas eliminadas y privilegios revocados, `alumnos` con 35 registros, 0 usuarios en `auth.users`, 0 buckets y 0 peticiones `/rest/v1/` en las últimas 24 h, reconociendo que ello no descarta posibles accesos históricos anteriores) se conservan íntegras en [CHANGELOG.md](file:///c:/Users/Polledo/Documents/GitHub/carpeta-academica-4a/CHANGELOG.md). La eliminación del proyecto externo de Supabase permanece en espera de autorización expresa del propietario.
