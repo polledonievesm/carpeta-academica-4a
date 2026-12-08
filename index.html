@@ -3440,6 +3440,30 @@
   <script src="js/core/bancos-loader.js" defer></script>
 
   <!-- Lógica Central Modular -->
+  <script>
+    (function () {
+      window.loadCarpetaPerfTelemetry = function () {
+        if (window.carpetaPerf) { window.carpetaPerf.enable(); return Promise.resolve(window.carpetaPerf); }
+        return new Promise(function (resolve, reject) {
+          var s = document.createElement('script');
+          s.src = 'js/core/perf-telemetry.js';
+          s.defer = true;
+          s.onload = function () { if (window.carpetaPerf) window.carpetaPerf.enable(); resolve(window.carpetaPerf || null); };
+          s.onerror = reject;
+          document.head.appendChild(s);
+        });
+      };
+      try {
+        var isPerf = window.__CARPETA_PERF_ENABLED__ === true || new URLSearchParams(location.search).get('perf') === '1';
+        if (isPerf) {
+          var ps = document.createElement('script');
+          ps.src = 'js/core/perf-telemetry.js';
+          ps.defer = true;
+          document.head.appendChild(ps);
+        }
+      } catch (_) {}
+    })();
+  </script>
   <script src="js/core/state-api.js" defer></script>
   <script src="js/core/auth-boot.js" defer></script>
   <script src="js/core/navigation.js" defer></script>

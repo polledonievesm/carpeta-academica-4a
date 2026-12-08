@@ -8,7 +8,7 @@
  *   reportes académicos y puentes de conexión hacia módulos especializados.
  * 
  * FECHA DE CREACIÓN: Fecha de creación no registrada (Código base del proyecto).
- * FECHA DE ÚLTIMA MODIFICACIÓN: 06/12/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 07/12/2026
  * 
  * ÍNDICE DE SECCIONES:
  *   1. Bootstrap e Inicialización: getBootstrapData_, getBootstrapDataLite_, ensureInstalled_.
@@ -20,6 +20,8 @@
  *      syncTrimesterEvaluationBatch_, closeStudentEvaluation_, closeTrimesterBatch_,
  *      reopenStudentEvaluation_, getEvaluationHistory_, publishTrimesterGroup_,
  *      getFamilyEvaluationsPortalData_, markFamilyEvalNotificationRead_ y getFamilyPublishedReportForPdf_.
+ *   7. Puente Opt-in de Telemetría Autorizada (Etapa 9.2.B.2): perfResolveVerifiedAccountMode_,
+ *      perfExecuteAuthorizedBridge_.
  * 
  * FUNCIONES PRINCIPALES:
  *   getBootstrapData_, getBootstrapDataLite_, ensureInstalled_, listStudents_,
@@ -63,6 +65,12 @@
  *     * Se incorporaron los puentes familiares 'getFamilyEvaluationsPortalData_',
  *       'markFamilyEvalNotificationRead_' y 'getFamilyPublishedReportForPdf_' delegando
  *       en EvaluacionesTrimestrales.gs bajo validación Zero-Trust de sesión familiar.
+ *   - 07/12/2026 (Modificación funcional opt-in - Etapa 9.2.B.2):
+ *     * Instrumentación de lecturas/escrituras directas y bloqueos locales de Api.gs
+ *       (deleteStudentsBatch_, deleteLegacyStudentRowsBatch_, deleteProject_, syncLearningStyles_,
+ *       replaceEvaluationRows_, clearDailyObjectsByIdsBatch_) delegando en Database.gs sin duplicación.
+ *     * Incorporación de Sección 7 ('perfResolveVerifiedAccountMode_' y 'perfExecuteAuthorizedBridge_')
+ *       para orquestar la traza opt-in verificada en servidor lista para enlace con doPost.
  * ============================================================================
  */
 /**
@@ -399,7 +407,9 @@ function deleteStudentsBatch_(studentIds) {
   if (!found.length) throw new Error('No se encontraron los alumnos seleccionados.');
   const foundIds = new Set(found.map(row => String(row.id)));
   const lock = LockService.getDocumentLock();
+  var __ptL0 = (typeof __PERF_CTX__ !== 'undefined' && __PERF_CTX__) ? Date.now() : 0;
   lock.waitLock(20000);
+  var __ptL1 = __ptL0 ? Date.now() : 0;
   try {
     replaceObjects_('Alumnos', students.filter(row => !foundIds.has(String(row.id))));
     ['UsuariosTutor','EstilosVAK','Evaluaciones','Asistencia','ResultadosInstrumento','CalificacionesManual','DirectorioFamilias','DirectorioContactos','InvitacionesFamilia'].forEach(function (sheetName) {
@@ -429,6 +439,7 @@ function deleteStudentsBatch_(studentIds) {
     };
   } finally {
     lock.releaseLock();
+    if (__ptL0 && typeof perfTraceRecordLock_ === 'function') perfTraceRecordLock_(__ptL1 - __ptL0, Date.now() - __ptL1);
   }
 }
 
@@ -442,7 +453,9 @@ function deleteLegacyStudentRowsBatch_(studentIds) {
     const sheet = ss.getSheetByName(name);
     if (!sheet || sheet.getLastRow() < 2) return;
     const columnCount = sheet.getLastColumn();
+    var __ptR0 = (typeof __PERF_CTX__ !== 'undefined' && __PERF_CTX__) ? Date.now() : 0;
     const rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, columnCount).getValues();
+    if (__ptR0 && typeof perfTraceRecordRead_ === 'function') perfTraceRecordRead_(name, Date.now() - __ptR0);
     reemplazarDatos_(sheet, rows.filter(row => !studentIds.has(String(row[1]))), columnCount);
   });
 }
@@ -521,7 +534,9 @@ function deleteProject_(projectId) {
   const current = readRows_('Proyectos').find(x => String(x.id) === String(projectId));
   if (!current) throw new Error('Proyecto no encontrado.');
   const lock = LockService.getDocumentLock();
+  var __ptL0 = (typeof __PERF_CTX__ !== 'undefined' && __PERF_CTX__) ? Date.now() : 0;
   lock.waitLock(20000);
+  var __ptL1 = __ptL0 ? Date.now() : 0;
   try {
     const projectIdText = String(projectId);
     const allClasses = readRows_('Clases');
@@ -538,6 +553,7 @@ function deleteProject_(projectId) {
     };
   } finally {
     lock.releaseLock();
+    if (__ptL0 && typeof perfTraceRecordLock_ === 'function') perfTraceRecordLock_(__ptL1 - __ptL0, Date.now() - __ptL1);
   }
 }
 
@@ -1300,7 +1316,9 @@ function syncLearningStyles_() {
   const sourceBook = SpreadsheetApp.openById(config.estilosSpreadsheetId);
   const sheet = sourceBook.getSheetByName('Resultados');
   if (!sheet || sheet.getLastRow() < 2) throw new Error('La hoja vinculada no contiene resultados en la pestaña “Resultados”.');
+  var __ptR0 = (typeof __PERF_CTX__ !== 'undefined' && __PERF_CTX__) ? Date.now() : 0;
   const values = sheet.getDataRange().getValues();
+  if (__ptR0 && typeof perfTraceRecordRead_ === 'function') perfTraceRecordRead_('Resultados', Date.now() - __ptR0);
   const headers = values.shift().map(value => normalizePersonName_(value));
   const column = names => {
     for (let i = 0; i < names.length; i++) {
@@ -1358,10 +1376,16 @@ function replaceEvaluationRows_(objects) {
   if (missingRows > 0) sheet.insertRowsAfter(sheet.getMaxRows(), missingRows);
   const previousRows = Math.max(sheet.getLastRow() - 1, 0);
   const rowsToClear = Math.max(previousRows, objects.length);
-  if (rowsToClear) sheet.getRange(2, 1, rowsToClear, headers.length).clearContent();
+  if (rowsToClear) {
+    var __ptW0 = (typeof __PERF_CTX__ !== 'undefined' && __PERF_CTX__) ? Date.now() : 0;
+    sheet.getRange(2, 1, rowsToClear, headers.length).clearContent();
+    if (__ptW0 && typeof perfTraceRecordWrite_ === 'function') perfTraceRecordWrite_('Evaluaciones', Date.now() - __ptW0);
+  }
   if (objects.length) {
     const values = objects.map(obj => headers.map(h => obj[h] === undefined ? '' : obj[h]));
+    var __ptW1 = (typeof __PERF_CTX__ !== 'undefined' && __PERF_CTX__) ? Date.now() : 0;
     sheet.getRange(2, 1, values.length, headers.length).setValues(values);
+    if (__ptW1 && typeof perfTraceRecordWrite_ === 'function') perfTraceRecordWrite_('Evaluaciones', Date.now() - __ptW1);
   }
 }
 
@@ -1485,13 +1509,17 @@ function clearDailyObjectsByIdsBatch_(sheetName, idsToClear, idField, onWriteApp
   var idColumn = headers.indexOf(idField) + 1;
   if (idColumn < 1) return 0;
 
+  var __ptR0 = (typeof __PERF_CTX__ !== 'undefined' && __PERF_CTX__) ? Date.now() : 0;
   var ids = sheet.getRange(2, idColumn, sheet.getLastRow() - 1, 1).getDisplayValues().flat();
+  if (__ptR0 && typeof perfTraceRecordRead_ === 'function') perfTraceRecordRead_(sheetName, Date.now() - __ptR0);
   var rows = ids.map(function (id, index) { return wanted.has(String(id)) ? index + 2 : 0; }).filter(Boolean).sort(function (a, b) { return a - b; });
   var start = 0, previous = 0;
   var clearedCount = 0;
   rows.concat([0]).forEach(function (row) {
     if (start && row !== previous + 1) {
+      var __ptW0 = (typeof __PERF_CTX__ !== 'undefined' && __PERF_CTX__) ? Date.now() : 0;
       sheet.getRange(start, 1, previous - start + 1, headers.length).clearContent();
+      if (__ptW0 && typeof perfTraceRecordWrite_ === 'function') perfTraceRecordWrite_(sheetName, Date.now() - __ptW0);
       clearedCount += (previous - start + 1);
       if (typeof onWriteApplied === 'function') onWriteApplied(sheetName, clearedCount);
       start = 0;
@@ -2319,4 +2347,118 @@ function getFamilyPublishedReportForPdf_(payload, familySessionToken) {
     return getFamilyPublishedReportForPdf(payload, familySessionToken);
   }
   throw new Error('Módulo EvaluacionesTrimestrales.gs no encontrado o no inicializado.');
+}
+
+// ============================================================================
+// SECCIÓN 7: PUENTE OPT-IN DE TELEMETRÍA AUTORIZADA (ETAPA 9.2.B.2)
+// ============================================================================
+
+/**
+ * TÍTULO: Verificación estricta en servidor del modo autorizado para telemetría
+ * NOMBRE TÉCNICO: perfResolveVerifiedAccountMode_
+ * FECHA DE CREACIÓN: 07/12/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 07/12/2026
+ * QUÉ HACE: Determina en servidor si una petición autenticada corresponde a sesión docente
+ *           o a la cuenta técnica de revisión (esCuentaTecnica === true), sin confiar en
+ *           parámetros, roles ni banderas enviados por el cliente.
+ * PARA QUÉ SIRVE: Aplicar Fail-Secure antes de activar la recopilación detallada en Database.gs.
+ * PARÁMETROS:
+ *   @param {string} routeKind Tipo de ruta resuelta en doPost ('teacher' | 'family_eval' | 'directory_public' | 'login').
+ *   @param {string} action Acción solicitada.
+ *   @param {string} sessionToken Token recibido.
+ *   @param {Object} [verifiedAuth] Resultado devuelto por validarSesion_ o directoryValidateFamilySession_.
+ * RESULTADO: @return {string|null} 'teacher', 'technical_synthetic' o null si no autorizado.
+ * DEPENDENCIAS: directoryValidateFamilySession_, directoryIsTechnicalAccount_.
+ * CONSIDERACIONES DE SEGURIDAD: Rutas anónimas, login, inscripciones y cuentas familiares reales
+ *   retornan siempre null (jamás reciben bloque __perf).
+ */
+function perfResolveVerifiedAccountMode_(routeKind, action, sessionToken, verifiedAuth) {
+  if (routeKind === 'teacher') {
+    return (verifiedAuth && verifiedAuth.ok === true) ? 'teacher' : null;
+  }
+  if (routeKind === 'family_eval' || routeKind === 'directory_public') {
+    // Únicamente rutas familiares con sesión existente verificada y cuenta técnica confirmada en servidor
+    const familyAuthActions = {
+      getFamilyProfile: true,
+      getFamilyPortalData: true,
+      getFamilyPortalInitialData: true,
+      getFamilyAcademicData: true,
+      getFamilyAcademicPeriodData: true,
+      getFamilyEvaluationsPortalData: true,
+      getFamilyPublishedReportForPdf: true
+    };
+    if (!familyAuthActions[String(action || '')]) return null;
+    if (!sessionToken) return null;
+    try {
+      const fam = (verifiedAuth && verifiedAuth.account)
+        ? verifiedAuth
+        : (typeof directoryValidateFamilySession_ === 'function' ? directoryValidateFamilySession_(sessionToken) : null);
+      if (fam && fam.account && typeof directoryIsTechnicalAccount_ === 'function' && directoryIsTechnicalAccount_(fam.account) === true) {
+        return 'technical_synthetic';
+      }
+    } catch (e) {
+      return null;
+    }
+  }
+  return null;
+}
+
+/**
+ * TÍTULO: Orquestador opt-in del ciclo de vida de telemetría para doPost
+ * NOMBRE TÉCNICO: perfExecuteAuthorizedBridge_
+ * FECHA DE CREACIÓN: 07/12/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 07/12/2026
+ * QUÉ HACE: Evalúa la autorización en servidor antes de habilitar __PERF_CTX__, ejecuta la acción
+ *           solicitada, mide serialización del puente sin mutar el contrato de 'data' y adjunta
+ *           el bloque hermano '__perf' únicamente a sesiones autorizadas cuando CARPETA_PERF_TRACE='1'.
+ * PARA QUÉ SIRVE: Centralizar la telemetría de servidor en Api.gs/Database.gs minimizando el enlace
+ *                 futuro requerido en AttendanceLegacy.gs:doPost (previa autorización expresa).
+ * PARÁMETROS:
+ *   @param {Object} opts { requestId, action, routeKind, sessionToken, perfRequested, verifiedAuth, executeFn, serializeFn, source }.
+ * RESULTADO: @return {*} Salida del serializador del puente (HtmlOutput u objeto de prueba).
+ * DEPENDENCIAS: Database.gs (perfTraceBeginAuthorized_, perfTraceSetSerialization_, perfTraceFinalize_, perfTraceAbort_).
+ */
+function perfExecuteAuthorizedBridge_(opts) {
+  const o = opts || {};
+  const source = o.source || (typeof API_MESSAGE_SOURCE !== 'undefined' ? API_MESSAGE_SOURCE : 'pase-lista-4a-api');
+  const requestId = String(o.requestId || '');
+  const serializeFn = typeof o.serializeFn === 'function'
+    ? o.serializeFn
+    : (typeof crearRespuestaPuente_ === 'function' ? crearRespuestaPuente_ : function (m) { return m; });
+
+  const perfRequested = o.perfRequested === true || String(o.perfRequested || '').trim() === '1' || String(o.perfRequested || '').trim().toLowerCase() === 'true';
+  let traceActive = false;
+  if (perfRequested && typeof perfTraceBeginAuthorized_ === 'function') {
+    const mode = perfResolveVerifiedAccountMode_(o.routeKind, o.action, o.sessionToken, o.verifiedAuth);
+    traceActive = Boolean(perfTraceBeginAuthorized_(o.action, mode, perfRequested));
+  }
+
+  try {
+    const data = o.executeFn();
+    const envelope = { source: source, requestId: requestId, ok: true, data: data };
+    if (traceActive && typeof perfTraceFinalize_ === 'function') {
+      const s0 = Date.now();
+      const dataJson = JSON.stringify(data === undefined ? null : data);
+      const serMs = Date.now() - s0;
+      const bytes = (typeof Utilities !== 'undefined' && Utilities.newBlob)
+        ? Utilities.newBlob(dataJson).getBytes().length
+        : dataJson.length;
+      if (typeof perfTraceSetSerialization_ === 'function') perfTraceSetSerialization_(serMs, bytes);
+      envelope.__perf = perfTraceFinalize_(null);
+    }
+    return serializeFn(envelope);
+  } catch (error) {
+    const errEnvelope = {
+      source: source,
+      requestId: requestId,
+      ok: false,
+      error: error && error.message ? error.message : 'No fue posible completar la solicitud.'
+    };
+    if (traceActive && typeof perfTraceFinalize_ === 'function') {
+      errEnvelope.__perf = perfTraceFinalize_(error);
+    }
+    return serializeFn(errEnvelope);
+  } finally {
+    if (typeof perfTraceAbort_ === 'function') perfTraceAbort_();
+  }
 }

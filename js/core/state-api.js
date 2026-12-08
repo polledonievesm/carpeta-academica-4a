@@ -9,7 +9,7 @@
  *   limpieza e invalidación de sesiones mediante generaciones de sesión.
  *
  * FECHA DE CREACIÓN: Fecha de creación no registrada (Código base del proyecto).
- * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 07/12/2026
  *
  * ÍNDICE DE SECCIONES:
  *   1. Estado global, constantes de sesión y cachés en memoria.
@@ -52,6 +52,10 @@
  *       y congelación de 'DRAFT_KEYS' como identificadores base para el aislamiento en utils.js.
  *     * Incorporación de 'DRAFT_KEYS.createBatch' para integrar el borrador de creación en lote del
  *       Registro Diario al mismo mecanismo de aislamiento y limpieza de 'createDraftActivities' en RAM.
+ *   - 07/12/2026 (Modificación funcional opt-in — Etapa 9.2.B.1):
+ *     * Integración de ganchos mínimos y desactivados por defecto hacia 'window.carpetaPerf' en
+ *       'apiRequest', 'receiveApiMessage', 'server', 'resetGlobalSessionState' y 'storeFamilySession'
+ *       para medición de referencia y limpieza en RAM al cerrar o cambiar sesión (0 cambios de contrato).
  * ============================================================================
  */
 
@@ -825,6 +829,9 @@ function resetGlobalSessionState() {
     if (Array.isArray(window.dailyState.evaluations)) window.dailyState.evaluations = [];
     if (Array.isArray(window.dailyState.createDraftActivities)) window.dailyState.createDraftActivities = [];
   }
+  if (typeof window !== 'undefined' && window.carpetaPerf && typeof window.carpetaPerf.clear === 'function') {
+    try { window.carpetaPerf.clear(); } catch (_) {}
+  }
 }
 
 /**
@@ -1037,8 +1044,24 @@ function receiveApiMessage(event) {
 
   // Descartar respuestas tardías pertenecientes a una generación de sesión anterior (API y login)
   if ((pending.isAuthCall || pending.isLoginCall) && pending.sessionGen !== sessionGeneration) {
+    if (pending.perfSpan && window.carpetaPerf && typeof window.carpetaPerf.endRpc === 'function') {
+      try { window.carpetaPerf.endRpc(pending.perfSpan, { ok: false, error: 'SESSION_STALE' }); } catch (_) {}
+    }
     pending.reject(new Error('SESSION_STALE: Respuesta tardía descartada por cambio o cierre de sesión.'));
     return;
+  }
+
+  if (pending.perfSpan && window.carpetaPerf && typeof window.carpetaPerf.endRpc === 'function') {
+    try {
+      let logicalResponseBytes = null;
+      try { logicalResponseBytes = window.carpetaPerf.measureUtf8Bytes(JSON.stringify(event.data.data)); } catch (_) {}
+      window.carpetaPerf.endRpc(pending.perfSpan, {
+        ok: Boolean(event.data.ok),
+        error: event.data.ok ? null : (event.data.error || 'SERVER_ERROR'),
+        logicalResponseBytes,
+        serverPerf: event.data.__perf || null
+      });
+    } catch (_) {}
   }
 
   event.data.ok
@@ -1096,7 +1119,28 @@ function apiRequest(action, args = [], token = sessionToken) {
     const safeArgs = (typeof window !== 'undefined' && typeof window.sanitizePayload === 'function')
       ? window.sanitizePayload(args)
       : args;
-    const fields = { requestId, action, args: JSON.stringify(safeArgs), sessionToken: token || '' };
+    const perf = (typeof window !== 'undefined' && window.carpetaPerf && typeof window.carpetaPerf.isEnabled === 'function' && window.carpetaPerf.isEnabled())
+      ? window.carpetaPerf
+      : null;
+    const serStart = perf ? performance.now() : 0;
+    const serializedArgs = JSON.stringify(safeArgs);
+    const requestSerializeMs = perf ? (performance.now() - serStart) : null;
+    const fields = { requestId, action, args: serializedArgs, sessionToken: token || '' };
+    if (perf && typeof perf.isServerTraceRequested === 'function' && perf.isServerTraceRequested()) {
+      fields.__perfTrace = '1';
+    }
+    let perfSpan = null;
+    if (perf && typeof perf.beginRpc === 'function') {
+      const accountMode = (token && token === familySessionToken)
+        ? 'family_real'
+        : (token && token === sessionToken ? 'teacher' : 'anonymous');
+      perfSpan = perf.beginRpc(action, {
+        transport: 'iframe-post',
+        accountMode,
+        requestSerializeMs,
+        logicalRequestBytes: perf.measureUtf8Bytes(serializedArgs)
+      });
+    }
     Object.entries(fields).forEach(([name, value]) => {
       const input = document.createElement('input');
       input.type = 'hidden';
@@ -1108,9 +1152,12 @@ function apiRequest(action, args = [], token = sessionToken) {
     const timer = setTimeout(() => {
       pendingRequests.delete(requestId);
       iframe.remove();
+      if (perfSpan && window.carpetaPerf && typeof window.carpetaPerf.endRpc === 'function') {
+        try { window.carpetaPerf.endRpc(perfSpan, { ok: false, error: 'TIMEOUT' }); } catch (_) {}
+      }
       reject(new Error('La conexión con Google tardó demasiado. Intenta nuevamente.'));
     }, 45000);
-    pendingRequests.set(requestId, { resolve, reject, iframe, timer, sessionGen: capturedGen, isAuthCall, isLoginCall });
+    pendingRequests.set(requestId, { resolve, reject, iframe, timer, sessionGen: capturedGen, isAuthCall, isLoginCall, perfSpan });
     form.submit();
     form.remove();
   });
@@ -1147,7 +1194,12 @@ function apiRequest(action, args = [], token = sessionToken) {
 function server(name, ...args) {
   const reqGen = sessionGeneration;
   const key = reqGen + '|' + name + '|' + JSON.stringify(args);
-  if (inFlightServerCalls.has(key)) return inFlightServerCalls.get(key);
+  if (inFlightServerCalls.has(key)) {
+    if (typeof window !== 'undefined' && window.carpetaPerf && window.carpetaPerf.isEnabled && window.carpetaPerf.isEnabled()) {
+      try { window.carpetaPerf.recordDeduped(name); } catch (_) {}
+    }
+    return inFlightServerCalls.get(key);
+  }
   setGasSyncStatus('syncing', 'Consultando Google…');
   const request = apiRequest(name, args).finally(() => {
     inFlightServerCalls.delete(key);
@@ -1165,7 +1217,11 @@ function familyServer(name, ...args) {
 }
 
 function storeFamilySession(token, remember = false) {
-  familySessionToken = token || '';
+  const nextToken = token || '';
+  if (nextToken !== familySessionToken && typeof window !== 'undefined' && window.carpetaPerf && typeof window.carpetaPerf.clear === 'function') {
+    try { window.carpetaPerf.clear(); } catch (_) {}
+  }
+  familySessionToken = nextToken;
   sessionStorage.setItem(FAMILY_SESSION_KEY, familySessionToken);
   if (remember) {
     localStorage.setItem(FAMILY_SESSION_KEY, familySessionToken);

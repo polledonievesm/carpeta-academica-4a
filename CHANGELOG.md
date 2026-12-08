@@ -5,6 +5,23 @@ Registro cronológico y acumulativo de etapas, mejoras funcionales, correcciones
 
 ---
 
+## [Etapa 9.2.B — Instrumentación Opt-in de Rendimiento (9.2.B.1 y 9.2.B.2)] — 07/12/2026 (`desarrollo-7b2`)
+- **Tipo:** Instrumentación opt-in de observabilidad y medición de referencia en entorno local (**0 optimizaciones anticipadas**, **0 cambios en contratos de API**, sin `git push`, sin despliegue de Apps Script `v47`).
+- **Archivos creados:**
+  - `js/core/perf-telemetry.js`: Módulo opt-in de telemetría frontend en RAM (ring buffer `200` RPC / `150` vistas / `150` eventos caché), desactivado por defecto, activable por `?perf=1` o memoria sin activar traza de servidor, recopilación estricta por allowlists (0 PII, 0 `localStorage`/`sessionStorage`, limpieza automática en logout/cambio de cuenta) y exportación manual sanitizada.
+  - `scratch/benchmark_etapa_92b_cdp.js` *(excluido de Git)*: Harness CDP reproducible (escritorio `1280×800` y móvil 4G `384×854` a `1.6 Mbps`, `150 ms`, CPU `4×`; `N=3` frías y `N=5` tibias).
+- **Archivos modificados (dentro del alcance autorizado):**
+  - `index.html`: Cargador condicional/diferido de `js/core/perf-telemetry.js` (`+24` líneas; no descarga el módulo cuando está desactivado).
+  - `js/core/state-api.js`: Ganchos opt-in mínimos en `apiRequest`, `receiveApiMessage`, `server`, `resetGlobalSessionState` y `storeFamilySession` (`+61 / -5` líneas; compatibilidad intacta con Apps Script `v46`).
+  - `Database.gs.txt`: Sección 7 con motor opt-in Fail-Secure (`CARPETA_PERF_TRACE` + autorización verificada en servidor + allowlists + `coldStartVerified: false`) e instrumentación de primitivas CRUD directas sin doble conteo (`+316 / -4` líneas).
+  - `Api.gs.txt`: Instrumentación de lecturas/escrituras/locks directos locales y Sección 7 (`perfResolveVerifiedAccountMode_`, `perfExecuteAuthorizedBridge_`) listos para enlace con `doPost` (`+146 / -4` líneas).
+- **Hallazgo arquitectónico de cobertura (`Sección 6`):** confirmado que `doPost` y `crearRespuestaPuente_` residen en `AttendanceLegacy.gs` (no autorizado en esta orden, conservado intacto). Se solicita autorización adicional para un enlace mínimo en `AttendanceLegacy.gs` antes de desplegar `v47`.
+- **Resultados de pruebas y sobrecarga medida:**
+  - Frontend CDP (`test_perf_frontend_92b_cdp.js`): `PASS` (`0` excepciones); regresión 12 módulos (`test_supabase_removal_cdp.js`): `100% PASS` (`0` excepciones).
+  - Backend unitario/seguridad (`test_perf_backend_92b.js`): `PASS` (`0` lecturas de `PropertiesService` en tráfico normal, rutas anónimas/falsificadas/familias reales bloqueadas, `0` lecturas extra de Sheets, `+0.005 ms/lectura` en V8).
+  - Sobrecarga Frontend instalada-desactivada vs baseline: `+3.89 KB` (`+0.115%`, `0` descarga de `perf-telemetry.js`), diferencia de carga dentro del ruido estadístico (`+4.4 ms` escritorio / `+40.1 ms` móvil 4G frío).
+- **Pendiente de autorización:** autorización de enlace mínimo en `AttendanceLegacy.gs` (`doPost` + `crearRespuestaPuente_`), despliegue controlado `v47` (9.2.B.3) y ejecución de medición de referencia en servidor (9.2.B.4).
+
 ## [Etapa 9.2.A — Cierre Técnico y Estado de Contención] — 07/12/2026 (`desarrollo-7b2`)
 - **Tipo:** Registro técnico exclusivamente documental (**0 cambios en código funcional**, sin `git push`, Apps Script `v46`, Google Sheets y proyecto externo de Supabase sin modificaciones).
 - **Validación física en producción aprobada por el propietario:** `5/5` verificaciones físicas en el sitio oficial publicado (`https://polledonievesm.github.io/carpeta-academica-4a/`) aprobadas satisfactoriamente.
