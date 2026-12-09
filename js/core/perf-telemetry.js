@@ -206,6 +206,23 @@
     'submitEnrollment'
   ]);
 
+  const ALLOWED_TABLES = new Set([
+    'Configuracion', 'Materias', 'Alumnos', 'UsuariosTutor', 'EstilosVAK',
+    'Proyectos', 'Clases', 'Evaluaciones', 'Rubricas', 'InstrumentosEvaluacion',
+    'ResultadosInstrumento', 'Asistencia', 'DirectorioFamilias', 'DirectorioContactos',
+    'CuentasFamilia', 'InvitacionesFamilia', 'RecuperacionesFamilia', 'InvitacionesGrupo',
+    'PeriodosEvaluacion', 'Ponderaciones', 'CalificacionesManual', 'PeriodosInscripcion',
+    'CuentasInscripcion', 'Inscripciones', 'FotosInscripcion', 'HistorialInscripcion',
+    'ObservacionesBanco', 'ObservacionesRegistro', 'RecomendacionesFamilia',
+    'ReportesSemanales', 'SolicitudesOperacion',
+    'EvalConfig', 'EvalActividades', 'EvalCalificaciones', 'EvalDesempeno',
+    'EvalMensajes', 'EvalBancoRecomendaciones', 'EvalVersiones',
+    'Configuración', 'Registro', 'Días sin clase', 'Sin clase', 'Seguimiento familiar',
+    'Calendario', 'Resumen mensual', 'Faltas por mes', 'Gráficas', 'Resultados',
+    'Eventos', 'Participantes', 'Pagos', 'Cortes', 'Movimientos', 'Entregas',
+    'Hoja mensual', 'Alumnos respaldo antes de unificar', 'OTHER_SHEET'
+  ]);
+
   const ALLOWED_VIEWS = new Set([
     'dashboard',
     'students',
@@ -351,23 +368,23 @@
     arr.push(item);
   }
 
+  function sanitizeTableMap(rawMap) {
+    const out = {};
+    if (!rawMap || typeof rawMap !== 'object') return out;
+    Object.keys(rawMap).forEach(tableName => {
+      const safeName = ALLOWED_TABLES.has(tableName) ? tableName : 'OTHER_SHEET';
+      const entry = rawMap[tableName];
+      const count = (entry && typeof entry === 'object') ? Number(entry.count || 0) : Number(entry || 0);
+      const ms = (entry && typeof entry === 'object' && entry.ms !== null && entry.ms !== undefined) ? round2(entry.ms) : null;
+      if (!out[safeName]) out[safeName] = { count: 0, ms: ms === null ? null : 0 };
+      out[safeName].count += count;
+      if (ms !== null) out[safeName].ms = round2((out[safeName].ms || 0) + ms);
+    });
+    return out;
+  }
+
   function sanitizeServerPerf(raw) {
     if (!raw || typeof raw !== 'object') return null;
-    const byTable = {};
-    if (raw.sheetsReadByTable && typeof raw.sheetsReadByTable === 'object') {
-      Object.keys(raw.sheetsReadByTable).forEach(tableName => {
-        if (!/^[A-Za-z0-9_]{1,48}$/.test(tableName)) return;
-        const entry = raw.sheetsReadByTable[tableName];
-        if (entry && typeof entry === 'object') {
-          byTable[tableName] = {
-            count: Number(entry.count || 0),
-            ms: round2(entry.ms)
-          };
-        } else if (Number.isFinite(Number(entry))) {
-          byTable[tableName] = { count: Number(entry), ms: null };
-        }
-      });
-    }
     return {
       schemaVersion: Number(raw.schemaVersion || 1),
       action: sanitizeAction(raw.action),
@@ -377,14 +394,18 @@
         : raw.instanceStateHint === 'subsequent_in_runtime'
           ? 'subsequent_in_runtime'
           : 'unverified',
+      coldStartVerified: false,
+      propertyReads: Number(raw.propertyReads || 0),
       totalMs: round2(raw.totalMs),
       processingMs: round2(raw.processingMs),
       serializationMs: round2(raw.serializationMs),
       sheetsReadCount: Number(raw.sheetsReadCount || 0),
       sheetsReadMs: round2(raw.sheetsReadMs),
-      sheetsReadByTable: byTable,
+      sheetsReadByTable: sanitizeTableMap(raw.sheetsReadByTable),
       sheetsWriteCount: Number(raw.sheetsWriteCount || 0),
       sheetsWriteMs: round2(raw.sheetsWriteMs),
+      sheetsWriteByTable: sanitizeTableMap(raw.sheetsWriteByTable),
+      lockWaitCount: Number(raw.lockWaitCount || 0),
       lockWaitMs: round2(raw.lockWaitMs),
       lockHoldMs: raw.lockHoldMs === null || raw.lockHoldMs === undefined ? null : round2(raw.lockHoldMs),
       logicalResponseBytes: Number.isFinite(Number(raw.logicalResponseBytes)) ? Number(raw.logicalResponseBytes) : null,

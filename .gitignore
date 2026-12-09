@@ -1,6 +1,7 @@
 # Antigravity y scratch local
 /scratch/
 /.gemini/
+/js/local-dev/
 
 # Respaldos comprimidos y volcados de datos
 *.zip
