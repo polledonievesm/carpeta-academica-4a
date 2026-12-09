@@ -1,7 +1,7 @@
 # INVENTARIO TÉCNICO MAESTRO — CARPETA ACADÉMICA
 
-**Fecha de generación:** 07/12/2026 (Etapa 9.2.A) · **Última actualización:** 09/12/2026 (Cierre Etapa 9.2.B.4 — Línea Base Oficial `v47`)  
-**Rama de referencia:** `desarrollo-7b2` · **Apps Script desplegado de referencia:** `v47` (08/12/2026, `CARPETA_PERF_TRACE = 0`)  
+**Fecha de generación:** 07/12/2026 (Etapa 9.2.A) · **Última actualización:** 09/12/2026 (Etapa 9.2.C — `v48` candidata local lista y validada `17/17`, pendiente de despliegue)  
+**Rama de referencia:** `desarrollo-7b2` · **Apps Script desplegado vigente:** `v47` (08/12/2026, `CARPETA_PERF_TRACE = 0`) · **Candidata local:** `v48` (`scratch/v48_entregables/`)  
 **Regla de uso obligatorio (GEMINI.md §13.3):** Antes de crear cualquier función nueva, consultar este inventario para reutilizar implementaciones existentes y evitar duplicidades.  
 **Regla de mantenimiento:** Regenerable de forma automatizada mediante herramienta local (`scratch/analyze_etapa92a.js` + `scratch/generate_inventory_doc.js`). **100% libre de datos personales, credenciales o tokens.**
 

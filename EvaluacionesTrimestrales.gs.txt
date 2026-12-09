@@ -620,6 +620,8 @@ function evalWithScriptLock_(callback, waitMs) {
     throw new Error('El servidor escolar está procesando otra solicitud concurrente. Intente nuevamente en unos segundos.');
   }
   var __ptL1 = __ptL0 ? Date.now() : 0;
+  // Etapa 9.2.C: descartar lecturas previas al bloqueo para operar sobre estado actualizado
+  if (typeof dbReqCacheInvalidateOnLock_ === 'function') dbReqCacheInvalidateOnLock_();
   try {
     return callback();
   } finally {
