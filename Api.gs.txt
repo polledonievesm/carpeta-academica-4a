@@ -8,7 +8,7 @@
  *   reportes académicos y puentes de conexión hacia módulos especializados.
  * 
  * FECHA DE CREACIÓN: Fecha de creación no registrada (Código base del proyecto).
- * FECHA DE ÚLTIMA MODIFICACIÓN: 07/12/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 09/12/2026
  * 
  * ÍNDICE DE SECCIONES:
  *   1. Bootstrap e Inicialización: getBootstrapData_, getBootstrapDataLite_, ensureInstalled_.
@@ -71,6 +71,12 @@
  *       replaceEvaluationRows_, clearDailyObjectsByIdsBatch_) delegando en Database.gs sin duplicación.
  *     * Incorporación de Sección 7 ('perfResolveVerifiedAccountMode_' y 'perfExecuteAuthorizedBridge_')
  *       para orquestar la traza opt-in verificada en servidor lista para enlace con doPost.
+ *   - 09/12/2026 (Modificación funcional - Etapa 9.2.C):
+ *     * Ciclo de vida de memoria temporal por ejecución (dbReqCacheBegin_ / dbReqCacheEnd_) en
+ *       'perfExecuteAuthorizedBridge_' e invalidaciones en operaciones directas y bloqueos de Api.gs.
+ *     * Ajuste final pre-instalación v48: protección integral del ciclo de vida completo
+ *       (inicialización de caché, preparación de telemetría, ejecución y limpieza aislada en finally)
+ *       dentro de try/finally en 'perfExecuteAuthorizedBridge_'.
  * ============================================================================
  */
 /**
@@ -2416,19 +2422,27 @@ function perfResolveVerifiedAccountMode_(routeKind, action, sessionToken, verifi
 }
 
 /**
- * TÍTULO: Orquestador opt-in del ciclo de vida de telemetría para doPost
+ * TÍTULO: Orquestador opt-in del ciclo de vida de telemetría y memoria temporal para doPost
  * NOMBRE TÉCNICO: perfExecuteAuthorizedBridge_
  * FECHA DE CREACIÓN: 07/12/2026
- * FECHA DE ÚLTIMA MODIFICACIÓN: 07/12/2026
- * QUÉ HACE: Evalúa la autorización en servidor antes de habilitar __PERF_CTX__, ejecuta la acción
- *           solicitada, mide serialización del puente sin mutar el contrato de 'data' y adjunta
- *           el bloque hermano '__perf' únicamente a sesiones autorizadas cuando CARPETA_PERF_TRACE='1'.
- * PARA QUÉ SIRVE: Centralizar la telemetría de servidor en Api.gs/Database.gs minimizando el enlace
- *                 futuro requerido en AttendanceLegacy.gs:doPost (previa autorización expresa).
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 09/12/2026
+ * QUÉ HACE: Protege dentro de un único bloque try/finally todo el ciclo de vida de la solicitud:
+ *           inicialización de memoria temporal (__DB_REQ_CTX__), preparación de telemetría opt-in
+ *           (__PERF_CTX__), ejecución de la acción, serialización sin mutar el contrato de 'data'
+ *           y limpieza independiente en finally tanto de telemetría como de memoria temporal.
+ * PARA QUÉ SIRVE: Centralizar la telemetría de servidor y la memoria temporal de lecturas por
+ *                 ejecución garantizando cero residuos de contexto incluso ante fallos en la
+ *                 preparación o durante la limpieza de telemetría.
  * PARÁMETROS:
  *   @param {Object} opts { requestId, action, routeKind, sessionToken, perfRequested, verifiedAuth, executeFn, serializeFn, source }.
  * RESULTADO: @return {*} Salida del serializador del puente (HtmlOutput u objeto de prueba).
- * DEPENDENCIAS: Database.gs (perfTraceBeginAuthorized_, perfTraceSetSerialization_, perfTraceFinalize_, perfTraceAbort_).
+ * DEPENDENCIAS: Database.gs (dbReqCacheBegin_, dbReqCacheEnd_, perfTraceBeginAuthorized_,
+ *               perfTraceRegisterPending_, perfTraceSetSerialization_, perfTraceFinalize_, perfTraceAbort_).
+ * HISTORIAL:
+ *   - 07/12/2026 (Modificación funcional — Etapa 9.2.B.2): Creación inicial del puente opt-in.
+ *   - 09/12/2026 (Modificación funcional — Etapa 9.2.C): Integración de dbReqCacheBegin_/dbReqCacheEnd_.
+ *   - 09/12/2026 (Modificación funcional — Ajustes finales Etapa 9.2.C): Traslado de la inicialización
+ *     de caché y preparación de telemetría dentro de try/finally con limpieza aislada en finally.
  */
 function perfExecuteAuthorizedBridge_(opts) {
   const o = opts || {};
@@ -2439,20 +2453,21 @@ function perfExecuteAuthorizedBridge_(opts) {
     : (typeof crearRespuestaPuente_ === 'function' ? crearRespuestaPuente_ : function (m) { return m; });
 
   const perfRequested = o.perfRequested === true || String(o.perfRequested || '').trim() === '1' || String(o.perfRequested || '').trim().toLowerCase() === 'true';
-  // Etapa 9.2.C: Inicializar memoria temporal de lecturas únicamente para acciones de lectura pura permitidas
-  if (typeof dbReqCacheBegin_ === 'function') {
-    dbReqCacheBegin_({ action: o.action, requestId: requestId, routeKind: o.routeKind });
-  }
-  if (perfRequested) {
-    if (o.verifiedAuth && typeof perfTraceBeginAuthorized_ === 'function') {
-      const mode = perfResolveVerifiedAccountMode_(o.routeKind, o.action, o.sessionToken, o.verifiedAuth);
-      perfTraceBeginAuthorized_(o.action, mode, true);
-    } else if (typeof perfTraceRegisterPending_ === 'function') {
-      perfTraceRegisterPending_(o.action, true);
-    }
-  }
 
   try {
+    // Etapa 9.2.C: Inicializar memoria temporal de lecturas dentro de try/finally
+    if (typeof dbReqCacheBegin_ === 'function') {
+      dbReqCacheBegin_({ action: o.action, requestId: requestId, routeKind: o.routeKind });
+    }
+    if (perfRequested) {
+      if (o.verifiedAuth && typeof perfTraceBeginAuthorized_ === 'function') {
+        const mode = perfResolveVerifiedAccountMode_(o.routeKind, o.action, o.sessionToken, o.verifiedAuth);
+        perfTraceBeginAuthorized_(o.action, mode, true);
+      } else if (typeof perfTraceRegisterPending_ === 'function') {
+        perfTraceRegisterPending_(o.action, true);
+      }
+    }
+
     const data = o.executeFn();
     const envelope = { source: source, requestId: requestId, ok: true, data: data };
     if (typeof __PERF_CTX__ !== 'undefined' && __PERF_CTX__ && typeof perfTraceFinalize_ === 'function') {
@@ -2473,12 +2488,18 @@ function perfExecuteAuthorizedBridge_(opts) {
       ok: false,
       error: error && error.message ? error.message : 'No fue posible completar la solicitud.'
     };
-    if (typeof __PERF_CTX__ !== 'undefined' && __PERF_CTX__ && typeof perfTraceFinalize_ === 'function') {
-      errEnvelope.__perf = perfTraceFinalize_(error);
-    }
+    try {
+      if (typeof __PERF_CTX__ !== 'undefined' && __PERF_CTX__ && typeof perfTraceFinalize_ === 'function') {
+        errEnvelope.__perf = perfTraceFinalize_(error);
+      }
+    } catch (perfFinalizeError) {}
     return serializeFn(errEnvelope);
   } finally {
-    if (typeof perfTraceAbort_ === 'function') perfTraceAbort_();
-    if (typeof dbReqCacheEnd_ === 'function') dbReqCacheEnd_();
+    try {
+      if (typeof perfTraceAbort_ === 'function') perfTraceAbort_();
+    } catch (perfCleanupError) {}
+    try {
+      if (typeof dbReqCacheEnd_ === 'function') dbReqCacheEnd_();
+    } catch (cacheCleanupError) {}
   }
 }

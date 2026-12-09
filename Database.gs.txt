@@ -18,9 +18,9 @@
  *   6. Migraciones Estructurales Históricas: migrateLegacyStudents_, migrateDailyDatabaseSchema_, etc.
  *   7. Telemetría Opt-in de Rendimiento (Etapa 9.2.B.2): perfTraceBeginAuthorized_, perfTraceRecordRead_,
  *      perfTraceRecordWrite_, perfTraceRecordLock_, perfTraceSetSerialization_, perfTraceFinalize_, perfTraceAbort_.
- *   8. Memoria Temporal de Lecturas por Ejecución (Etapa 9.2.C): dbCloneValue_, dbReqCacheBegin_,
- *      dbReqCacheEnd_, dbReqCacheClear_, dbReqCacheInvalidate_, dbReqCacheInvalidateOnLock_,
- *      dbReqCacheGet_, dbReqCacheSet_, dbReqCacheGetStats_.
+ *   8. Memoria Temporal de Lecturas por Ejecución (Etapa 9.2.C): dbHasOwnTrue_, dbCloneValue_,
+ *      dbReqCacheBegin_, dbReqCacheEnd_, dbReqCacheClear_, dbReqCacheInvalidate_,
+ *      dbReqCacheInvalidateOnLock_, dbReqCacheGet_, dbReqCacheSet_, dbReqCacheGetStats_.
  * 
  * FUNCIONES PRINCIPALES:
  *   setupSystem_, seedEvaluationPeriods_, migrateLegacyStudents_, getSpreadsheet_,
@@ -56,6 +56,15 @@
  *       de documento, con clones defensivos que preservan tipos reales sin JSON.stringify, exclusión
  *       Fail-Secure de tablas sensibles de credenciales/cuentas e invalidación antes y después de cada
  *       escritura, bloqueo o migración).
+ *   - 09/12/2026 (Ajustes finales pre-instalación v48 — Etapa 9.2.C):
+ *     * Se incorporó 'Configuracion' (sin acento, tabla oficial de Database.gs) junto a 'Configuración'
+ *       (hoja heredada de AttendanceLegacy.gs) en DB_REQ_CACHE_SECURITY_BYPASS_TABLES_.
+ *     * Se redujo DB_REQ_CACHE_ALLOWED_ACTIONS_ exclusivamente a las 8 acciones de la línea base 9.2.B.4
+ *       verificadas sin escrituras implícitas (excluyendo preventivamente getFamilyPortalInitialData y
+ *       getFamilyAcademicPeriodData por invocar gradesFamilyAcademicPeriod_ -> gradesEnsure_ en cuentas
+ *       familiares reales), usando mapas sin prototipo (Object.create(null)) y verificación propia
+ *       estricta (dbHasOwnTrue_).
+ *     * Se eliminó la bandera forceAllowForTest de dbReqCacheBegin_ en el código de producción.
  * ============================================================================
  */
 const DB = {
@@ -531,7 +540,7 @@ function readRows_(sheetName, options) {
   const table = String(sheetName || '');
   const manualBypass = Boolean(options && options.bypassCache === true);
   const ctxActive = Boolean(__DB_REQ_CTX__ && __DB_REQ_CTX__.active === true);
-  const securityBypass = Boolean(DB_REQ_CACHE_SECURITY_BYPASS_TABLES_[table]);
+  const securityBypass = dbHasOwnTrue_(DB_REQ_CACHE_SECURITY_BYPASS_TABLES_, table);
 
   if (ctxActive && securityBypass) {
     __DB_REQ_CTX__.stats.securityBypasses += 1;
@@ -1619,51 +1628,69 @@ function perfTraceAbort_() {
 
 /**
  * Tablas excluidas de forma permanente por seguridad (Fail-Secure):
- * toda lectura sobre tablas de credenciales, cuentas, invitaciones o recuperaciones
- * omite la memoria temporal y consulta directamente Google Sheets.
+ * toda lectura sobre tablas de credenciales, cuentas, configuración, invitaciones
+ * o recuperaciones omite la memoria temporal y consulta directamente Google Sheets.
+ * Se cubren tanto 'Configuracion' (esquema oficial de Database.gs) como
+ * 'Configuración' (hoja heredada de AttendanceLegacy.gs).
  */
-var DB_REQ_CACHE_SECURITY_BYPASS_TABLES_ = {
+var DB_REQ_CACHE_SECURITY_BYPASS_TABLES_ = Object.assign(Object.create(null), {
   'CuentasFamilia': true,
+  'Configuracion': true,
   'Configuración': true,
   'CuentasInscripcion': true,
   'RecuperacionesFamilia': true,
   'InvitacionesFamilia': true,
   'InvitacionesGrupo': true,
   'UsuariosTutor': true
-};
+});
 
 /**
- * Lista blanca estricta de acciones de lectura pura verificada donde se autoriza
- * activar la memoria temporal de lecturas por ejecución.
- * Cualquier ruta de escritura, login o lectura con guardias/instaladores implícitos
+ * Lista blanca estricta de acciones de lectura pura verificadas de la línea base 9.2.B.4
+ * donde se autoriza activar la memoria temporal de lecturas por ejecución.
+ *
+ * Exclusiones preventivas documentadas de la línea base (Fail-Secure):
+ * - getFamilyPortalInitialData y getFamilyAcademicPeriodData: aunque en la cuenta técnica
+ *   retornan datos sintéticos sin escrituras, para cuentas familiares reales invocan
+ *   gradesFamilyAcademicPeriod_() (grades.gs) -> gradesWeights_/gradesFamilyAcademic_() ->
+ *   gradesEnsure_() -> ensureSheet_() / seedEvaluationPeriods_(). Se excluyen hasta
+ *   estabilizar grades.gs en una etapa posterior.
+ *
+ * Cualquier otra ruta de escritura, login o lectura con guardias/instaladores implícitos
  * permanece fuera de esta lista y ejecuta sin caché temporal (comportamiento v47).
  */
-var DB_REQ_CACHE_ALLOWED_ACTIONS_ = {
+var DB_REQ_CACHE_ALLOWED_ACTIONS_ = Object.assign(Object.create(null), {
   getInitialData: true,
   getDayData: true,
   getMonthAttendanceGrid: true,
   getDailyActivities: true,
   getTrimesterEvaluationBundle: true,
   getObservationRecords: true,
-  getEvaluationHistory: true,
-  getEvaluationInstruments: true,
-  getProjectWorkspace: true,
-  getClassRecord: true,
-  getDeletionStatus: true,
-  getStudentAcademicReport: true,
-  getConsolidatedGradeReport: true,
-  getWeeklyFamilyReports: true,
-  getWeeklyAttendanceReport: true,
-  getIndividualReport: true,
-  getFamilyPortalData: true,
-  getFamilyPortalInitialData: true,
-  getFamilyAcademicData: true,
-  getFamilyAcademicPeriodData: true,
   getFamilyEvaluationsPortalData: true,
   getFamilyPublishedReportForPdf: true
-};
+});
 
 var __DB_REQ_CTX__ = null;
+
+/**
+ * TÍTULO: Verificación estricta de pertenencia propia en mapas de seguridad y lista blanca
+ * NOMBRE TÉCNICO: dbHasOwnTrue_
+ * FECHA DE CREACIÓN: 09/12/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 09/12/2026
+ * QUÉ HACE: Comprueba que 'key' sea una propiedad propia del mapa y que su valor sea
+ *           estrictamente true, evitando coincidencias con propiedades heredadas del prototipo
+ *           (como toString, constructor, __proto__ o valueOf).
+ * PARA QUÉ SIRVE: Blindar la lista blanca de acciones y la lista de tablas sensibles.
+ * POR QUÉ SE CREÓ: Ajuste de endurecimiento pre-instalación v48 (Etapa 9.2.C).
+ * PARÁMETROS:
+ *   @param {Object} map Mapa de control (idealmente creado con Object.create(null)).
+ *   @param {string} key Clave a verificar.
+ * RESULTADO: @return {boolean} true únicamente si existe como propiedad propia igual a true.
+ * DEPENDENCIAS: Ninguna.
+ * HISTORIAL: 09/12/2026 — Creación inicial (Ajustes finales Etapa 9.2.C).
+ */
+function dbHasOwnTrue_(map, key) {
+  return Boolean(map && key && Object.prototype.hasOwnProperty.call(map, key) && map[key] === true);
+}
 
 /**
  * TÍTULO: Clonación defensiva con preservación estricta de tipos de datos
@@ -1736,17 +1763,19 @@ function dbReqCacheResolveDocId_(ss) {
  *           (DB_REQ_CACHE_ALLOWED_ACTIONS_). Fuera de esa lista deja la reutilización desactivada.
  * PARA QUÉ SIRVE: Asegurar reutilización controlada sin activar caché en escrituras ni migraciones.
  * POR QUÉ SE CREÓ: Cumplir el diseño Fail-Secure de ciclo de vida de la Etapa 9.2.C (§4).
- * PARÁMETROS: @param {Object} [meta] { action, requestId, routeKind, forceAllowForTest }.
+ * PARÁMETROS: @param {Object} [meta] { action, requestId, routeKind }.
  * RESULTADO: @return {boolean} true si el contexto quedó activo; false si permanece desactivado.
- * DEPENDENCIAS: DB_REQ_CACHE_ALLOWED_ACTIONS_, dbReqCacheClear_.
- * HISTORIAL: 09/12/2026 — Creación inicial (Etapa 9.2.C).
+ * DEPENDENCIAS: DB_REQ_CACHE_ALLOWED_ACTIONS_, dbHasOwnTrue_, dbReqCacheClear_.
+ * HISTORIAL:
+ *   - 09/12/2026 — Creación inicial (Etapa 9.2.C).
+ *   - 09/12/2026 (Modificación funcional — Ajustes finales Etapa 9.2.C): Verificación estricta
+ *     sin prototipo (dbHasOwnTrue_) y eliminación definitiva de forceAllowForTest en producción.
  */
 function dbReqCacheBegin_(meta) {
   dbReqCacheClear_();
   var m = (meta && typeof meta === 'object') ? meta : {};
   var action = String(m.action || '').trim();
-  var allowed = Boolean(DB_REQ_CACHE_ALLOWED_ACTIONS_[action] || m.forceAllowForTest === true);
-  if (!allowed) return false;
+  if (!dbHasOwnTrue_(DB_REQ_CACHE_ALLOWED_ACTIONS_, action)) return false;
   __DB_REQ_CTX__ = {
     active: true,
     action: action,
@@ -1827,7 +1856,7 @@ function dbReqCacheGet_(sheetName, docId) {
   if (!__DB_REQ_CTX__ || __DB_REQ_CTX__.active !== true) return { hit: false };
   var table = String(sheetName || '');
   var dId = String(docId || '').trim();
-  if (!table || !dId || DB_REQ_CACHE_SECURITY_BYPASS_TABLES_[table]) return { hit: false };
+  if (!table || !dId || dbHasOwnTrue_(DB_REQ_CACHE_SECURITY_BYPASS_TABLES_, table)) return { hit: false };
   var key = dId + '||' + table;
   var entry = __DB_REQ_CTX__.entries[key];
   if (!entry) return { hit: false };
@@ -1861,7 +1890,7 @@ function dbReqCacheSet_(sheetName, docId, status, rows) {
   if (!__DB_REQ_CTX__ || __DB_REQ_CTX__.active !== true) return false;
   var table = String(sheetName || '');
   var dId = String(docId || '').trim();
-  if (!table || !dId || DB_REQ_CACHE_SECURITY_BYPASS_TABLES_[table]) return false;
+  if (!table || !dId || dbHasOwnTrue_(DB_REQ_CACHE_SECURITY_BYPASS_TABLES_, table)) return false;
   if (status !== 'ok' && status !== 'empty' && status !== 'missing') return false;
   if (!Array.isArray(rows)) return false;
   var key = dId + '||' + table;
