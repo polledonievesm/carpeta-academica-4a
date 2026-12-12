@@ -519,6 +519,7 @@
     closureStore: { 1: {}, 2: {}, 3: {} },
     publicationStore: { 1: null, 2: null, 3: null },
     historyStore: [],
+    historyMetaByScope: {},
     selectedClosureStudentId: null,
     groupCloseMode: 'trimestre_completo',
     syncVersions: {},
@@ -1354,6 +1355,7 @@
   }
 
   let activeHydrationSequence = 0;
+  let activeHistoryModalSeq = 0;
 
   /**
    * TÍTULO: Reinicio integral del estado en memoria de Evaluaciones Trimestrales
@@ -1434,6 +1436,8 @@
     evalState.closureStore = { 1: {}, 2: {}, 3: {} };
     evalState.publicationStore = { 1: null, 2: null, 3: null };
     evalState.historyStore = [];
+    evalState.historyMetaByScope = {};
+    activeHistoryModalSeq++;
     evalState.selectedClosureStudentId = null;
     evalState.groupCloseMode = 'trimestre_completo';
     evalState.syncVersions = {};
@@ -2851,7 +2855,8 @@
         cicloEscolar: ciclo,
         grupo: grupo,
         trimestre: t,
-        compact: true
+        compact: true,
+        includeHistory: false
       });
 
       // Descartar si el usuario cambió, cerró sesión o inició una nueva generación de sesión durante la solicitud
@@ -3258,8 +3263,33 @@
         } else {
           evalState.publicationStore[t] = null;
         }
+        evalState.historyMetaByScope = evalState.historyMetaByScope || {};
+        const historyAllKey = `${scopeKey}_ALL`;
         if (Array.isArray(bundle.historial)) {
           evalState.historyStore = bundle.historial.slice();
+          evalState.historyMetaByScope[historyAllKey] = {
+            status: bundle.historial.length > 0 ? 'loaded' : 'empty',
+            count: bundle.historial.length,
+            items: bundle.historial.slice(),
+            error: null,
+            user: requestUser,
+            sessionGen: requestGen,
+            seq: (evalState.historyMetaByScope[historyAllKey]?.seq || 0) + 1,
+            inFlightPromise: null
+          };
+        } else if (bundle.historialDeferred === true) {
+          const histCount = Number.isFinite(Number(bundle.historialCount)) ? Number(bundle.historialCount) : null;
+          if (evalState.trimester === t) evalState.historyStore = [];
+          evalState.historyMetaByScope[historyAllKey] = {
+            status: histCount === 0 ? 'empty' : 'idle',
+            count: histCount,
+            items: histCount === 0 ? [] : null,
+            error: null,
+            user: requestUser,
+            sessionGen: requestGen,
+            seq: (evalState.historyMetaByScope[historyAllKey]?.seq || 0) + 1,
+            inFlightPromise: null
+          };
         }
 
         // 6. Independencia de solicitudes entre trimestres y estado veraz de sincronización
@@ -11924,6 +11954,7 @@
           const resData = serverRes.data || {};
           if (typeof resData.version === 'number') {
             evalState.syncVersion = resData.version;
+            invalidateEvaluationHistory(payload.trimestre);
           } else {
             const freshBundle = await hydrateTrimesterBundleFromServer(payload.trimestre);
             if (freshBundle && typeof freshBundle.version === 'number') {
@@ -12340,6 +12371,7 @@
           creadoEn: new Date().toISOString(),
           usuario: getAuthenticatedUser() || 'docente'
         });
+        invalidateEvaluationHistory(t, { preserveLocalTestStore: true });
 
         if (typeof toast === 'function') toast('✓ Evaluación del alumno cerrada y sellada exitosamente.');
         renderTrackingPanel();
@@ -12460,6 +12492,7 @@
           creadoEn: new Date().toISOString(),
           usuario: getAuthenticatedUser() || 'docente'
         });
+        invalidateEvaluationHistory(t, { preserveLocalTestStore: true });
 
         if (typeof toast === 'function') toast('🔓 Evaluación reabierta en corrección. Se exige nueva revisión de los 23 indicadores.');
         renderTrackingPanel();
@@ -12658,6 +12691,7 @@
           creadoEn: new Date().toISOString(),
           usuario: getAuthenticatedUser() || 'docente'
         });
+        invalidateEvaluationHistory(t, { preserveLocalTestStore: true });
 
         if (typeof toast === 'function') {
           toast(modo === 'trimestre_completo' ? '🏆 Trimestre completo cerrado institucionalmente.' : `✓ Cierre grupal completado: ${preview.elegiblesCount} evaluaciones selladas.`);
@@ -12820,6 +12854,7 @@
           creadoEn: resData.publicadoEn || new Date().toISOString(),
           usuario: resData.publicadoPor || requestUser || 'docente'
         });
+        invalidateEvaluationHistory(t, { preserveLocalTestStore: true });
 
         if (typeof toast === 'function') {
           toast(`✓ Publicación grupal v${resData.publicacionVersion || 1} confirmada: ${resData.publicados.length} informes publicados.`);
@@ -12838,13 +12873,34 @@
     },
 
     /**
-     * Consulta el historial inmutable de auditoría
+     * Consulta bajo demanda el historial inmutable de auditoría (Etapa 9.2.D.4).
+     * Distingue estados idle/loading/loaded/empty/error, evita solicitudes duplicadas
+     * y descarta respuestas obsoletas al cambiar de trimestre, invalidar o cerrar sesión.
      */
-    async fetchHistory(studentId = null, trimester = evalState.trimester) {
-      const t = trimester;
+    async fetchHistory(studentId = null, trimester = evalState.trimester, options = {}) {
+      const t = Number(trimester) || evalState.trimester || 1;
+      const sKey = studentId ? String(studentId).trim() : 'ALL';
       const scope = getNormalizedAcademicScope();
       const ciclo = scope.cicloEscolar;
       const grupo = scope.grupo;
+      const cacheKey = `${ciclo}_${grupo}_T${t}_${sKey}`;
+
+      evalState.historyMetaByScope = evalState.historyMetaByScope || {};
+      const requestUser = getAuthenticatedUser();
+      const requestGen = getActiveSessionGeneration();
+
+      const existing = evalState.historyMetaByScope[cacheKey];
+      const sameSession = Boolean(existing && existing.user === requestUser && existing.sessionGen === requestGen);
+
+      // Reutilizar historial ya cargado/vacío sin duplicar solicitudes (salvo force: true)
+      if (!options.force && sameSession && (existing.status === 'loaded' || existing.status === 'empty') && Array.isArray(existing.items)) {
+        return existing.items.slice();
+      }
+
+      // Deduplicar solicitud concurrente en vuelo para exactamente el mismo ámbito y sesión
+      if (!options.force && sameSession && existing.status === 'loading' && existing.inFlightPromise) {
+        return existing.inFlightPromise;
+      }
 
       const isTestEnv = (window.__EVAL_TEST_ENV__ === true);
       const hasSession = (typeof sessionToken === 'string' && sessionToken.length >= 8) || (typeof window.sessionToken === 'string' && window.sessionToken.length >= 8);
@@ -12852,26 +12908,62 @@
       const canCallServer = (typeof window.server === 'function' && hasSession && hasApiUrl);
 
       if (canCallServer) {
-        const requestUser = getAuthenticatedUser();
-        const requestGen = getActiveSessionGeneration();
-        try {
-          const res = await window.server('getEvaluationHistory', {
-            cicloEscolar: ciclo,
-            grupo: grupo,
-            trimestre: t,
-            alumnoId: studentId
-          });
-          if (getAuthenticatedUser() !== requestUser || getActiveSessionGeneration() !== requestGen) {
-            console.warn('[EvaluacionesTrimestrales] Sesión modificada durante consulta de historial; descartando respuesta.');
+        const nextSeq = (existing?.seq || 0) + 1;
+        const entry = {
+          status: 'loading',
+          count: existing ? existing.count : null,
+          items: null,
+          error: null,
+          user: requestUser,
+          sessionGen: requestGen,
+          seq: nextSeq,
+          inFlightPromise: null
+        };
+        evalState.historyMetaByScope[cacheKey] = entry;
+
+        const runPromise = (async () => {
+          try {
+            const res = await window.server('getEvaluationHistory', {
+              cicloEscolar: ciclo,
+              grupo: grupo,
+              trimestre: t,
+              alumnoId: studentId || null
+            });
+            const currentEntry = evalState.historyMetaByScope[cacheKey];
+            if (getAuthenticatedUser() !== requestUser || getActiveSessionGeneration() !== requestGen || !currentEntry || currentEntry.seq !== nextSeq) {
+              console.warn('[EvaluacionesTrimestrales] Respuesta obsoleta de historial descartada (sesión o versión modificada).');
+              return [];
+            }
+            if (res && res.ok && Array.isArray(res.data)) {
+              const items = res.data.slice();
+              currentEntry.status = items.length > 0 ? 'loaded' : 'empty';
+              currentEntry.count = items.length;
+              currentEntry.items = items;
+              currentEntry.error = null;
+              currentEntry.inFlightPromise = null;
+              if (sKey === 'ALL' && evalState.trimester === t) {
+                evalState.historyStore = items.slice();
+              }
+              return items.slice();
+            }
+            currentEntry.status = 'error';
+            currentEntry.error = (res && res.error) ? String(res.error) : 'No fue posible recuperar el historial desde el servidor.';
+            currentEntry.inFlightPromise = null;
+            return [];
+          } catch (e) {
+            const currentEntry = evalState.historyMetaByScope[cacheKey];
+            if (currentEntry && currentEntry.seq === nextSeq) {
+              currentEntry.status = 'error';
+              currentEntry.error = (e && e.message) ? String(e.message) : 'Error de conexión al consultar historial.';
+              currentEntry.inFlightPromise = null;
+            }
+            console.warn('Error al consultar historial remoto:', e);
             return [];
           }
-          if (res && res.ok && Array.isArray(res.data)) {
-            evalState.historyStore = res.data;
-            return res.data;
-          }
-        } catch (e) {
-          console.warn('Error al consultar historial remoto:', e);
-        }
+        })();
+
+        entry.inFlightPromise = runPromise;
+        return runPromise;
       }
 
       if (isTestEnv) {
@@ -12884,6 +12976,67 @@
       return [];
     }
   };
+
+  /**
+   * TÍTULO: Invalidación de caché de historial diferido por trimestre
+   * NOMBRE TÉCNICO: invalidateEvaluationHistory
+   * FECHA DE CREACIÓN: 12/12/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 12/12/2026
+   * QUÉ HACE: Invalida todas las entradas de historyMetaByScope del trimestre indicado (grupo y alumnos),
+   *           incrementa su secuencia para descartar respuestas en vuelo y opcionalmente limpia historyStore.
+   * PARA QUÉ SIRVE: Asegurar que tras guardar, cerrar, reabrir o publicar, la siguiente consulta de historial
+   *                 obtenga la versión actualizada desde EvalVersiones.
+   * PARÁMETROS:
+   *   @param {number} [trimester=evalState.trimester] Trimestre a invalidar.
+   *   @param {Object} [opts] { preserveLocalTestStore?: boolean }.
+   * RESULTADO: @return {void}
+   */
+  function invalidateEvaluationHistory(trimester = evalState.trimester, opts = {}) {
+    const t = Number(trimester) || evalState.trimester || 1;
+    const scope = getNormalizedAcademicScope();
+    const prefix = `${scope.cicloEscolar}_${scope.grupo}_T${t}_`;
+    evalState.historyMetaByScope = evalState.historyMetaByScope || {};
+    Object.keys(evalState.historyMetaByScope).forEach(k => {
+      if (k.startsWith(prefix)) {
+        const prev = evalState.historyMetaByScope[k];
+        evalState.historyMetaByScope[k] = {
+          status: 'idle',
+          count: null,
+          items: null,
+          error: null,
+          user: null,
+          sessionGen: null,
+          seq: (prev?.seq || 0) + 1,
+          inFlightPromise: null
+        };
+      }
+    });
+    if (!opts.preserveLocalTestStore && evalState.trimester === t) {
+      evalState.historyStore = [];
+    }
+  }
+
+  /**
+   * TÍTULO: Consulta del estado actual de carga diferida del historial
+   * NOMBRE TÉCNICO: getEvaluationHistoryState
+   * FECHA DE CREACIÓN: 12/12/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 12/12/2026
+   * QUÉ HACE: Devuelve una instantánea sanitizada del estado ('idle'|'loading'|'loaded'|'empty'|'error'),
+   *           conteo y mensaje de error del historial para un alumno/trimestre.
+   * PARÁMETROS:
+   *   @param {string|null} [studentId=null] Alumno o null para historial grupal.
+   *   @param {number} [trimester=evalState.trimester] Trimestre.
+   * RESULTADO: @return {{ status: string, count: number|null, error: string|null }}
+   */
+  function getEvaluationHistoryState(studentId = null, trimester = evalState.trimester) {
+    const t = Number(trimester) || evalState.trimester || 1;
+    const sKey = studentId ? String(studentId).trim() : 'ALL';
+    const scope = getNormalizedAcademicScope();
+    const cacheKey = `${scope.cicloEscolar}_${scope.grupo}_T${t}_${sKey}`;
+    const entry = (evalState.historyMetaByScope || {})[cacheKey];
+    if (!entry) return { status: 'idle', count: null, error: null };
+    return { status: entry.status, count: entry.count, error: entry.error || null };
+  }
 
   /**
    * Asegura la existencia en el DOM de los contenedores modales para las acciones de la Etapa 7B
@@ -13408,21 +13561,41 @@
   /**
    * Abre el modal de Historial de Modificaciones y Auditoría
    */
-  async function openHistoryModal(studentId = null, trimester = evalState.trimester) {
+  async function openHistoryModal(studentId = null, trimester = evalState.trimester, options = {}) {
     ensureClosureModalsInDom();
     const modal = document.getElementById('evalHistoryModal');
     const body = document.getElementById('evalHistoryModalBody');
     const title = document.getElementById('evalHistoryModalTitle');
     if (!modal) return;
 
+    const modalSeq = ++activeHistoryModalSeq;
+    const requestedTrimester = Number(trimester) || evalState.trimester || 1;
     modal.style.display = 'flex';
-    if (body) body.innerHTML = '<p class="muted" style="text-align: center; padding: 24px;">Consultando historial inmutable de auditoría en EvalVersiones...</p>';
-
-    const records = await EvalClosureEngine.fetchHistory(studentId, trimester);
     if (title) {
       title.textContent = studentId
         ? `📜 Historial de Auditoría · Alumno ${studentId}`
-        : `📜 Historial de Modificaciones y Versiones · Trimestre ${trimester}`;
+        : `📜 Historial de Modificaciones y Versiones · Trimestre ${requestedTrimester}`;
+    }
+    if (body) body.innerHTML = '<p class="muted" style="text-align: center; padding: 24px;">Consultando historial inmutable de auditoría en EvalVersiones...</p>';
+
+    const records = await EvalClosureEngine.fetchHistory(studentId, requestedTrimester, options);
+    // Descartar renderizado si el modal cambió de consulta, cerró sesión o cambió de trimestre activo
+    if (modalSeq !== activeHistoryModalSeq || modal.style.display === 'none') return;
+
+    const histState = getEvaluationHistoryState(studentId, requestedTrimester);
+    if (histState.status === 'error') {
+      if (body) {
+        body.innerHTML = `
+          <div style="background: #fef2f2; border: 1px solid #fecaca; padding: 20px; border-radius: 8px; text-align: center; color: #991b1b;">
+            <p style="margin: 0 0 12px 0; font-weight: 600;">No fue posible cargar el historial de auditoría.</p>
+            <p style="margin: 0 0 14px 0; font-size: 0.9em;">${escapeHtml(histState.error || 'Intenta nuevamente.')}</p>
+            <button type="button" class="btn secondary small" id="evalBtnRetryHistory">Reintentar</button>
+          </div>
+        `;
+        const retryBtn = document.getElementById('evalBtnRetryHistory');
+        if (retryBtn) retryBtn.onclick = () => openHistoryModal(studentId, requestedTrimester, { force: true });
+      }
+      return;
     }
 
     if (!records || records.length === 0) {
@@ -16544,6 +16717,9 @@
   window.EvalSyncEngine = EvalSyncEngine;
   window.EvalClosureEngine = EvalClosureEngine;
   window.hydrateTrimesterBundleFromServer = hydrateTrimesterBundleFromServer;
+  window.invalidateEvaluationHistory = invalidateEvaluationHistory;
+  window.getEvaluationHistoryState = getEvaluationHistoryState;
+  window.fetchEvaluationHistory = (studentId = null, trimester = evalState.trimester, options = {}) => EvalClosureEngine.fetchHistory(studentId, trimester, options);
   window.getStudentClosureStatus = getStudentClosureStatus;
   window.initEvaluacionesTrimestrales = initEvaluacionesTrimestrales;
   window.selectEvalTrimester = selectEvalTrimester;

@@ -262,6 +262,11 @@
  *       en EvalActividades, EvalCalificaciones, EvalDesempeno y EvalMensajes, delegando en
  *       'readRows_(sheetName, { rawFilter })' con respaldo automático a lectura completa si faltan
  *       columnas requeridas, manteniendo intacta la caché completa de EvalVersiones y EvalConfig.
+ *   - 12/12/2026 (Modificación funcional — Etapa 9.2.D.4 Carga diferida del historial):
+ *     * Soporte opcional de 'payload.includeHistory === false' en 'getTrimesterEvaluationBundle':
+ *       conserva todos los metadatos indispensables (version, versionVigente, batchIdVigente,
+ *       publicacionVigente y historialCount), omite el arreglo 'historial' y marca
+ *       'historialDeferred: true'. Sin la opción explícita conserva intacto el contrato original.
  * ============================================================================
  */
 
@@ -1271,7 +1276,7 @@ function evalMakeBatchRawFilter_(latestBatchId, ciclo, grupo, trimestre, require
  *   Alimenta la vista de Evaluaciones Trimestrales con datos consistentes y auditados.
  * 
  * PARÁMETROS:
- *   @param {Object} payload { cicloEscolar: string, grupo: string, trimestre: number, compact?: boolean }
+ *   @param {Object} payload { cicloEscolar: string, grupo: string, trimestre: number, compact?: boolean, includeHistory?: boolean }
  *   @param {string} [sessionToken] Token docente validado con Zero-Trust.
  * 
  * RESULTADO:
@@ -1286,10 +1291,14 @@ function evalMakeBatchRawFilter_(latestBatchId, ciclo, grupo, trimestre, require
  *     (_M1, _M2, _M3) de forma individual y conjunta con reconocimiento retroactivo de filas antiguas como Mensaje 1.
  *   - 12/12/2026 (Modificación funcional — Etapa 9.2.D.2): Reordenamiento de filtros con 'batchId' primero y
  *     soporte opcional de 'payload.compact === true' con proyección estricta y omisión de campos redundantes.
+ *   - 12/12/2026 (Modificación funcional — Etapa 9.2.D.3): Materialización selectiva vía 'evalMakeBatchRawFilter_'.
+ *   - 12/12/2026 (Modificación funcional — Etapa 9.2.D.4): Soporte opcional 'payload.includeHistory === false'
+ *     para diferir la transferencia de 'historial' manteniendo 'version', 'publicacionVigente' y 'historialCount'.
  */
 function getTrimesterEvaluationBundle(payload, sessionToken) {
   var p = payload || {};
   var isCompact = p.compact === true;
+  var includeHistory = p.includeHistory !== false;
   var ciclo = String(p.cicloEscolar || '2026-2027').trim();
   var grupo = evalNormalizeGroup_(p.grupo || '4A');
   // Validación estricta: rechazar valores inválidos sin convertirlos automáticamente en 1
@@ -1551,7 +1560,6 @@ function getTrimesterEvaluationBundle(payload, sessionToken) {
     desempeno: desempenoTrimestre,
     mensajes: mensajesTrimestre,
     bancoRecomendaciones: bancoRecomendaciones,
-    historial: versiones,
     compact: true
   } : {
     cicloEscolar: ciclo,
@@ -1568,9 +1576,15 @@ function getTrimesterEvaluationBundle(payload, sessionToken) {
     desempeno: desempenoTrimestre,
     mensajes: mensajesTrimestre,
     mensajesAgrupados: mensajesAgrupados,
-    bancoRecomendaciones: bancoRecomendaciones,
-    historial: versiones
+    bancoRecomendaciones: bancoRecomendaciones
   };
+
+  if (includeHistory) {
+    responseData.historial = versiones;
+  } else {
+    responseData.historialDeferred = true;
+    responseData.historialCount = versiones.length;
+  }
 
   return {
     ok: true,
