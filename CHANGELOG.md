@@ -5,6 +5,14 @@ Registro cronológico y acumulativo de etapas, mejoras funcionales, correcciones
 
 ---
 
+## [Etapa 9.2.D.5 — Reutilización Segura de Bundles en Cliente (RAM + TTL)] — 12/12/2026 (`desarrollo-7b2`)
+- **Tipo:** Optimización local exclusivamente en memoria temporal (RAM) en [js/vistas/evaluaciones-trimestrales.js](file:///c:/Users/Polledo/Documents/GitHub/carpeta-academica-4a/js/vistas/evaluaciones-trimestrales.js) (sobre commit local `a52786f` de 9.2.D.4). **0 persistencia en `localStorage`/`sessionStorage`/`IndexedDB`/`ServiceWorker`**, **sin desplegar**, **sin `git push`**, **sin tocar Google Sheets ni autenticación**, `CARPETA_PERF_TRACE = 0`.
+- **Implementación:**
+  - Caché en RAM aislada por `usuario::sessionGen::ciclo::grupo::T{n}` (`bundleCacheByScope`), deduplicación de solicitudes concurrentes (`evalBundleInFlightByKey`), época de invalidación contra respuestas tardías en vuelo y trazabilidad opt-in mediante `carpetaPerf.recordCacheEvent('eval-bundle', hit)`.
+  - Política de vigencia (TTL) proporcional al estado del trimestre: `180 s` (publicado sin cambios posteriores), `120 s` (cerrado), `45 s` (abierto/en captura) y `30 s` (sin lote consolidado), más actualización explícita (`refreshTrimesterBundleFromServer` / `{ force: true }`).
+  - Invalidación automática (`invalidateTrimesterBundleCache`) tras guardados (`EvalSyncEngine`), cierres individuales/grupales, reaperturas, correcciones y publicaciones (`EvalClosureEngine`), limpieza total en cierre de sesión (`resetEvalMemoryState`/`clearEvalSession`) y preservación estricta de borradores pendientes (`isDirty`).
+- **Validación (`10/10 PASS` en Chrome Headless CDP con `0` excepciones + regresión D.2/D.4, `0` PII):** primera carga `1` RPC (`79.9 ms` sintéticos), consulta repetida `0` RPC (`3.1 ms`), 2 concurrentes deduplicadas a `1` RPC y 4 cambios T1↔T2 en `0` RPC (`6.3 ms`). Pendiente autorización para `9.2.D.6` / candidata `v49`.
+
 ## [Etapa 9.2.D.4 — Carga Diferida del Historial (`includeHistory: false`)] — 12/12/2026 (`desarrollo-7b2`)
 - **Tipo:** Optimización local de carga diferida del historial en [EvaluacionesTrimestrales.gs.txt](file:///c:/Users/Polledo/Documents/GitHub/carpeta-academica-4a/EvaluacionesTrimestrales.gs.txt) y [js/vistas/evaluaciones-trimestrales.js](file:///c:/Users/Polledo/Documents/GitHub/carpeta-academica-4a/js/vistas/evaluaciones-trimestrales.js) (sobre commit local `58d5e8f` de 9.2.D.3, que incluye blindaje de excepciones en el predicado `rawFilter` verificado en `D3_T6`). **Sin desplegar en Apps Script**, **sin `git push`**, **sin tocar Google Sheets, autenticación ni `v48`**, `CARPETA_PERF_TRACE = 0`.
 - **Implementación:**

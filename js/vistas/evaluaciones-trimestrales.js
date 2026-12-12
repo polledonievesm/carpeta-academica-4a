@@ -520,6 +520,7 @@
     publicationStore: { 1: null, 2: null, 3: null },
     historyStore: [],
     historyMetaByScope: {},
+    bundleCacheByScope: {},
     selectedClosureStudentId: null,
     groupCloseMode: 'trimestre_completo',
     syncVersions: {},
@@ -1356,6 +1357,98 @@
 
   let activeHydrationSequence = 0;
   let activeHistoryModalSeq = 0;
+  const evalBundleInFlightByKey = new Map();
+  let evalBundleInvalidationEpoch = 0;
+
+  // Política de vigencia (TTL) en RAM proporcional al estado del trimestre (Etapa 9.2.D.5)
+  const EVAL_BUNDLE_TTL_MS = Object.freeze({
+    publicado: 180000, // 3 min: publicado sin cambios posteriores
+    cerrado: 120000,   // 2 min: cerrado institucionalmente
+    abierto: 45000,    // 45 s: en captura/edición activa o con cambios posteriores
+    vacio: 30000       // 30 s: sin lote consolidado todavía
+  });
+
+  function resolveEvalBundleTtlInfo(bundle) {
+    if (!bundle || typeof bundle !== 'object') {
+      return { state: 'vacio', ttlMs: EVAL_BUNDLE_TTL_MS.vacio };
+    }
+    const pub = bundle.publicacionVigente;
+    const cfgState = bundle.config && bundle.config.estadoPeriodo ? String(bundle.config.estadoPeriodo) : '';
+    if ((pub && pub.publicada === true && !pub.hayCambiosPosteriores) || cfgState === 'publicado') {
+      return { state: 'publicado', ttlMs: EVAL_BUNDLE_TTL_MS.publicado };
+    }
+    if (cfgState === 'cerrado') {
+      return { state: 'cerrado', ttlMs: EVAL_BUNDLE_TTL_MS.cerrado };
+    }
+    if (Number(bundle.version || 0) > 0 || bundle.batchIdVigente) {
+      return { state: 'abierto', ttlMs: EVAL_BUNDLE_TTL_MS.abierto };
+    }
+    return { state: 'vacio', ttlMs: EVAL_BUNDLE_TTL_MS.vacio };
+  }
+
+  function buildEvalBundleCacheKey(user, sessionGen, ciclo, grupo, trimester) {
+    return `${String(user || '')}::${String(sessionGen || 0)}::${String(ciclo || '')}::${String(grupo || '')}::T${Number(trimester) || 1}`;
+  }
+
+  /**
+   * TÍTULO: Invalidación de caché RAM de bundles trimestrales por ámbito
+   * NOMBRE TÉCNICO: invalidateTrimesterBundleCache
+   * FECHA DE CREACIÓN: 12/12/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 12/12/2026
+   * QUÉ HACE: Incrementa la época de invalidación y elimina de memoria temporal (RAM) las
+   *           entradas de bundle y promesas en vuelo para el trimestre (o todos si se omite).
+   * PARA QUÉ SIRVE: Impedir datos obsoletos tras guardados, cambios de configuración, cierres,
+   *                 reaperturas, correcciones, publicaciones o cambio de sesión.
+   * PARÁMETROS: @param {number|null} [trimester=null] Trimestre específico o null para todos.
+   * RESULTADO: @return {void}
+   */
+  function invalidateTrimesterBundleCache(trimester = null) {
+    evalBundleInvalidationEpoch++;
+    evalState.bundleCacheByScope = evalState.bundleCacheByScope || {};
+    if (trimester === null || trimester === undefined) {
+      evalState.bundleCacheByScope = {};
+      evalBundleInFlightByKey.clear();
+      return;
+    }
+    const tSuffix = `::T${Number(trimester) || 1}`;
+    Object.keys(evalState.bundleCacheByScope).forEach(k => {
+      if (k.endsWith(tSuffix)) delete evalState.bundleCacheByScope[k];
+    });
+    for (const k of Array.from(evalBundleInFlightByKey.keys())) {
+      if (k.endsWith(tSuffix)) evalBundleInFlightByKey.delete(k);
+    }
+  }
+
+  /**
+   * TÍTULO: Consulta sanitizada del estado de caché RAM de bundles trimestrales
+   * NOMBRE TÉCNICO: getTrimesterBundleCacheState
+   * FECHA DE CREACIÓN: 12/12/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 12/12/2026
+   * QUÉ HACE: Devuelve metadatos numéricos/estado (sin PII ni contenido académico) de la entrada
+   *           en memoria para el trimestre y sesión actuales.
+   * PARÁMETROS: @param {number} [trimester=evalState.trimester] Trimestre a consultar.
+   * RESULTADO: @return {{ cached: boolean, valid: boolean, version: number|null, state: string|null, ttlMs: number|null, remainingMs: number }}
+   */
+  function getTrimesterBundleCacheState(trimester = evalState.trimester) {
+    const t = Number(trimester) || 1;
+    const scope = getNormalizedAcademicScope();
+    const user = getAuthenticatedUser();
+    const gen = getActiveSessionGeneration();
+    const key = buildEvalBundleCacheKey(user, gen, scope.cicloEscolar, scope.grupo, t);
+    const entry = (evalState.bundleCacheByScope || {})[key];
+    if (!entry) {
+      return { cached: false, valid: false, version: null, state: null, ttlMs: null, remainingMs: 0 };
+    }
+    const remainingMs = Math.max(0, entry.expiresAt - Date.now());
+    return {
+      cached: true,
+      valid: remainingMs > 0,
+      version: typeof entry.version === 'number' ? entry.version : null,
+      state: entry.trimesterState || null,
+      ttlMs: entry.ttlMs || null,
+      remainingMs
+    };
+  }
 
   /**
    * TÍTULO: Reinicio integral del estado en memoria de Evaluaciones Trimestrales
@@ -1437,6 +1530,9 @@
     evalState.publicationStore = { 1: null, 2: null, 3: null };
     evalState.historyStore = [];
     evalState.historyMetaByScope = {};
+    evalState.bundleCacheByScope = {};
+    evalBundleInFlightByKey.clear();
+    evalBundleInvalidationEpoch++;
     activeHistoryModalSeq++;
     evalState.selectedClosureStudentId = null;
     evalState.groupCloseMode = 'trimestre_completo';
@@ -2822,9 +2918,16 @@
    *     * Solicitud de 'compact: true' en 'getTrimesterEvaluationBundle' (retrocompatible con v48,
    *       que ignora el indicador y responde el contrato completo) y normalización exacta de 'slot'
    *       base-1 (1..3) y 'slotIndex' base-0 (0..2) al hidratar mensajes compactos (1, 2 o 3 filas).
+   *   - 12/12/2026 (Modificación funcional - Etapa 9.2.D.5 Reutilización segura en cliente):
+   *     * Reutilización en RAM por ámbito/sesión/ciclo/grupo/trimestre con TTL proporcional al
+   *       estado del trimestre, deduplicación de solicitudes concurrentes, actualización explícita
+   *       ({ force: true }), protección contra invalidación en vuelo y preservación estricta de
+   *       borradores locales (isDirty). Sin persistencia en localStorage/sessionStorage/IndexedDB/SW.
    */
-  async function hydrateTrimesterBundleFromServer(trimester = evalState.trimester) {
+  async function hydrateTrimesterBundleFromServer(trimester = evalState.trimester, options = {}) {
     syncSessionState();
+    const opts = (options && typeof options === 'object') ? options : {};
+    const forceRefresh = opts.force === true;
     const t = Number(trimester) || 1;
     const scope = getNormalizedAcademicScope();
     const ciclo = scope.cicloEscolar;
@@ -2839,8 +2942,42 @@
     if (!canCallServer) return null;
 
     const scopeKey = `${ciclo}_${grupo}_T${t}`;
+    const cacheKey = buildEvalBundleCacheKey(requestUser, requestGen, ciclo, grupo, t);
+    evalState.bundleCacheByScope = evalState.bundleCacheByScope || {};
     evalState.latestHydrationSeqByScope = evalState.latestHydrationSeqByScope || {};
+
+    // 1. Verificar caché RAM vigente por sesión, ámbito, ciclo, grupo y trimestre (salvo force: true)
+    const cachedEntry = !forceRefresh ? evalState.bundleCacheByScope[cacheKey] : null;
+    if (
+      cachedEntry &&
+      cachedEntry.user === requestUser &&
+      cachedEntry.sessionGen === requestGen &&
+      cachedEntry.ciclo === ciclo &&
+      cachedEntry.grupo === grupo &&
+      cachedEntry.trimester === t &&
+      Date.now() < cachedEntry.expiresAt &&
+      cachedEntry.bundle
+    ) {
+      if (window.carpetaPerf && typeof window.carpetaPerf.recordCacheEvent === 'function') {
+        window.carpetaPerf.recordCacheEvent('eval-bundle', true);
+      }
+      const hitSeq = ++activeHydrationSequence;
+      evalState.latestHydrationSeqByScope[scopeKey] = hitSeq;
+      applyHydratedTrimesterBundle(cachedEntry.bundle, t, ciclo, grupo, scopeKey, requestUser, requestGen, hitSeq);
+      return cachedEntry.bundle;
+    }
+
+    // 2. Deduplicar solicitudes concurrentes para exactamente el mismo ámbito y sesión (salvo force: true)
+    if (!forceRefresh && evalBundleInFlightByKey.has(cacheKey)) {
+      return evalBundleInFlightByKey.get(cacheKey);
+    }
+
+    if (window.carpetaPerf && typeof window.carpetaPerf.recordCacheEvent === 'function') {
+      window.carpetaPerf.recordCacheEvent('eval-bundle', false);
+    }
+
     const currentSeq = ++activeHydrationSequence;
+    const startEpoch = evalBundleInvalidationEpoch;
     evalState.latestHydrationSeqByScope[scopeKey] = currentSeq;
     evalState.sourcesState.bundle = 'loading';
     if (evalState.trimester === t && typeof EvalSyncEngine !== 'undefined' && !EvalSyncEngine.inFlight) {
@@ -2850,29 +2987,75 @@
       }
     }
 
-    try {
-      const res = await window.server('getTrimesterEvaluationBundle', {
-        cicloEscolar: ciclo,
-        grupo: grupo,
-        trimestre: t,
-        compact: true,
-        includeHistory: false
-      });
+    const fetchPromise = (async () => {
+      try {
+        const res = await window.server('getTrimesterEvaluationBundle', {
+          cicloEscolar: ciclo,
+          grupo: grupo,
+          trimestre: t,
+          compact: true,
+          includeHistory: false
+        });
 
-      // Descartar si el usuario cambió, cerró sesión o inició una nueva generación de sesión durante la solicitud
-      if (getAuthenticatedUser() !== requestUser || getActiveSessionGeneration() !== requestGen) {
-        console.warn(`[hydrateTrimesterBundleFromServer] Respuesta descartada para ${scopeKey}: la sesión cambió o venció durante la solicitud.`);
+        // Descartar si el usuario cambió, cerró sesión o inició una nueva generación de sesión durante la solicitud
+        if (getAuthenticatedUser() !== requestUser || getActiveSessionGeneration() !== requestGen) {
+          console.warn(`[hydrateTrimesterBundleFromServer] Respuesta descartada para ${scopeKey}: la sesión cambió o venció durante la solicitud.`);
+          return null;
+        }
+
+        // VALIDACIÓN DE VIGENCIA: Descartar inmediatamente respuestas obsoletas/tardías o invalidadas en vuelo
+        if (currentSeq < evalState.latestHydrationSeqByScope[scopeKey] || startEpoch !== evalBundleInvalidationEpoch) {
+          console.warn(`[hydrateTrimesterBundleFromServer] Respuesta tardía/invalidada descartada para ${scopeKey} (secuencia ${currentSeq})`);
+          return null;
+        }
+
+        if (res && res.ok === true && res.data) {
+          const bundle = res.data;
+          const ttlInfo = resolveEvalBundleTtlInfo(bundle);
+          const nowMs = Date.now();
+          evalState.bundleCacheByScope[cacheKey] = {
+            bundle,
+            version: typeof bundle.version === 'number' ? bundle.version : 0,
+            batchId: bundle.batchIdVigente || null,
+            trimesterState: ttlInfo.state,
+            fetchedAt: nowMs,
+            expiresAt: nowMs + ttlInfo.ttlMs,
+            ttlMs: ttlInfo.ttlMs,
+            user: requestUser,
+            sessionGen: requestGen,
+            ciclo,
+            grupo,
+            trimester: t,
+            seq: currentSeq
+          };
+          applyHydratedTrimesterBundle(bundle, t, ciclo, grupo, scopeKey, requestUser, requestGen, currentSeq);
+          return bundle;
+        }
+        evalState.sourcesState.bundle = 'error';
         return null;
-      }
-
-      // VALIDACIÓN DE VIGENCIA: Descartar inmediatamente respuestas obsoletas/tardías
-      if (currentSeq < evalState.latestHydrationSeqByScope[scopeKey]) {
-        console.warn(`[hydrateTrimesterBundleFromServer] Respuesta tardía descartada para ${scopeKey} (secuencia ${currentSeq} < ${evalState.latestHydrationSeqByScope[scopeKey]})`);
+      } catch (err) {
+        evalState.sourcesState.bundle = 'error';
+        if (evalState.trimester === t && typeof EvalSyncEngine !== 'undefined' && !EvalSyncEngine.inFlight) {
+          EvalSyncEngine.setSyncStatus('error_sync', 'Error de sincronización: borrador conservado');
+        }
+        console.warn('[EvaluacionesTrimestrales] No se pudo hidratar bundle desde servidor:', err);
         return null;
+      } finally {
+        if (evalBundleInFlightByKey.get(cacheKey) === fetchPromise) {
+          evalBundleInFlightByKey.delete(cacheKey);
+        }
       }
+    })();
 
-      if (res && res.ok === true && res.data) {
-        const bundle = res.data;
+    evalBundleInFlightByKey.set(cacheKey, fetchPromise);
+    return fetchPromise;
+  }
+
+  /**
+   * Aplica a evalState un bundle trimestral consolidado (proveniente del servidor o de caché RAM vigente),
+   * preservando siempre los borradores locales pendientes (isDirty / hasUnsaved*).
+   */
+  function applyHydratedTrimesterBundle(bundle, t, ciclo, grupo, scopeKey, requestUser, requestGen, currentSeq) {
 
         // Aislar versiones estrictamente por ciclo, grupo y trimestre (solo versiones válidas numéricas)
         evalState.syncVersions = evalState.syncVersions || {};
@@ -3316,16 +3499,6 @@
             renderCapturaIndividual();
           }
         }
-        return bundle;
-      }
-    } catch (err) {
-      evalState.sourcesState.bundle = 'error';
-      if (evalState.trimester === t && typeof EvalSyncEngine !== 'undefined' && !EvalSyncEngine.inFlight) {
-        EvalSyncEngine.setSyncStatus('error_sync', 'Error de sincronización: borrador conservado');
-      }
-      console.warn('[EvaluacionesTrimestrales] No se pudo hidratar bundle desde servidor:', err);
-    }
-    return null;
   }
 
   /**
@@ -11954,9 +12127,11 @@
           const resData = serverRes.data || {};
           if (typeof resData.version === 'number') {
             evalState.syncVersion = resData.version;
+            invalidateTrimesterBundleCache(payload.trimestre);
             invalidateEvaluationHistory(payload.trimestre);
           } else {
-            const freshBundle = await hydrateTrimesterBundleFromServer(payload.trimestre);
+            invalidateTrimesterBundleCache(payload.trimestre);
+            const freshBundle = await hydrateTrimesterBundleFromServer(payload.trimestre, { force: true });
             if (freshBundle && typeof freshBundle.version === 'number') {
               evalState.syncVersion = freshBundle.version;
             } else {
@@ -12259,8 +12434,8 @@
     /**
      * Reconstruye el estado de cierre y sincronización desde el servidor
      */
-    async hydrateFromServer(trimester = evalState.trimester) {
-      return await hydrateTrimesterBundleFromServer(trimester);
+    async hydrateFromServer(trimester = evalState.trimester, options = {}) {
+      return await hydrateTrimesterBundleFromServer(trimester, options);
     },
 
     /**
@@ -12333,7 +12508,8 @@
       if (serverRes && serverRes.ok === true && serverRes.data) {
         const resData = serverRes.data;
         if (typeof resData.version !== 'number') {
-          const freshBundle = await hydrateTrimesterBundleFromServer(t);
+          invalidateTrimesterBundleCache(t);
+          const freshBundle = await hydrateTrimesterBundleFromServer(t, { force: true });
           if (!freshBundle || typeof freshBundle.version !== 'number') {
             return { success: false, error: 'VERSION_INVALIDA: El servidor no confirmó una versión oficial válida.' };
           }
@@ -12371,6 +12547,7 @@
           creadoEn: new Date().toISOString(),
           usuario: getAuthenticatedUser() || 'docente'
         });
+        invalidateTrimesterBundleCache(t);
         invalidateEvaluationHistory(t, { preserveLocalTestStore: true });
 
         if (typeof toast === 'function') toast('✓ Evaluación del alumno cerrada y sellada exitosamente.');
@@ -12450,7 +12627,8 @@
       if (serverRes && serverRes.ok === true && serverRes.data) {
         const resData = serverRes.data;
         if (typeof resData.version !== 'number') {
-          const freshBundle = await hydrateTrimesterBundleFromServer(t);
+          invalidateTrimesterBundleCache(t);
+          const freshBundle = await hydrateTrimesterBundleFromServer(t, { force: true });
           if (!freshBundle || typeof freshBundle.version !== 'number') {
             return { success: false, error: 'VERSION_INVALIDA: El servidor no confirmó una versión oficial válida.' };
           }
@@ -12492,6 +12670,7 @@
           creadoEn: new Date().toISOString(),
           usuario: getAuthenticatedUser() || 'docente'
         });
+        invalidateTrimesterBundleCache(t);
         invalidateEvaluationHistory(t, { preserveLocalTestStore: true });
 
         if (typeof toast === 'function') toast('🔓 Evaluación reabierta en corrección. Se exige nueva revisión de los 23 indicadores.');
@@ -12633,7 +12812,8 @@
       if (serverRes && serverRes.ok === true && serverRes.data) {
         const resData = serverRes.data;
         if (typeof resData.version !== 'number') {
-          const freshBundle = await hydrateTrimesterBundleFromServer(t);
+          invalidateTrimesterBundleCache(t);
+          const freshBundle = await hydrateTrimesterBundleFromServer(t, { force: true });
           if (!freshBundle || typeof freshBundle.version !== 'number') {
             return { success: false, error: 'VERSION_INVALIDA: El servidor no confirmó una versión oficial válida.' };
           }
@@ -12645,7 +12825,8 @@
         if (!evalState.closureStore[t]) evalState.closureStore[t] = {};
         // No utilizar elegibles de la vista previa como respaldo del resultado oficial
         if (!Array.isArray(resData.cerradas)) {
-          const freshBundle = await hydrateTrimesterBundleFromServer(t);
+          invalidateTrimesterBundleCache(t);
+          const freshBundle = await hydrateTrimesterBundleFromServer(t, { force: true });
           if (freshBundle && Array.isArray(freshBundle.calificaciones)) {
             resData.cerradas = Array.from(new Set(freshBundle.calificaciones.filter(c => c.status === 'CERRADA').map(c => String(c.alumnoId))));
           } else {
@@ -12691,6 +12872,7 @@
           creadoEn: new Date().toISOString(),
           usuario: getAuthenticatedUser() || 'docente'
         });
+        invalidateTrimesterBundleCache(t);
         invalidateEvaluationHistory(t, { preserveLocalTestStore: true });
 
         if (typeof toast === 'function') {
@@ -12854,6 +13036,7 @@
           creadoEn: resData.publicadoEn || new Date().toISOString(),
           usuario: resData.publicadoPor || requestUser || 'docente'
         });
+        invalidateTrimesterBundleCache(t);
         invalidateEvaluationHistory(t, { preserveLocalTestStore: true });
 
         if (typeof toast === 'function') {
@@ -16717,6 +16900,9 @@
   window.EvalSyncEngine = EvalSyncEngine;
   window.EvalClosureEngine = EvalClosureEngine;
   window.hydrateTrimesterBundleFromServer = hydrateTrimesterBundleFromServer;
+  window.refreshTrimesterBundleFromServer = (trimester = evalState.trimester) => hydrateTrimesterBundleFromServer(trimester, { force: true });
+  window.invalidateTrimesterBundleCache = invalidateTrimesterBundleCache;
+  window.getTrimesterBundleCacheState = getTrimesterBundleCacheState;
   window.invalidateEvaluationHistory = invalidateEvaluationHistory;
   window.getEvaluationHistoryState = getEvaluationHistoryState;
   window.fetchEvaluationHistory = (studentId = null, trimester = evalState.trimester, options = {}) => EvalClosureEngine.fetchHistory(studentId, trimester, options);
