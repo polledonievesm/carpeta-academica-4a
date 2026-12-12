@@ -1360,17 +1360,23 @@
   const evalBundleInFlightByKey = new Map();
   let evalBundleInvalidationEpoch = 0;
 
-  // Política de vigencia (TTL) en RAM proporcional al estado del trimestre (Etapa 9.2.D.5)
+  // Política de vigencia (TTL) en RAM proporcional al estado del trimestre (Etapa 9.2.D.5 / 9.2.D.6)
   const EVAL_BUNDLE_TTL_MS = Object.freeze({
-    publicado: 180000, // 3 min: publicado sin cambios posteriores
-    cerrado: 120000,   // 2 min: cerrado institucionalmente
-    abierto: 45000,    // 45 s: en captura/edición activa o con cambios posteriores
-    vacio: 30000       // 30 s: sin lote consolidado todavía
+    publicado: 180000,    // 3 min: publicado sin cambios posteriores ni alumnos en corrección
+    cerrado: 120000,      // 2 min: cerrado institucionalmente sin alumnos en corrección
+    en_correccion: 45000, // 45 s: trimestre con uno o más alumnos reabiertos EN_CORRECCION
+    abierto: 45000,       // 45 s: en captura/edición activa o con cambios posteriores
+    vacio: 30000          // 30 s: sin lote consolidado todavía
   });
 
   function resolveEvalBundleTtlInfo(bundle) {
     if (!bundle || typeof bundle !== 'object') {
       return { state: 'vacio', ttlMs: EVAL_BUNDLE_TTL_MS.vacio };
+    }
+    const hasCorrection = Array.isArray(bundle.calificaciones) &&
+      bundle.calificaciones.some(c => c && c.status === 'EN_CORRECCION');
+    if (hasCorrection) {
+      return { state: 'en_correccion', ttlMs: EVAL_BUNDLE_TTL_MS.en_correccion };
     }
     const pub = bundle.publicacionVigente;
     const cfgState = bundle.config && bundle.config.estadoPeriodo ? String(bundle.config.estadoPeriodo) : '';
@@ -6119,6 +6125,7 @@
         evalState.calendarDatesAuthorizedForSync = true;
       }
       evalState.hasUnsavedChanges = false;
+      invalidateTrimesterBundleCache(null);
 
       const badge = document.getElementById('evalUnsavedNotice');
       if (badge) badge.style.display = 'none';
@@ -16299,7 +16306,8 @@
     'eval-refresh': () => {
       if (typeof toast === 'function') toast('Actualizando datos académicos desde Google Sheets…');
       ensureAcademicSourcesLoaded(true);
-      hydrateTrimesterBundleFromServer(evalState.trimester);
+      invalidateEvaluationHistory(evalState.trimester);
+      hydrateTrimesterBundleFromServer(evalState.trimester, { force: true });
     },
     'eval-save-draft': () => {
       saveConfigDraft();

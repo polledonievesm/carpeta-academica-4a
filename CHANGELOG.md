@@ -5,6 +5,15 @@ Registro cronológico y acumulativo de etapas, mejoras funcionales, correcciones
 
 ---
 
+## [Etapa 9.2.D.6 — Validación Integral y Preparación de v49 Candidata] — 12/12/2026 (`desarrollo-7b2`)
+- **Tipo:** Cierre de correcciones focalizadas y preparación de entregables completos **`v49`** en `scratch/v49_entregables/` integrando **D.2 + D.3 + D.4 + D.5** (sobre commit local `c158943`). **Sin instalar ni desplegar `v49`**, **sin `git push`**, **sin tocar Google Sheets ni `v48`**, `CARPETA_PERF_TRACE = 0`.
+- **Correcciones focalizadas aplicadas en [js/vistas/evaluaciones-trimestrales.js](file:///c:/Users/Polledo/Documents/GitHub/carpeta-academica-4a/js/vistas/evaluaciones-trimestrales.js):**
+  - Prioridad de estado `en_correccion` (`TTL = 45 s`) en `resolveEvalBundleTtlInfo` sobre `publicado` (`180 s`) y `cerrado` (`120 s`) cuando exista al menos una calificación `EN_CORRECCION`.
+  - Botón de actualización explícita de la interfaz (`eval-refresh`) ahora fuerza recarga real desde servidor (`{ force: true }`) e invalida historial diferido.
+  - `saveConfig()` invalida de inmediato la caché de bundles (`invalidateTrimesterBundleCache(null)`) tras cambios de ponderaciones, criterios o periodos.
+- **Entregables candidatos `v49` (`scratch/v49_entregables/`, solo 2 archivos `.gs` modificados respecto a `v48` + 1 archivo frontend):** `Database.gs` (`b15864cc...`), `EvaluacionesTrimestrales.gs` (`b3651dd9...`) y `js/vistas/evaluaciones-trimestrales.js` (`c8b718f3...`). `Api.gs` y los demás archivos `.gs` sin cambios respecto a `v48`.
+- **Validación integral (`51/51` verificaciones acumuladas `PASS`, `0` excepciones JS en CDP, `0` PII):** `7/7` 9.2.D.6 (incluyendo compatibilidad bidireccional FE nuevo + `v48` y FE anterior + `v49`, validación autoritativa de permisos/versión/bloqueo en servidor) + `20/20` 9.2.C + `5/5` 9.2.D.2 + `6/6` 9.2.D.3 + `3/3` 9.2.D.4 + `10/10` 9.2.D.5. **Pendiente de autorización expresa para instalar `v49`.**
+
 ## [Etapa 9.2.D.5 — Reutilización Segura de Bundles en Cliente (RAM + TTL)] — 12/12/2026 (`desarrollo-7b2`)
 - **Tipo:** Optimización local exclusivamente en memoria temporal (RAM) en [js/vistas/evaluaciones-trimestrales.js](file:///c:/Users/Polledo/Documents/GitHub/carpeta-academica-4a/js/vistas/evaluaciones-trimestrales.js) (sobre commit local `a52786f` de 9.2.D.4). **0 persistencia en `localStorage`/`sessionStorage`/`IndexedDB`/`ServiceWorker`**, **sin desplegar**, **sin `git push`**, **sin tocar Google Sheets ni autenticación**, `CARPETA_PERF_TRACE = 0`.
 - **Implementación:**
