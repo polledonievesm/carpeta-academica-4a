@@ -7,7 +7,7 @@
  *   provee utilidades CRUD atómicas y gestiona la inicialización de catálogos semilla.
  * 
  * FECHA DE CREACIÓN: Fecha de creación no registrada (Código base del proyecto).
- * FECHA DE ÚLTIMA MODIFICACIÓN: 09/12/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 12/12/2026
  * 
  * ÍNDICE DE SECCIONES:
  *   1. const DB: Esquemas relacionales preexistentes (31 tablas originales documentadas).
@@ -65,6 +65,12 @@
  *       familiares reales), usando mapas sin prototipo (Object.create(null)) y verificación propia
  *       estricta (dbHasOwnTrue_).
  *     * Se eliminó la bandera forceAllowForTest de dbReqCacheBegin_ en el código de producción.
+ *   - 12/12/2026 (Modificación funcional — Etapa 9.2.D.3 Materialización selectiva):
+ *     * Se agregó soporte opcional 'options.rawFilter(headers, colIndexByName)' en 'readRows_' para
+ *       descartar filas crudas antes de construir objetos y ejecutar 'serializeCell_'.
+ *     * Si 'rawFilter' se omite o devuelve null/falsy (ej. columna faltante), se ejecuta la ruta
+ *       completa original sin cambios. Los resultados parciales jamás se almacenan como lecturas
+ *       completas en '__DB_REQ_CTX__'.
  * ============================================================================
  */
 const DB = {
@@ -517,14 +523,19 @@ function seedRubrics_() {
 }
 
 /**
- * TÍTULO: Lectura estructurada de filas como objetos JSON
+ * TÍTULO: Lectura estructurada de filas como objetos JSON (con materialización selectiva opcional)
  * NOMBRE TÉCNICO: readRows_
  * FECHA DE CREACIÓN: Fecha de creación no registrada
- * FECHA DE ÚLTIMA MODIFICACIÓN: 27/11/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 12/12/2026
  * QUÉ HACE: Lee el rango de datos de una hoja y mapea cada fila a un objeto según sus encabezados.
+ *           Cuando se recibe 'options.rawFilter', filtra sobre la fila cruda antes de instanciar
+ *           objetos y serializar celdas; si el filtro no aplica o devuelve null, ejecuta la ruta
+ *           completa original. Nunca almacena resultados parciales en la memoria temporal.
  * PARA QUÉ SIRVE: Es la función universal de lectura de datos del sistema.
  * POR QUÉ SE CREÓ: Para abstraer la manipulación de filas y columnas de Sheets a objetos JavaScript.
- * PARÁMETROS: @param {string} sheetName Nombre de la hoja/tabla a consultar.
+ * PARÁMETROS:
+ *   @param {string} sheetName Nombre de la hoja/tabla a consultar.
+ *   @param {Object} [options] { bypassCache?: boolean, rawFilter?: function(headers, colIndexByName) }.
  * RESULTADO: {Array<Object>} Lista de objetos con los registros de la tabla.
  * DEPENDENCIAS: getSpreadsheet_, serializeCell_.
  * HISTORIAL:
@@ -535,10 +546,13 @@ function seedRubrics_() {
  *     respetando bypassCache y tablas excluidas por seguridad (DB_REQ_CACHE_SECURITY_BYPASS_TABLES_),
  *     distinguiendo hoja con datos / vacía / inexistente sin almacenar errores y devolviendo
  *     clones defensivos que preservan tipos reales (sin JSON.stringify).
+ *   - 12/12/2026 (Modificación funcional — Etapa 9.2.D.3): Materialización selectiva opcional
+ *     mediante 'options.rawFilter' sin alterar la ruta sin filtro ni contaminar la caché de v48.
  */
 function readRows_(sheetName, options) {
   const table = String(sheetName || '');
   const manualBypass = Boolean(options && options.bypassCache === true);
+  const rawFilterFactory = (options && typeof options.rawFilter === 'function') ? options.rawFilter : null;
   const ctxActive = Boolean(__DB_REQ_CTX__ && __DB_REQ_CTX__.active === true);
   const securityBypass = dbHasOwnTrue_(DB_REQ_CACHE_SECURITY_BYPASS_TABLES_, table);
 
@@ -573,13 +587,55 @@ function readRows_(sheetName, options) {
   const values = sheet.getDataRange().getValues();
   if (__pt0) perfTraceRecordRead_(table, Date.now() - __pt0);
   const headers = values.shift().map(String);
-  const rows = values.filter(row => row.some(v => v !== '')).map(row => {
-    const obj = {};
-    headers.forEach((h, i) => obj[h] = serializeCell_(row[i], h));
-    return obj;
-  });
 
-  if (useCache && docId) {
+  let rowPredicate = null;
+  if (rawFilterFactory) {
+    const colIndexByName = Object.create(null);
+    for (let ci = 0; ci < headers.length; ci++) {
+      colIndexByName[headers[ci]] = ci;
+    }
+    try {
+      const candidate = rawFilterFactory(headers, colIndexByName);
+      if (typeof candidate === 'function') {
+        rowPredicate = candidate;
+      }
+    } catch (eFilter) {
+      rowPredicate = null;
+    }
+  }
+
+  let rows = [];
+  let usedPartialFilter = Boolean(rowPredicate);
+  for (let r = 0; r < values.length; r++) {
+    const row = values[r];
+    let hasNonEmpty = false;
+    for (let c = 0; c < row.length; c++) {
+      if (row[c] !== '') { hasNonEmpty = true; break; }
+    }
+    if (!hasNonEmpty) continue;
+    if (rowPredicate) {
+      let keep = false;
+      try {
+        keep = Boolean(rowPredicate(row));
+      } catch (eRowPred) {
+        // Fallback seguro ante excepción durante el predicado: descartar parcial y materializar completo
+        rowPredicate = null;
+        usedPartialFilter = false;
+        rows = [];
+        r = -1;
+        continue;
+      }
+      if (!keep) continue;
+    }
+    const obj = {};
+    for (let i = 0; i < headers.length; i++) {
+      obj[headers[i]] = serializeCell_(row[i], headers[i]);
+    }
+    rows.push(obj);
+  }
+
+  // Etapa 9.2.D.3: Nunca almacenar resultados parciales como lecturas completas en __DB_REQ_CTX__
+  if (useCache && docId && !usedPartialFilter) {
     dbReqCacheSet_(table, docId, 'ok', rows);
     return dbCloneValue_(rows);
   }

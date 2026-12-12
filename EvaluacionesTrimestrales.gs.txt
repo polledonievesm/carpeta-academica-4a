@@ -257,6 +257,11 @@
  *       conserva íntegramente el contrato original cuando se omite o es falso; cuando es true omite
  *       campos redundantes ('mensajesAgrupados', 'mensajesPorSlot' y arreglo duplicado 'mensajes' por fila)
  *       y proyecta únicamente los campos consumidos por el cliente en 'desempeno', 'calificaciones' y 'mensajes'.
+ *   - 12/12/2026 (Modificación funcional — Etapa 9.2.D.3 Materialización selectiva):
+ *     * Incorporación de 'evalMakeBatchRawFilter_' exclusivamente para 'getTrimesterEvaluationBundle'
+ *       en EvalActividades, EvalCalificaciones, EvalDesempeno y EvalMensajes, delegando en
+ *       'readRows_(sheetName, { rawFilter })' con respaldo automático a lectura completa si faltan
+ *       columnas requeridas, manteniendo intacta la caché completa de EvalVersiones y EvalConfig.
  * ============================================================================
  */
 
@@ -1169,6 +1174,84 @@ function computeBundleIntegrityHash_(payload) {
 // ============================================================================
 
 /**
+ * TÍTULO: Fábrica de filtro sobre filas crudas para materialización selectiva de lote vigente
+ * NOMBRE TÉCNICO: evalMakeBatchRawFilter_
+ * FECHA DE CREACIÓN: 12/12/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 12/12/2026
+ *
+ * QUÉ HACE:
+ *   Construye un predicado de fila cruda para 'readRows_(sheetName, { rawFilter })' que evalúa
+ *   exactamente las mismas condiciones de 'getTrimesterEvaluationBundle' (batchId primero,
+ *   estadoConsolidacion opcional, trimestre, cicloEscolar y grupo normalizado) antes de crear
+ *   objetos y serializar celdas. Si falta cualquier columna requerida, devuelve null para que
+ *   'readRows_' utilice automáticamente la ruta completa original.
+ *
+ * PARA QUÉ SIRVE:
+ *   Evitar instanciar y serializar miles de filas históricas de lotes previos en EvalActividades,
+ *   EvalCalificaciones, EvalDesempeno y EvalMensajes.
+ *
+ * POR QUÉ SE CREÓ:
+ *   Optimización 2 de la Etapa 9.2.D.3 sin alterar contratos, autenticación ni caché de v48.
+ *
+ * PARÁMETROS:
+ *   @param {string} latestBatchId Identificador del lote consolidado vigente.
+ *   @param {string} ciclo Ciclo escolar normalizado.
+ *   @param {string} grupo Grupo escolar normalizado.
+ *   @param {number} trimestre Número de trimestre validado (1..3).
+ *   @param {boolean} requireConsolidated Si debe exigir estadoConsolidacion === 'consolidado' || !estadoConsolidacion.
+ *
+ * RESULTADO:
+ *   @return {function(Array<string>, Object): (function(Array<*>): boolean|null)}
+ *
+ * DEPENDENCIAS:
+ *   evalNormalizeGroup_, serializeCell_ (opcional en celdas Date).
+ *
+ * HISTORIAL DE MODIFICACIONES:
+ *   - 12/12/2026 (Modificación funcional — Etapa 9.2.D.3): Creación inicial.
+ */
+function evalMakeBatchRawFilter_(latestBatchId, ciclo, grupo, trimestre, requireConsolidated) {
+  return function (headers, colIndexByName) {
+    if (!colIndexByName) return null;
+    var iBatch = colIndexByName.batchId;
+    var iCiclo = colIndexByName.cicloEscolar;
+    var iGrupo = colIndexByName.grupo;
+    var iTrim = colIndexByName.trimestre;
+    var iEst = requireConsolidated ? colIndexByName.estadoConsolidacion : -1;
+
+    if (iBatch === undefined || iCiclo === undefined || iGrupo === undefined || iTrim === undefined) {
+      return null;
+    }
+    if (requireConsolidated && iEst === undefined) {
+      return null;
+    }
+    var hasSerialize = typeof serializeCell_ === 'function';
+    return function (rawRow) {
+      var bVal = rawRow[iBatch];
+      if (bVal instanceof Date && hasSerialize) bVal = serializeCell_(bVal, 'batchId');
+      if (bVal !== latestBatchId) return false;
+
+      if (requireConsolidated) {
+        var eVal = rawRow[iEst];
+        if (eVal instanceof Date && hasSerialize) eVal = serializeCell_(eVal, 'estadoConsolidacion');
+        if (eVal !== 'consolidado' && eVal) return false;
+      }
+
+      var tVal = rawRow[iTrim];
+      if (tVal instanceof Date && hasSerialize) tVal = serializeCell_(tVal, 'trimestre');
+      if (parseInt(tVal, 10) !== trimestre) return false;
+
+      var cVal = rawRow[iCiclo];
+      if (cVal instanceof Date && hasSerialize) cVal = serializeCell_(cVal, 'cicloEscolar');
+      if (String(cVal) !== ciclo) return false;
+
+      var gVal = rawRow[iGrupo];
+      if (gVal instanceof Date && hasSerialize) gVal = serializeCell_(gVal, 'grupo');
+      return evalNormalizeGroup_(gVal) === grupo;
+    };
+  };
+}
+
+/**
  * TÍTULO: Consulta del paquete trimestral consolidado y banco de recomendaciones
  * NOMBRE TÉCNICO: getTrimesterEvaluationBundle
  * FECHA DE CREACIÓN: 27/11/2026
@@ -1262,7 +1345,8 @@ function getTrimesterEvaluationBundle(payload, sessionToken) {
   // Ignorar lotes no consolidados: si no existe versión consolidada previa, se devuelve []
   var actividadesTrimestre = [];
   if (latestBatchId) {
-    actividadesTrimestre = (typeof readRows_ === 'function' ? readRows_('EvalActividades') : []).filter(function (a) {
+    var rawActOpts = { rawFilter: evalMakeBatchRawFilter_(latestBatchId, ciclo, grupo, t, false) };
+    actividadesTrimestre = (typeof readRows_ === 'function' ? readRows_('EvalActividades', rawActOpts) : []).filter(function (a) {
       return a.batchId === latestBatchId &&
              parseInt(a.trimestre, 10) === t &&
              String(a.cicloEscolar) === ciclo &&
@@ -1274,10 +1358,11 @@ function getTrimesterEvaluationBundle(payload, sessionToken) {
     });
   }
 
-  // 5. Cargar Calificaciones consolidadas del lote vigente (batchId primero)
+  // 5. Cargar Calificaciones consolidadas del lote vigente (materialización selectiva + batchId primero)
   var calificacionesTrimestre = [];
   if (latestBatchId) {
-    calificacionesTrimestre = (typeof readRows_ === 'function' ? readRows_('EvalCalificaciones') : []).filter(function (c) {
+    var rawConsolidatedOpts = { rawFilter: evalMakeBatchRawFilter_(latestBatchId, ciclo, grupo, t, true) };
+    calificacionesTrimestre = (typeof readRows_ === 'function' ? readRows_('EvalCalificaciones', rawConsolidatedOpts) : []).filter(function (c) {
       return c.batchId === latestBatchId &&
              (c.estadoConsolidacion === 'consolidado' || !c.estadoConsolidacion) &&
              parseInt(c.trimestre, 10) === t &&
@@ -1308,10 +1393,11 @@ function getTrimesterEvaluationBundle(payload, sessionToken) {
     }
   }
 
-  // 6. Cargar Desempeño Integral consolidado del lote vigente (batchId primero)
+  // 6. Cargar Desempeño Integral consolidado del lote vigente (materialización selectiva + batchId primero)
   var desempenoTrimestre = [];
   if (latestBatchId) {
-    desempenoTrimestre = (typeof readRows_ === 'function' ? readRows_('EvalDesempeno') : []).filter(function (d) {
+    var rawDesOpts = { rawFilter: evalMakeBatchRawFilter_(latestBatchId, ciclo, grupo, t, true) };
+    desempenoTrimestre = (typeof readRows_ === 'function' ? readRows_('EvalDesempeno', rawDesOpts) : []).filter(function (d) {
       return d.batchId === latestBatchId &&
              (d.estadoConsolidacion === 'consolidado' || !d.estadoConsolidacion) &&
              parseInt(d.trimestre, 10) === t &&
@@ -1335,7 +1421,8 @@ function getTrimesterEvaluationBundle(payload, sessionToken) {
   var mensajesTrimestre = [];
   var mensajesAgrupados = isCompact ? null : {};
   if (latestBatchId) {
-    var rawMensajesTrimestre = (typeof readRows_ === 'function' ? readRows_('EvalMensajes') : []).filter(function (m) {
+    var rawMsgOpts = { rawFilter: evalMakeBatchRawFilter_(latestBatchId, ciclo, grupo, t, true) };
+    var rawMensajesTrimestre = (typeof readRows_ === 'function' ? readRows_('EvalMensajes', rawMsgOpts) : []).filter(function (m) {
       return m.batchId === latestBatchId &&
              (m.estadoConsolidacion === 'consolidado' || !m.estadoConsolidacion) &&
              parseInt(m.trimestre, 10) === t &&
