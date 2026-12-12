@@ -5,6 +5,13 @@ Registro cronológico y acumulativo de etapas, mejoras funcionales, correcciones
 
 ---
 
+## [Etapa 9.2.C — Cierre Oficial: Comparación Definitiva v47 vs. v48] — 12/12/2026 (`desarrollo-7b2`)
+- **Tipo:** Cierre documental y analítico (**0 cambios en código funcional**, sin tocar Google Sheets, sin nuevos despliegues, sin `git push`; `CARPETA_PERF_TRACE = 0` confirmado). Modificación exclusivamente documental.
+- **Fuente:** `carpeta-92c-v48-docente-bloque-2c.json` (colector `9.2.C-r5`, `8/8` muestras satisfactorias: `5` T2 + `3` T1; sondas de seguridad `3/3` `PASS`; `0` escrituras, `0` esperas de bloqueo, `0` errores; sin datos personales) frente a `carpeta-92b4-docente-bloque-2c.json` (`v47`) y la línea base oficial 9.2.B.4. JSON originales conservados.
+- **Objetivos de lecturas CUMPLIDOS en `8/8` muestras:** `getTrimesterEvaluationBundle` T1 `12 → 8` (`-33.3 %`; `EvalVersiones 4 → 1`, `EvalConfig 2 → 1`) y T2 `8 → 5` (`-37.5 %`; `EvalVersiones 4 → 1`). Tamaño lógico de respuesta idéntico (`357 405 B` T1, `1 300 B` T2).
+- **Latencia:** sin mejora demostrable. T2 mediana cliente `5207 → 4938 ms` (`-5.2 %`) y servidor `2822 → 2787 ms` (`-1.2 %`), dentro del IQR; T1 mediana cliente `8339 → 9112 ms` (`+9.3 %`) y servidor `6001 → 7168 ms` (`+19.4 %`) con `n=3` y un atípico de `v47` (`14.5 s`); medias `-3.8 %`/`-3.9 %`. Lectura de las tablas optimizadas `-48 %` a `-57 %`, mientras las tablas sin cambio fueron más lentas en `v48` (variabilidad de Sheets/Apps Script). Cambios de volumen académico entre el 09 y el 12/12 no verificables (métricas de filas no expuestas; tamaños de respuesta sin cambio). No se reportan `reqCache*` ni P95.
+- **Informe completo:** `docs/etapa_9_2_c_comparativo_v47_v48.md`. **Siguiente etapa propuesta (pendiente de autorización):** 9.2.D — Optimización de Evaluaciones Trimestrales.
+
 ## [Etapa 9.2.C — Ajustes Finales Pre-Instalación de v48] — 09/12/2026 (`desarrollo-7b2`)
 - **Tipo:** Endurecimiento focalizado de los entregables candidatos `v48` (`Database.gs` y `Api.gs`) previo a la autorización de instalación manual (**sin desplegar en Apps Script**, **sin `git push`**, **sin tocar Google Sheets ni `v47`**, `CARPETA_PERF_TRACE = 0`).
 - **Ajuste 1 — Exclusión dual de `Configuracion` y `Configuración` (`Database.gs`):** incorporación de `'Configuracion'` (sin acento, tabla oficial de `DB.Configuracion`, `readRows_`, `saveConfigValue_`, `getConfig_`) junto con `'Configuración'` (hoja heredada de `AttendanceLegacy.gs`) en `DB_REQ_CACHE_SECURITY_BYPASS_TABLES_`. Verificado en `T18` que cambios de seguridad entre dos lecturas se detectan inmediatamente en ambas tablas (`hits = 0`, `securityBypasses = 4`).
