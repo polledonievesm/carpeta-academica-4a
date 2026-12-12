@@ -1513,7 +1513,7 @@
    * TÍTULO: Sincronización de estado de sesión en memoria y aislamiento entre usuarios
    * NOMBRE TÉCNICO: syncSessionState
    * FECHA DE CREACIÓN: 27/11/2026
-   * FECHA DE ÚLTIMA MODIFICACIÓN: 04/12/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 12/12/2026
    *
    * QUÉ HACE:
    *   Detecta cierres de sesión y cambios directos de usuario (Usuario A -> Usuario B).
@@ -2785,7 +2785,7 @@
    * TÍTULO: Hidratación autoritativa del paquete trimestral desde el servidor
    * NOMBRE TÉCNICO: hydrateTrimesterBundleFromServer
    * FECHA DE CREACIÓN: 27/11/2026
-   * FECHA DE ÚLTIMA MODIFICACIÓN: 04/12/2026
+   * FECHA DE ÚLTIMA MODIFICACIÓN: 12/12/2026
    *
    * QUÉ HACE:
    *   Consulta 'getTrimesterEvaluationBundle' en el servidor e hidrata en memoria (sin persistir
@@ -2814,6 +2814,10 @@
    *     * Sustitución exacta de selecciones, pesos y exclusiones (incluyendo selecciones vacías y
    *       exclusiones eliminadas) respetando únicamente borradores locales pendientes legítimos.
    *     * Eliminación de persistencia innecesaria en localStorage de datos consolidados del servidor.
+   *   - 12/12/2026 (Modificación funcional - Etapa 9.2.D.2 Filtros y respuesta compacta):
+   *     * Solicitud de 'compact: true' en 'getTrimesterEvaluationBundle' (retrocompatible con v48,
+   *       que ignora el indicador y responde el contrato completo) y normalización exacta de 'slot'
+   *       base-1 (1..3) y 'slotIndex' base-0 (0..2) al hidratar mensajes compactos (1, 2 o 3 filas).
    */
   async function hydrateTrimesterBundleFromServer(trimester = evalState.trimester) {
     syncSessionState();
@@ -2846,7 +2850,8 @@
       const res = await window.server('getTrimesterEvaluationBundle', {
         cicloEscolar: ciclo,
         grupo: grupo,
-        trimestre: t
+        trimestre: t,
+        compact: true
       });
 
       // Descartar si el usuario cambió, cerró sesión o inició una nueva generación de sesión durante la solicitud
@@ -3070,11 +3075,19 @@
                 const parsed = JSON.parse(lastRow.mensajesJson);
                 if (Array.isArray(parsed)) slots = [String(parsed[0] || ''), String(parsed[1] || ''), String(parsed[2] || '')];
               } catch (_) {}
-            } else if (rows.length > 1 && rows.some(r => r.slot !== undefined || /_M[123]$/.test(String(r.id || '')))) {
+            } else if (rows.some(r => r.slot !== undefined || r.slotIndex !== undefined || /_M[123]$/.test(String(r.id || '')))) {
               slots = ['', '', ''];
               rows.forEach(r => {
                 const mMatch = String(r.id || '').match(/_M([123])$/);
-                const idx = r.slot !== undefined ? Number(r.slot) : (mMatch ? Number(mMatch[1]) - 1 : 0);
+                let idx = 0;
+                if (r.slotIndex !== undefined && r.slotIndex !== null && r.slotIndex !== '') {
+                  idx = Number(r.slotIndex);
+                } else if (r.slot !== undefined && r.slot !== null && r.slot !== '') {
+                  const sNum = Number(r.slot);
+                  idx = (sNum >= 1 && sNum <= 3) ? (sNum - 1) : sNum;
+                } else if (mMatch) {
+                  idx = Number(mMatch[1]) - 1;
+                }
                 if (idx >= 0 && idx <= 2) slots[idx] = String(r.mensaje || r.message || '');
               });
             } else {

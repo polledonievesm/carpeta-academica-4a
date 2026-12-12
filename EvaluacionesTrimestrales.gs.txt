@@ -8,7 +8,7 @@
  *   e instalación segura del módulo de Evaluaciones Trimestrales en Google Sheets.
  * 
  * FECHA DE CREACIÓN: 27/11/2026
- * FECHA DE ÚLTIMA MODIFICACIÓN: 06/12/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 12/12/2026
  * 
  * ÍNDICE DE SECCIONES:
  *   1. Catálogos Canónicos Oficiales: EVAL_INDICADORES_VALIDOS, EVAL_NIVELES_VALIDOS, EVAL_CAMPOS_FORMATIVOS.
@@ -250,6 +250,13 @@
  *     * Exclusión absoluta de configuraciones no consolidadas y prohibición de combinar fechas entre versiones
  *       distintas en 'evalComputeTrimesterPeriodsStatus_' (uso atómico de la última versión consolidada o respaldo
  *       completo en 'PeriodosEvaluacion').
+ *   - 12/12/2026 (Modificación funcional — Etapa 9.2.D.2 Filtros y respuesta compacta):
+ *     * Reordenamiento de predicados en 'getTrimesterEvaluationBundle' para evaluar 'batchId === latestBatchId'
+ *       en primer lugar (cortocircuito equivalente sin alterar condiciones ni resultados).
+ *     * Incorporación del modo opcional 'payload.compact === true' en 'getTrimesterEvaluationBundle':
+ *       conserva íntegramente el contrato original cuando se omite o es falso; cuando es true omite
+ *       campos redundantes ('mensajesAgrupados', 'mensajesPorSlot' y arreglo duplicado 'mensajes' por fila)
+ *       y proyecta únicamente los campos consumidos por el cliente en 'desempeno', 'calificaciones' y 'mensajes'.
  * ============================================================================
  */
 
@@ -1165,7 +1172,7 @@ function computeBundleIntegrityHash_(payload) {
  * TÍTULO: Consulta del paquete trimestral consolidado y banco de recomendaciones
  * NOMBRE TÉCNICO: getTrimesterEvaluationBundle
  * FECHA DE CREACIÓN: 27/11/2026
- * FECHA DE ÚLTIMA MODIFICACIÓN: 06/12/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 12/12/2026
  * 
  * QUÉ HACE:
  *   Recupera las evaluaciones trimestrales de los alumnos pertenecientes EXCLUSIVAMENTE
@@ -1174,12 +1181,14 @@ function computeBundleIntegrityHash_(payload) {
  *   individuales como agrupados (reconociendo registros antiguos sin sufijo como Mensaje 1).
  *   Recupera además el banco institucional de recomendaciones pedagógicas activas.
  *   Las filas huérfanas o 'en_preparacion' son completamente ignoradas.
+ *   Soporta el modo opcional 'compact: true' (Etapa 9.2.D.2) que omite duplicidades y proyecta
+ *   únicamente los campos consumidos por el frontend; sin 'compact: true' conserva el contrato íntegro.
  * 
  * PARA QUÉ SIRVE:
  *   Alimenta la vista de Evaluaciones Trimestrales con datos consistentes y auditados.
  * 
  * PARÁMETROS:
- *   @param {Object} payload { cicloEscolar: string, grupo: string, trimestre: number }
+ *   @param {Object} payload { cicloEscolar: string, grupo: string, trimestre: number, compact?: boolean }
  *   @param {string} [sessionToken] Token docente validado con Zero-Trust.
  * 
  * RESULTADO:
@@ -1192,9 +1201,12 @@ function computeBundleIntegrityHash_(payload) {
  *     deserialización y normalización de propiedades JSON (ponderaciones, valores, exclusiones).
  *   - 06/12/2026 (Modificación funcional — Etapa 7B): Recuperación estructurada de los 3 mensajes familiares
  *     (_M1, _M2, _M3) de forma individual y conjunta con reconocimiento retroactivo de filas antiguas como Mensaje 1.
+ *   - 12/12/2026 (Modificación funcional — Etapa 9.2.D.2): Reordenamiento de filtros con 'batchId' primero y
+ *     soporte opcional de 'payload.compact === true' con proyección estricta y omisión de campos redundantes.
  */
 function getTrimesterEvaluationBundle(payload, sessionToken) {
   var p = payload || {};
+  var isCompact = p.compact === true;
   var ciclo = String(p.cicloEscolar || '2026-2027').trim();
   var grupo = evalNormalizeGroup_(p.grupo || '4A');
   // Validación estricta: rechazar valores inválidos sin convertirlos automáticamente en 1
@@ -1205,10 +1217,10 @@ function getTrimesterEvaluationBundle(payload, sessionToken) {
 
   // 1. Obtener última versión consolidada en EvalVersiones aislada por ciclo, grupo y trimestre
   var versiones = (typeof readRows_ === 'function' ? readRows_('EvalVersiones') : []).filter(function (v) {
-    return String(v.cicloEscolar) === ciclo &&
-           evalNormalizeGroup_(v.grupo) === grupo &&
+    return v.estadoConsolidacion === 'consolidado' &&
            parseInt(v.trimestre, 10) === t &&
-           v.estadoConsolidacion === 'consolidado';
+           String(v.cicloEscolar) === ciclo &&
+           evalNormalizeGroup_(v.grupo) === grupo;
   });
 
   var latestVersionNum = 0;
@@ -1229,10 +1241,10 @@ function getTrimesterEvaluationBundle(payload, sessionToken) {
   var configTrimestral = null;
   if (latestBatchId) {
     var configRows = (typeof readRows_ === 'function' ? readRows_('EvalConfig') : []).filter(function (c) {
-      return String(c.cicloEscolar) === ciclo &&
-             evalNormalizeGroup_(c.grupo) === grupo &&
+      return c.batchId === latestBatchId &&
              parseInt(c.trimestre, 10) === t &&
-             c.batchId === latestBatchId;
+             String(c.cicloEscolar) === ciclo &&
+             evalNormalizeGroup_(c.grupo) === grupo;
     });
     if (configRows.length > 0) {
       configTrimestral = Object.assign({}, configRows[configRows.length - 1]);
@@ -1251,10 +1263,10 @@ function getTrimesterEvaluationBundle(payload, sessionToken) {
   var actividadesTrimestre = [];
   if (latestBatchId) {
     actividadesTrimestre = (typeof readRows_ === 'function' ? readRows_('EvalActividades') : []).filter(function (a) {
-      return String(a.cicloEscolar) === ciclo &&
-             evalNormalizeGroup_(a.grupo) === grupo &&
+      return a.batchId === latestBatchId &&
              parseInt(a.trimestre, 10) === t &&
-             a.batchId === latestBatchId;
+             String(a.cicloEscolar) === ciclo &&
+             evalNormalizeGroup_(a.grupo) === grupo;
     }).map(function (a) {
       var actCopy = Object.assign({}, a);
       actCopy.exclusionesAlumnos = evalParseJsonField_(actCopy.exclusionesAlumnosJson, actCopy.exclusionesAlumnos || []);
@@ -1262,45 +1274,92 @@ function getTrimesterEvaluationBundle(payload, sessionToken) {
     });
   }
 
-  // 5. Cargar Calificaciones consolidadas del lote vigente
+  // 5. Cargar Calificaciones consolidadas del lote vigente (batchId primero)
   var calificacionesTrimestre = [];
   if (latestBatchId) {
     calificacionesTrimestre = (typeof readRows_ === 'function' ? readRows_('EvalCalificaciones') : []).filter(function (c) {
-      return String(c.cicloEscolar) === ciclo &&
-             evalNormalizeGroup_(c.grupo) === grupo &&
+      return c.batchId === latestBatchId &&
+             (c.estadoConsolidacion === 'consolidado' || !c.estadoConsolidacion) &&
              parseInt(c.trimestre, 10) === t &&
-             c.batchId === latestBatchId &&
-             (c.estadoConsolidacion === 'consolidado' || !c.estadoConsolidacion);
+             String(c.cicloEscolar) === ciclo &&
+             evalNormalizeGroup_(c.grupo) === grupo;
     });
+    if (isCompact) {
+      calificacionesTrimestre = calificacionesTrimestre.map(function (c) {
+        return {
+          alumnoId: c.alumnoId,
+          campoFormativo: c.campoFormativo,
+          modalidad: c.modalidad,
+          desgloseAutoJson: c.desgloseAutoJson,
+          desgloseManualJson: c.desgloseManualJson,
+          examenGrade: c.examenGrade,
+          configAplicadaJson: c.configAplicadaJson,
+          actividadesRefJson: c.actividadesRefJson,
+          calcGradeOriginal: c.calcGradeOriginal,
+          calcGradePreliminar: c.calcGradePreliminar,
+          ajusteManual: c.ajusteManual,
+          motivoAjuste: c.motivoAjuste,
+          authorizedGrade: c.authorizedGrade,
+          status: c.status,
+          authorizedAt: c.authorizedAt,
+          authorizedPor: c.authorizedPor
+        };
+      });
+    }
   }
 
-  // 6. Cargar Desempeño Integral consolidado del lote vigente
+  // 6. Cargar Desempeño Integral consolidado del lote vigente (batchId primero)
   var desempenoTrimestre = [];
   if (latestBatchId) {
     desempenoTrimestre = (typeof readRows_ === 'function' ? readRows_('EvalDesempeno') : []).filter(function (d) {
-      return String(d.cicloEscolar) === ciclo &&
-             evalNormalizeGroup_(d.grupo) === grupo &&
+      return d.batchId === latestBatchId &&
+             (d.estadoConsolidacion === 'consolidado' || !d.estadoConsolidacion) &&
              parseInt(d.trimestre, 10) === t &&
-             d.batchId === latestBatchId &&
-             (d.estadoConsolidacion === 'consolidado' || !d.estadoConsolidacion);
+             String(d.cicloEscolar) === ciclo &&
+             evalNormalizeGroup_(d.grupo) === grupo;
     });
+    if (isCompact) {
+      desempenoTrimestre = desempenoTrimestre.map(function (d) {
+        return {
+          alumnoId: d.alumnoId,
+          indicadorId: d.indicadorId,
+          valoracion: d.valoracion,
+          estadoRevision: d.estadoRevision,
+          actualizadoEn: d.actualizadoEn
+        };
+      });
+    }
   }
 
   // 7. Cargar Mensajes Familiares consolidados del lote vigente (_M1, _M2, _M3 y legado como Mensaje 1)
   var mensajesTrimestre = [];
-  var mensajesAgrupados = {};
+  var mensajesAgrupados = isCompact ? null : {};
   if (latestBatchId) {
     var rawMensajesTrimestre = (typeof readRows_ === 'function' ? readRows_('EvalMensajes') : []).filter(function (m) {
-      return String(m.cicloEscolar) === ciclo &&
-             evalNormalizeGroup_(m.grupo) === grupo &&
+      return m.batchId === latestBatchId &&
+             (m.estadoConsolidacion === 'consolidado' || !m.estadoConsolidacion) &&
              parseInt(m.trimestre, 10) === t &&
-             m.batchId === latestBatchId &&
-             (m.estadoConsolidacion === 'consolidado' || !m.estadoConsolidacion);
+             String(m.cicloEscolar) === ciclo &&
+             evalNormalizeGroup_(m.grupo) === grupo;
     });
 
     var groupedMsgs = evalGroupMessagesByStudent_(rawMensajesTrimestre);
     for (var sIdMsg in groupedMsgs) {
       var stEntry = groupedMsgs[sIdMsg];
+      if (isCompact) {
+        stEntry.orderedRows.forEach(function (item) {
+          mensajesTrimestre.push({
+            alumnoId: item.row.alumnoId,
+            slot: item.slot,
+            mensaje: item.row.mensaje,
+            templateId: item.row.templateId || '',
+            estadoRevision: item.row.estadoRevision || 'pendiente',
+            actualizadoEn: item.row.actualizadoEn || ''
+          });
+        });
+        continue;
+      }
+
       var m1Row = stEntry.slots[1];
       var m2Row = stEntry.slots[2];
       var m3Row = stEntry.slots[3];
@@ -1390,26 +1449,45 @@ function getTrimesterEvaluationBundle(payload, sessionToken) {
     periodosInstitucionales = null;
   }
 
+  var responseData = isCompact ? {
+    cicloEscolar: ciclo,
+    grupo: grupo,
+    trimestre: t,
+    version: latestVersionNum,
+    versionVigente: latestVersionNum,
+    batchIdVigente: latestBatchId,
+    publicacionVigente: publicacionVigente,
+    config: configTrimestral,
+    periodosInstitucionales: periodosInstitucionales,
+    actividades: actividadesTrimestre,
+    calificaciones: calificacionesTrimestre,
+    desempeno: desempenoTrimestre,
+    mensajes: mensajesTrimestre,
+    bancoRecomendaciones: bancoRecomendaciones,
+    historial: versiones,
+    compact: true
+  } : {
+    cicloEscolar: ciclo,
+    grupo: grupo,
+    trimestre: t,
+    version: latestVersionNum,
+    versionVigente: latestVersionNum,
+    batchIdVigente: latestBatchId,
+    publicacionVigente: publicacionVigente,
+    config: configTrimestral,
+    periodosInstitucionales: periodosInstitucionales,
+    actividades: actividadesTrimestre,
+    calificaciones: calificacionesTrimestre,
+    desempeno: desempenoTrimestre,
+    mensajes: mensajesTrimestre,
+    mensajesAgrupados: mensajesAgrupados,
+    bancoRecomendaciones: bancoRecomendaciones,
+    historial: versiones
+  };
+
   return {
     ok: true,
-    data: {
-      cicloEscolar: ciclo,
-      grupo: grupo,
-      trimestre: t,
-      version: latestVersionNum,
-      versionVigente: latestVersionNum,
-      batchIdVigente: latestBatchId,
-      publicacionVigente: publicacionVigente,
-      config: configTrimestral,
-      periodosInstitucionales: periodosInstitucionales,
-      actividades: actividadesTrimestre,
-      calificaciones: calificacionesTrimestre,
-      desempeno: desempenoTrimestre,
-      mensajes: mensajesTrimestre,
-      mensajesAgrupados: mensajesAgrupados,
-      bancoRecomendaciones: bancoRecomendaciones,
-      historial: versiones
-    }
+    data: responseData
   };
 }
 

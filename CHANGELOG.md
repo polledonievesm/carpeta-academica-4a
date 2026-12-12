@@ -5,6 +5,14 @@ Registro cronológico y acumulativo de etapas, mejoras funcionales, correcciones
 
 ---
 
+## [Etapa 9.2.D.2 — Filtros `batchId`-first y Respuesta Compacta Opcional (`compact: true`)] — 12/12/2026 (`desarrollo-7b2`)
+- **Tipo:** Optimización local de `getTrimesterEvaluationBundle` ([EvaluacionesTrimestrales.gs.txt](file:///c:/Users/Polledo/Documents/GitHub/carpeta-academica-4a/EvaluacionesTrimestrales.gs.txt)) y su consumidor directo `hydrateTrimesterBundleFromServer` ([js/vistas/evaluaciones-trimestrales.js](file:///c:/Users/Polledo/Documents/GitHub/carpeta-academica-4a/js/vistas/evaluaciones-trimestrales.js)). **Sin desplegar en Apps Script**, **sin `git push`**, **sin tocar `Database.gs`, autenticación, Google Sheets ni `v48`**, `CARPETA_PERF_TRACE = 0`.
+- **Optimizaciones aplicadas (1, 3, 4 y 5 del diagnóstico 9.2.D):**
+  - Reordenamiento equivalente de filtros evaluando `batchId === latestBatchId` primero en `EvalConfig`, `EvalActividades`, `EvalCalificaciones`, `EvalDesempeno` y `EvalMensajes` (y `estadoConsolidacion === 'consolidado'` primero en `EvalVersiones`).
+  - Modo opcional `payload.compact === true`: sin el indicador, el contrato y orden de propiedades permanecen 100% idénticos a `v48`; con `compact: true` omite `mensajesAgrupados`, `mensajesPorSlot` y el arreglo duplicado `mensajes` por fila, y proyecta estrictamente los campos consumidos por el cliente (`5` campos en `desempeno`, `16` en `calificaciones`, `6` en `mensajes`).
+  - Frontend (`hydrateTrimesterBundleFromServer`): envía `compact: true` (retrocompatible con `v48`, que lo ignora) y corrige la hidratación por `slot` base-1 (`1..3`) / `slotIndex` base-0 (`0..2`) para soportar alumnos con 1, 2 o 3 mensajes y registros legados sin sufijo.
+- **Validación local (`5/5 PASS` + `20/20` regresión 9.2.C, `0` excepciones JS en Chrome Headless CDP, `0` PII):** paridad exacta de contrato por defecto, paridad 100% de los 11 stores hidratados en navegador real (`v48` completo vs candidato compacto) y benchmark sintético Node/V8 (no representativo de tiempos reales de producción): `6` versiones (`-67.4 %` bytes, `661 → 216 KB`), `30` versiones (`-65.7 %`, `684 → 235 KB`), `100` versiones (`-60.9 %`, `744 → 291 KB`). Pendiente autorización para `9.2.D.3`.
+
 ## [Etapa 9.2.C — Cierre Oficial: Comparación Definitiva v47 vs. v48] — 12/12/2026 (`desarrollo-7b2`)
 - **Tipo:** Cierre documental y analítico (**0 cambios en código funcional**, sin tocar Google Sheets, sin nuevos despliegues, sin `git push`; `CARPETA_PERF_TRACE = 0` confirmado). Modificación exclusivamente documental.
 - **Fuente:** `carpeta-92c-v48-docente-bloque-2c.json` (colector `9.2.C-r5`, `8/8` muestras satisfactorias: `5` T2 + `3` T1; sondas de seguridad `3/3` `PASS`; `0` escrituras, `0` esperas de bloqueo, `0` errores; sin datos personales) frente a `carpeta-92b4-docente-bloque-2c.json` (`v47`) y la línea base oficial 9.2.B.4. JSON originales conservados.
