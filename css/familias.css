@@ -1,5 +1,26 @@
 /* ==========================================================================
+   ARCHIVO: css/familias.css
    MÓDULO: FAMILIAS (DIRECTORIO, ACCESOS, PORTAL FAMILIAR Y REPORTES)
+   PROPÓSITO GENERAL:
+     Estilos institucionales del Directorio Familiar docente y del Portal Familiar
+     moderno (Resumen, Tareas, Calificaciones, Datos familiares y Mi cuenta),
+     incluyendo adaptación multidispositivo para computadora, tableta y celular.
+   FECHA DE CREACIÓN: Fecha de creación no registrada (Código base del proyecto).
+   FECHA DE ÚLTIMA MODIFICACIÓN: 06/12/2026
+   HISTORIAL ACUMULATIVO DE MODIFICACIONES:
+     - Fecha no registrada: Estilos base del directorio y Portal Familiar.
+     - 06/12/2026 (Modificación funcional — Etapa 8): Estilos de Evaluaciones Trimestrales y notificaciones.
+     - 06/12/2026 (Modificación funcional — Etapa 8.3): Consolidación a 5 pestañas, indicador discreto de trimestre y responsividad.
+     - 06/12/2026 (Modificación funcional — Etapa 8.4.B): Reorganización de Calificaciones en 4 apartados internos
+       (navegación lateral >= 900px y cuadrícula 2x2 < 900px), 4 selectores de categoría en Desempeño integral,
+       tarjetas horizontales de mensajes, fichas móviles de Resumen anual sin scroll horizontal, compactación de
+       Datos familiares/Mi cuenta/Resumen/Tareas, fichas de personas autorizadas y badges de estado de carga real.
+     - 06/12/2026 (Modificación funcional — Etapa 8.4.E): Estilos compactos no bloqueantes para estados de carga,
+       actualización en segundo plano y error con reintento (.family-inline-status-banner, .family-eval-refresh-btn).
+     - 06/12/2026 (Modificación funcional — Etapa 8.4.F): Refinamiento visual móvil y multidispositivo del Portal Familiar:
+       corrección definitiva de superposición entre encabezado superior y barra del alumno, calendario semanal de Tareas
+       en 1 fila permanente (Lun–Vie) con filtro desplegable único y tarjetas compactas legibles, y listado compacto cebra
+       de Desempeño integral sin caja de escala ni contadores numéricos, con letra ~15% mayor y valoración alineada a la derecha.
    ========================================================================== */
 /* Directorio familiar */
 .directory-controls{display:grid;grid-template-columns:minmax(240px,1fr) 260px;gap:12px;margin-bottom:14px}.directory-list{display:grid;gap:11px}.directory-card{background:#fff;border:1px solid var(--line);border-radius:15px;padding:15px;box-shadow:var(--shadow);display:grid;grid-template-columns:minmax(260px,1fr) auto;gap:12px 18px;align-items:center}.directory-card-main{display:flex;align-items:center;gap:12px}.directory-card-number{width:42px;height:42px;flex:0 0 42px;border-radius:12px;background:#e7f5f5;color:var(--teal);display:grid;place-items:center;font-size:19px;font-weight:900}.directory-card h3{margin:0 0 4px;font-size:16px}.directory-card p{margin:0 0 4px;color:var(--muted);font-size:13px}.directory-card small{color:var(--muted)}.directory-badges{display:flex;gap:7px;flex-wrap:wrap;justify-content:flex-end}.directory-state{border-radius:999px;padding:6px 9px;font-size:11px;font-weight:800}.directory-state.success{background:#e9f8ef;color:#1b7c4b}.directory-state.warning{background:#fff7da;color:#806100}.directory-state.danger{background:#fff0ef;color:#a32929}.directory-state.muted-state{background:#eef3f6;color:#607484}.directory-actions{grid-column:1/-1;display:flex;gap:7px;flex-wrap:wrap;border-top:1px solid var(--line);padding-top:11px}.directory-report-builder{margin-bottom:14px}.directory-builder-grid{display:grid;grid-template-columns:minmax(260px,1.2fr) minmax(240px,.8fr);gap:22px}.directory-builder-grid h3{margin:12px 0 8px}.directory-check-list{margin-top:10px;max-height:280px;overflow:auto;border:1px solid var(--line);border-radius:11px;padding:8px 12px}.directory-check-list label,.directory-field-checks label{display:flex;align-items:center;gap:8px;margin:7px 0;font-weight:600}.directory-check-list input,.directory-field-checks input{width:auto}.directory-report-preview{margin-top:14px;overflow:auto}.directory-student-banner{background:#eef8f8;border-radius:12px;padding:13px 15px;margin:15px 0;display:grid;gap:3px}.directory-student-banner span{color:var(--teal);font-size:11px;font-weight:900;text-transform:uppercase;letter-spacing:.08em}.directory-student-banner small{color:var(--muted)}.directory-contact{border:1px solid var(--line);border-radius:12px;padding:5px 14px 10px;margin:12px 0}.directory-contact legend{padding:0 7px;color:var(--teal);font-weight:800}.directory-print-table{width:100%;font-size:11px}.directory-print-table th,.directory-print-table td{vertical-align:top}.directory-report-preview h2{margin-top:0}.directory-profile-print{font-size:13px}.directory-profile-print h2{margin-bottom:4px}.directory-profile-print dl{display:grid;grid-template-columns:180px 1fr}.directory-profile-print dt,.directory-profile-print dd{padding:7px;border-bottom:1px solid var(--line);margin:0}.directory-profile-print dt{font-weight:800}
@@ -2620,3 +2641,3305 @@
 #familyPortal .family-mobile-menu {
   display: none !important;
 }
+
+/* ==========================================================================
+   ETAPA 8: EVALUACIONES TRIMESTRALES EN PORTAL FAMILIAR, NOTIFICACIONES Y MULTI-HIJO
+   Última modificación: 06/12/2026
+   ========================================================================== */
+
+/* 1. Acciones del encabezado: Notificaciones + Cerrar sesión */
+.family-header-actions-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.family-notif-trigger {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 5px 11px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.10);
+  color: #ffffff;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease;
+}
+.family-notif-trigger:hover,
+.family-notif-trigger.is-open {
+  background: rgba(255, 255, 255, 0.22);
+  border-color: rgba(255, 255, 255, 0.45);
+}
+.family-notif-badge {
+  position: static;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #ef4444;
+  color: #ffffff;
+  font-size: 10.5px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+}
+
+/* Panel desplegable de notificaciones */
+.family-notif-panel {
+  position: fixed;
+  top: 64px;
+  right: max(16px, calc((100vw - 1120px) / 2));
+  width: min(400px, calc(100vw - 24px));
+  max-height: min(520px, calc(100vh - 96px));
+  background: #ffffff;
+  border: 1px solid #d5e2ea;
+  border-radius: 16px;
+  box-shadow: 0 22px 54px rgba(7, 31, 55, 0.24);
+  z-index: 1050;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.family-notif-panel.hidden-control {
+  display: none !important;
+}
+.family-notif-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 16px;
+  background: #0b315d;
+  color: #ffffff;
+}
+.family-notif-panel-head h4 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 800;
+}
+.family-notif-panel-head span {
+  font-size: 11.5px;
+  color: #b7e4e8;
+}
+.family-notif-close-btn {
+  min-width: 44px;
+  min-height: 44px;
+  border: 0;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+  font-size: 16px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.family-notif-list {
+  padding: 10px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.family-notif-item {
+  width: 100%;
+  text-align: left;
+  padding: 12px 14px;
+  min-height: 44px;
+  border-radius: 12px;
+  border: 1px solid #e2ecf2;
+  background: #f8fbfd;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.family-notif-item.is-unread {
+  background: #eefaf9;
+  border-color: #99e2dc;
+  border-left: 4px solid #0f766e;
+}
+.family-notif-item:hover {
+  border-color: #0f766e;
+  background: #e6f7f6;
+}
+.family-notif-item-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.family-notif-status-pill {
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+.family-notif-status-pill.is-unread {
+  background: #0f766e;
+  color: #ffffff;
+}
+.family-notif-status-pill.is-read {
+  background: #e2e8f0;
+  color: #475569;
+}
+.family-notif-meta-tag {
+  font-size: 11px;
+  font-weight: 700;
+  color: #475569;
+}
+.family-notif-item-title {
+  font-size: 13.5px;
+  color: #07284b;
+  font-weight: 800;
+}
+.family-notif-item-msg {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: #334155;
+}
+.family-notif-item-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  color: #64748b;
+  margin-top: 2px;
+}
+.family-notif-empty {
+  padding: 28px 16px;
+  text-align: center;
+  color: #64748b;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+.family-notif-empty p {
+  margin: 0;
+  font-size: 13px;
+}
+
+/* Selector multi-hijo y punto de disponibilidad en pestaña */
+.family-multi-child-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.family-child-selector {
+  min-height: 36px;
+  max-width: 260px;
+  padding: 4px 10px;
+  border-radius: 9px;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #07284b;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.family-top-tab-eval {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.family-tab-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #10b981;
+  display: inline-block;
+}
+
+/* 2. Indicador compacto del trimestre actual en Inicio */
+.family-eval-home-card {
+  background: #ffffff;
+  border: 1px solid #d5e5ec;
+  border-left: 5px solid #0f766e;
+  border-radius: 16px;
+  padding: 16px 18px;
+  margin: 0 0 16px 0;
+  box-shadow: 0 6px 20px rgba(11, 49, 93, 0.06);
+}
+.family-eval-home-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.family-eval-home-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.family-eval-home-icon {
+  width: 42px;
+  height: 42px;
+  flex: 0 0 42px;
+  border-radius: 12px;
+  background: #e6f7f6;
+  color: #0f766e;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.family-eval-home-icon.is-warn {
+  background: #fef2f2;
+  color: #b91c1c;
+}
+.family-eval-home-eyebrow {
+  display: block;
+  font-size: 12px;
+  font-weight: 700;
+  color: #0f766e;
+  margin-bottom: 2px;
+}
+.family-eval-home-headline {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 800;
+  color: #07284b;
+  line-height: 1.25;
+}
+.family-eval-home-sub {
+  margin: 4px 0 0;
+  font-size: 12.5px;
+  color: #64748b;
+}
+.family-eval-home-cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: 11px;
+  border: 0;
+  background: #0f766e;
+  color: #ffffff;
+  font-size: 13.5px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.family-eval-home-cta:hover {
+  background: #0b5d57;
+}
+.family-eval-home-trimesters-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 14px;
+}
+.family-eval-home-trim-item {
+  text-align: left;
+  padding: 10px 12px;
+  min-height: 44px;
+  border-radius: 12px;
+  border: 1px solid #e2ecf2;
+  background: #f8fbfd;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.family-eval-home-trim-item.is-current {
+  background: #effbfa;
+  border-color: #5eead4;
+}
+.family-eval-home-trim-item:hover {
+  border-color: #0f766e;
+  box-shadow: 0 4px 12px rgba(15, 118, 110, 0.1);
+}
+.family-eval-home-trim-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.family-eval-home-trim-row strong {
+  font-size: 13.5px;
+  color: #07284b;
+}
+.family-eval-home-trim-dates {
+  font-size: 11.5px;
+  color: #475569;
+}
+.family-eval-period-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+.family-eval-period-badge.is-en_curso {
+  background: #dcfce7;
+  color: #166534;
+}
+.family-eval-period-badge.is-finalizado {
+  background: #e2e8f0;
+  color: #334155;
+}
+.family-eval-period-badge.is-proximamente {
+  background: #fef3c7;
+  color: #92400e;
+}
+.family-eval-pub-micro {
+  font-size: 11px;
+  font-weight: 700;
+}
+.family-eval-pub-micro.is-published {
+  color: #0f766e;
+}
+.family-eval-pub-micro.is-pending {
+  color: #64748b;
+}
+
+/* 3. Vista principal de la pestaña Evaluaciones */
+.family-eval-container {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.family-eval-page-header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.family-eval-page-header h2 {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 800;
+  color: #07284b;
+}
+.family-eval-page-header p {
+  margin: 3px 0 0;
+  font-size: 13.5px;
+  color: #475569;
+}
+.family-eval-inline-warn {
+  font-size: 12px;
+  font-weight: 700;
+  color: #b91c1c;
+  background: #fef2f2;
+  padding: 6px 10px;
+  border-radius: 8px;
+}
+
+/* Selector de Trimestres (T1 / T2 / T3) */
+.family-eval-trimester-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.family-eval-trim-tab {
+  min-height: 54px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  border: 1.5px solid #d5e2ea;
+  background: #ffffff;
+  color: #07284b;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 4px;
+  transition: border-color 0.16s ease, background 0.16s ease, box-shadow 0.16s ease;
+}
+.family-eval-trim-tab:hover {
+  border-color: #0f766e;
+}
+.family-eval-trim-tab.active {
+  background: #0b315d;
+  border-color: #0b315d;
+  color: #ffffff;
+  box-shadow: 0 8px 20px rgba(11, 49, 93, 0.18);
+}
+.family-eval-trim-tab-title {
+  font-size: 15px;
+  font-weight: 800;
+}
+.family-eval-trim-tab-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #475569;
+}
+.family-eval-trim-tab.active .family-eval-trim-tab-meta {
+  color: #bfeef0;
+}
+.family-eval-trim-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #94a3b8;
+}
+.family-eval-trim-tab.has-report .family-eval-trim-dot {
+  background: #10b981;
+}
+.family-eval-trim-dot.is-en_curso {
+  background: #22c55e;
+}
+.family-eval-trim-dot.is-proximamente {
+  background: #f59e0b;
+}
+
+/* Estados vacíos, carga y error */
+.family-eval-state-box,
+.family-eval-empty-card {
+  background: #ffffff;
+  border: 1px solid #d5e2ea;
+  border-radius: 18px;
+  padding: 32px 22px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  box-shadow: 0 6px 20px rgba(11, 49, 93, 0.05);
+}
+.family-eval-state-box.is-error {
+  border-color: #fecaca;
+  background: #fffafb;
+}
+.family-eval-state-icon {
+  width: 58px;
+  height: 58px;
+  border-radius: 16px;
+  background: #e6f7f6;
+  color: #0f766e;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.family-eval-state-icon.is-error {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+.family-eval-empty-badges {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.family-eval-empty-card h3,
+.family-eval-state-box h3 {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 800;
+  color: #07284b;
+}
+.family-eval-empty-message {
+  margin: 0;
+  max-width: 560px;
+  font-size: 15px;
+  line-height: 1.5;
+  color: #1e293b;
+  font-weight: 600;
+}
+.family-eval-empty-dates {
+  margin: 0;
+  font-size: 12.5px;
+  color: #64748b;
+}
+.family-eval-quick-links {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: center;
+  margin-top: 6px;
+}
+.family-eval-quick-pill {
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 10px;
+  border: 1px solid #0f766e;
+  background: #eefaf9;
+  color: #0f766e;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.family-eval-spinner {
+  width: 32px;
+  height: 32px;
+  border: 3px solid #cbd5e1;
+  border-top-color: #0f766e;
+  border-radius: 50%;
+  animation: familySpin 0.8s linear infinite;
+}
+
+/* Encabezado del informe publicado */
+.family-eval-report-banner {
+  background: linear-gradient(125deg, #0b315d 0%, #0a4f6e 68%, #0f766e 100%);
+  color: #ffffff;
+  border-radius: 18px;
+  padding: 20px 22px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  box-shadow: 0 12px 30px rgba(11, 49, 93, 0.16);
+}
+.family-eval-banner-pills {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+.family-eval-pub-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 800;
+}
+.family-eval-pub-badge.is-published {
+  background: #dcfce7;
+  color: #166534;
+}
+.family-eval-pub-badge.is-pending {
+  background: #f1f5f9;
+  color: #475569;
+}
+.family-eval-version-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 800;
+  background: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+}
+.family-eval-student-name {
+  margin: 0 0 6px;
+  font-size: 21px;
+  font-weight: 800;
+  color: #ffffff;
+  line-height: 1.2;
+}
+.family-eval-meta-line {
+  margin: 0 0 4px;
+  font-size: 13px;
+  color: #d9eef5;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.family-eval-pub-date {
+  margin: 0;
+  font-size: 12px;
+  color: #b7e3ec;
+}
+.family-btn-download-pdf {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 46px;
+  padding: 0 18px;
+  border-radius: 12px;
+  border: 0;
+  background: #ffffff;
+  color: #0b315d;
+  font-size: 14px;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.18);
+  white-space: nowrap;
+}
+.family-btn-download-pdf:hover:not(:disabled) {
+  background: #f0fdfa;
+  color: #0f766e;
+}
+.family-btn-download-pdf:disabled {
+  opacity: 0.7;
+  cursor: wait;
+}
+
+/* Tarjetas de secciones */
+.family-eval-section-card {
+  background: #ffffff;
+  border: 1px solid #d5e2ea;
+  border-radius: 18px;
+  padding: 18px 20px;
+  box-shadow: 0 6px 18px rgba(11, 49, 93, 0.05);
+}
+.family-eval-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+.family-eval-section-head h3 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 800;
+  color: #07284b;
+}
+.family-eval-section-head p {
+  margin: 3px 0 0;
+  font-size: 12.5px;
+  color: #64748b;
+}
+
+/* Calificaciones por campo + Promedio general */
+.family-eval-grades-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 220px;
+  gap: 14px;
+  align-items: stretch;
+}
+.family-eval-fields-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.family-eval-field-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  border: 1px solid #e2ecf2;
+  border-left: 4px solid #0f766e;
+  background: #f9fcfd;
+}
+.family-eval-field-card.is-high { border-left-color: #16a34a; }
+.family-eval-field-card.is-mid { border-left-color: #0f766e; }
+.family-eval-field-card.is-low { border-left-color: #d97706; }
+.family-eval-field-info {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.family-eval-field-info h4 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: #0f172a;
+  line-height: 1.25;
+}
+.family-eval-grade-number {
+  font-size: 28px;
+  font-weight: 900;
+  color: #0b315d;
+  line-height: 1;
+  flex-shrink: 0;
+}
+.family-eval-average-box {
+  background: linear-gradient(155deg, #eefaf9 0%, #e0f2fe 100%);
+  border: 1.5px solid #5eead4;
+  border-radius: 16px;
+  padding: 18px 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 6px;
+}
+.family-eval-average-label {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #0f766e;
+}
+.family-eval-average-value {
+  font-size: 42px;
+  font-weight: 900;
+  color: #0b315d;
+  line-height: 1;
+}
+.family-eval-average-sub {
+  font-size: 11.5px;
+  color: #475569;
+  font-weight: 600;
+}
+
+/* Desempeño integral (23 indicadores + semáforo accesible) */
+.family-eval-legend {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  margin-bottom: 14px;
+}
+.family-eval-legend-title {
+  font-size: 12px;
+  font-weight: 800;
+  color: #334155;
+  margin-right: 4px;
+}
+.family-eval-level-chip,
+.family-eval-level-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  border: 1px solid transparent;
+}
+.family-eval-level-chip strong,
+.family-eval-level-badge strong {
+  font-weight: 900;
+}
+.level-e {
+  background: #dcfce7;
+  color: #15803d;
+  border-color: #86efac;
+}
+.level-b {
+  background: #fef9c3;
+  color: #a16207;
+  border-color: #fde047;
+}
+.level-r {
+  background: #ffedd5;
+  color: #c2410c;
+  border-color: #fdba74;
+}
+.level-a {
+  background: #fee2e2;
+  color: #b91c1c;
+  border-color: #fca5a5;
+}
+.family-eval-level-badge.is-empty {
+  background: #f1f5f9;
+  color: #64748b;
+  border-color: #cbd5e1;
+}
+.family-eval-indicators-groups {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  align-items: start;
+}
+.family-eval-ind-col {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+.family-eval-ind-group {
+  border: 1px solid #e2ecf2;
+  border-radius: 14px;
+  overflow: hidden;
+  background: #ffffff;
+  height: auto;
+}
+.family-eval-ind-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px;
+  background: #f1f7fa;
+  border-bottom: 1px solid #e2ecf2;
+}
+.family-eval-ind-group-head h4 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 800;
+  color: #07284b;
+}
+.family-eval-ind-group-head span {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #0f766e;
+  white-space: nowrap;
+}
+.family-eval-ind-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.family-eval-ind-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 14px;
+  border-bottom: 1px solid #f1f5f9;
+}
+.family-eval-ind-row:last-child {
+  border-bottom: 0;
+}
+.family-eval-ind-name {
+  font-size: 13px;
+  color: #1e293b;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.family-eval-ind-num {
+  color: #64748b;
+  font-weight: 700;
+  margin-right: 4px;
+}
+
+/* Mensajes familiares */
+.family-eval-messages-list {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.family-eval-message-card {
+  border: 1px solid #dbe7ee;
+  border-top: 3px solid #0f766e;
+  border-radius: 14px;
+  padding: 14px;
+  background: #fafdfe;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.family-eval-message-badge {
+  display: inline-block;
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #0f766e;
+  background: #e6f7f6;
+  padding: 3px 9px;
+  border-radius: 999px;
+}
+.family-eval-message-body {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: #1e293b;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* Leyenda oficial */
+.family-eval-official-disclaimer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: #fffbeb;
+  border: 1px solid #fcd34d;
+  color: #92400e;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+/* Tabla comparativa Resumen del ciclo escolar */
+.family-eval-annual-status {
+  font-size: 12px;
+  font-weight: 800;
+  padding: 4px 10px;
+  border-radius: 999px;
+}
+.family-eval-annual-status.is-complete {
+  background: #dcfce7;
+  color: #166534;
+}
+.family-eval-annual-status.is-partial {
+  background: #f1f5f9;
+  color: #475569;
+}
+.family-eval-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+.family-eval-annual-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13.5px;
+}
+.family-eval-annual-table th,
+.family-eval-annual-table td {
+  padding: 11px 12px;
+  border-bottom: 1px solid #e2ecf2;
+  text-align: center;
+}
+.family-eval-annual-table thead th {
+  background: #f1f7fa;
+  color: #07284b;
+  font-weight: 800;
+  font-size: 12.5px;
+}
+.family-eval-annual-table th:first-child,
+.family-eval-annual-table td.col-field {
+  text-align: left;
+  font-weight: 700;
+  color: #0f172a;
+}
+.family-eval-cell-grade {
+  font-size: 15px;
+  font-weight: 800;
+  color: #0b315d;
+}
+.family-eval-cell-pending {
+  color: #64748b;
+  font-weight: 600;
+}
+.family-eval-cell-pending small {
+  font-size: 11px;
+  font-weight: 600;
+  margin-left: 2px;
+}
+.family-eval-annual-total-row th,
+.family-eval-annual-total-row td {
+  background: #f0fdfa;
+  border-top: 2px solid #99e2dc;
+  border-bottom: 0;
+  font-weight: 800;
+  color: #07284b;
+}
+.family-eval-cycle-avg-pill {
+  display: inline-block;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: #0b315d;
+  color: #ffffff;
+  font-size: 15px;
+  font-weight: 900;
+}
+.family-eval-annual-note {
+  margin: 12px 0 0;
+  font-size: 12.5px;
+  color: #64748b;
+}
+
+/* Adaptación 6 botones en barra inferior móvil */
+@media (max-width: 768px) {
+  .family-bottom-nav-6 .family-bottom-nav-btn {
+    width: 16.666% !important;
+    flex: 0 0 16.666% !important;
+    max-width: 16.666% !important;
+    font-size: 9.5px !important;
+    padding: 4px 1px !important;
+  }
+  .family-bottom-nav-6 .family-bottom-nav-btn span {
+    font-size: 9.5px !important;
+  }
+  .family-notif-trigger {
+    min-height: 32px;
+    padding: 4px 8px;
+    font-size: 11px;
+  }
+  .family-notif-trigger-label {
+    display: none;
+  }
+  .family-eval-home-trimesters-grid,
+  .family-eval-grades-layout,
+  .family-eval-fields-grid,
+  .family-eval-indicators-groups,
+  .family-eval-messages-list {
+    grid-template-columns: 1fr !important;
+  }
+  .family-eval-trimester-tabs {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 6px !important;
+  }
+  .family-eval-trim-tab {
+    padding: 8px 6px !important;
+    align-items: center !important;
+    text-align: center !important;
+  }
+  .family-eval-trim-tab-title {
+    font-size: 13px !important;
+  }
+  .family-eval-trim-tab-meta {
+    font-size: 10.5px !important;
+  }
+  .family-eval-report-banner {
+    padding: 16px !important;
+  }
+  .family-eval-student-name {
+    font-size: 18px !important;
+  }
+  .family-btn-download-pdf {
+    width: 100% !important;
+  }
+  .family-eval-home-cta {
+    width: 100% !important;
+  }
+  .family-eval-ind-row {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+  }
+  /* Tabla comparativa adaptable en celular sin desbordamiento horizontal */
+  .family-eval-annual-table thead {
+    display: none;
+  }
+  .family-eval-annual-table,
+  .family-eval-annual-table tbody,
+  .family-eval-annual-table tfoot,
+  .family-eval-annual-table tr,
+  .family-eval-annual-table td,
+  .family-eval-annual-table th {
+    display: block;
+    width: 100%;
+    box-sizing: border-box;
+  }
+  .family-eval-annual-table tr {
+    border: 1px solid #dbe7ee;
+    border-radius: 12px;
+    margin-bottom: 10px;
+    padding: 8px 12px;
+    background: #ffffff;
+  }
+  .family-eval-annual-table td,
+  .family-eval-annual-table tfoot th {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 6px 0;
+    border-bottom: 1px solid #f1f5f9;
+    text-align: right;
+  }
+  .family-eval-annual-table td::before {
+    content: attr(data-label);
+    font-size: 12px;
+    font-weight: 700;
+    color: #64748b;
+    text-align: left;
+  }
+  .family-eval-annual-table td.col-field {
+    display: block;
+    text-align: left;
+    font-size: 14px;
+    color: #07284b;
+    padding-bottom: 8px;
+    border-bottom: 1px solid #dbe7ee;
+  }
+  .family-eval-annual-table td.col-field::before {
+    display: none;
+  }
+  .family-eval-annual-table td:last-child {
+    border-bottom: 0;
+  }
+  .family-eval-annual-total-row {
+    background: #f0fdfa !important;
+    border-color: #99e2dc !important;
+  }
+  .family-eval-annual-total-row th {
+    background: transparent;
+    border: 0;
+    border-bottom: 1px solid #99e2dc;
+    text-align: left;
+  }
+}
+
+@media (max-width: 1060px) and (min-width: 769px) {
+  .family-student-label-group {
+    white-space: nowrap;
+    flex-shrink: 1;
+    min-width: 0;
+  }
+  .family-student-label-group .student-name {
+    font-size: 13px !important;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .family-student-label-group .group-pill {
+    white-space: nowrap;
+    font-size: 12px !important;
+  }
+  .family-top-tabs-desktop {
+    gap: 4px !important;
+  }
+  .family-top-tab-btn {
+    padding: 6px 10px !important;
+    font-size: 12.5px !important;
+    white-space: nowrap !important;
+  }
+}
+
+@media (max-width: 960px) and (min-width: 769px) {
+  .family-eval-grades-layout {
+    grid-template-columns: 1fr !important;
+  }
+  .family-eval-messages-list {
+    grid-template-columns: 1fr !important;
+  }
+}
+
+/* ============================================================================
+   ETAPA 8.3 — CONSOLIDACIÓN VISUAL Y DISEÑO ADAPTATIVO DEL PORTAL FAMILIAR
+   Principio permanente: reorganizar sin perder información ni generar
+   desbordamiento horizontal, respetando controles táctiles >= 44px.
+   ============================================================================ */
+
+#familyPortal,
+#familyPortal .family-main {
+  max-width: 100%;
+  overflow-x: clip;
+  box-sizing: border-box;
+}
+.family-student-label-group .group-pill {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+/* Fila de periodo + indicador discreto de trimestre actual en Resumen */
+.family-period-selector-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.family-period-selector-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.family-trimester-discreet-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  border: 1px solid #99e2dc;
+  background: #f0fdfa;
+  color: #0f766e;
+  font-size: 12.5px;
+  font-weight: 800;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+.family-trimester-discreet-pill:hover {
+  background: #ccfbf1;
+  border-color: #5eead4;
+}
+.family-trimester-discreet-pill.is-pending,
+.family-trimester-discreet-pill.is-loading {
+  border-color: #cbd5e1;
+  background: #f8fafc;
+  color: #475569;
+  cursor: default;
+}
+.family-trimester-discreet-pill.is-warn {
+  border-color: #fcd34d;
+  background: #fffbeb;
+  color: #92400e;
+}
+
+/* Aviso discreto cuando el calendario institucional aún no tiene fechas */
+.family-eval-calendar-notice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #475569;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* Estados completos de Asistencia, Participación y Avance en Resumen */
+.family-metric-pill.amber {
+  background: #fef3c7;
+  color: #b45309;
+}
+.family-metric-pill.red {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+.family-metric-pill.neutral {
+  background: #f1f5f9;
+  color: #475569;
+}
+.family-status-pill-small.neutral {
+  background: #f1f5f9;
+  color: #64748b;
+}
+
+/* Actividades escolares del día en Resumen */
+.family-daily-activities-box {
+  background: #ffffff;
+  border: 1px solid #d5e2ea;
+  border-radius: 16px;
+  padding: 14px 16px;
+  margin: 14px 0 18px;
+}
+.family-daily-activities-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.family-daily-activities-head h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 800;
+  color: #07284b;
+}
+.family-daily-activities-head span {
+  font-size: 12px;
+  font-weight: 700;
+  color: #0f766e;
+  background: #eefaf9;
+  padding: 3px 10px;
+  border-radius: 999px;
+}
+.family-daily-activities-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 10px;
+}
+.family-daily-activity-item {
+  border: 1px solid #e2ecf2;
+  border-left: 3px solid #0f766e;
+  border-radius: 12px;
+  padding: 10px 12px;
+  background: #fafdfe;
+}
+.family-daily-activity-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.family-daily-activity-top strong {
+  font-size: 13.5px;
+  color: #0f172a;
+}
+.family-daily-activity-time {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #64748b;
+}
+.family-daily-activity-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+.family-daily-activity-note {
+  font-size: 12.5px;
+  color: #475569;
+}
+
+/* Estados completos de tareas (5 estados: entregada, tarde, incompleta, pendiente, no entregada) */
+.family-task-card-row.border-tarde {
+  border-left-color: #0284c7;
+}
+.family-task-card-row.border-no-entregada {
+  border-left-color: #dc2626;
+}
+.family-task-square-badge.is-entregada {
+  background: #dcfce7;
+  color: #166534;
+}
+.family-task-square-badge.is-tarde {
+  background: #e0f2fe;
+  color: #0369a1;
+}
+.family-task-square-badge.is-incompleta {
+  background: #ffedd5;
+  color: #c2410c;
+}
+.family-task-square-badge.is-pendiente {
+  background: #fef3c7;
+  color: #92400e;
+}
+.family-task-square-badge.is-no-entregada {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+.family-task-status-badge.tarde {
+  background: #e0f2fe;
+  color: #0369a1;
+}
+.family-task-status-badge.no-entregada {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+.family-task-extra-meta {
+  font-size: 12px;
+  color: #64748b;
+}
+
+/* Reporte semanal adaptable */
+.family-report-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+.family-report-att-cell {
+  font-weight: 700;
+}
+.family-report-att-cell.is-green { color: #166534; }
+.family-report-att-cell.is-amber { color: #b45309; }
+.family-report-att-cell.is-blue { color: #0369a1; }
+.family-report-att-cell.is-red { color: #b91c1c; }
+.family-report-att-cell.is-neutral { color: #64748b; }
+.family-report-att-totals {
+  margin: 8px 0 16px;
+  font-size: 12px;
+  color: #475569;
+  line-height: 1.5;
+}
+.family-report-signatures {
+  display: flex;
+  justify-content: space-around;
+  gap: 20px;
+  flex-wrap: wrap;
+  margin-top: 32px;
+  padding-top: 14px;
+  text-align: center;
+  font-size: 11.5px;
+  color: #475569;
+}
+.family-report-sign-line {
+  border-top: 1px solid #94a3b8;
+  width: 220px;
+  max-width: 100%;
+  padding-top: 4px;
+}
+
+/* Navegación móvil consolidada a 5 pestañas principales (controles táctiles >= 44px) */
+.family-bottom-nav-5 {
+  display: flex;
+  width: 100%;
+}
+.family-bottom-nav-5 .family-bottom-nav-btn {
+  position: relative;
+  width: 20% !important;
+  flex: 0 0 20% !important;
+  max-width: 20% !important;
+  min-height: 52px;
+  padding: 6px 2px !important;
+  font-size: 10.5px !important;
+  gap: 3px;
+}
+.family-bottom-nav-5 .family-bottom-nav-btn span {
+  font-size: 10.5px !important;
+  line-height: 1.1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+.family-bottom-nav-dot {
+  position: absolute;
+  top: 7px;
+  right: calc(50% - 14px);
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #10b981;
+  border: 1.5px solid #ffffff;
+}
+
+/* Tableta vertical y horizontal (768px - 1024px) */
+@media (max-width: 1024px) and (min-width: 769px) {
+  .family-summary-4grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+  .family-academic-fields-4grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+  .family-top-tab-btn,
+  .family-btn-toggle-period,
+  .family-filter-tag-btn,
+  .family-scope-pill-btn,
+  .family-eval-trim-tab {
+    min-height: 44px;
+  }
+}
+
+/* Celular vertical y pantallas angostas (<= 768px) */
+@media (max-width: 768px) {
+  .family-period-selector-row {
+    align-items: stretch;
+  }
+  .family-period-selector-left {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .family-btn-toggle-period,
+  .family-trimester-discreet-pill,
+  .family-filter-tag-btn,
+  .family-scope-pill-btn,
+  .family-task-day-btn,
+  .family-date-arrow-btn,
+  .family-date-mobile-cal-btn,
+  .family-notif-trigger {
+    min-height: 44px !important;
+  }
+  .family-filter-pills-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .family-tasks-controls-bar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+  .family-scope-segmented {
+    width: 100%;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .family-task-card-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+  .family-task-right-status {
+    align-items: flex-start;
+  }
+  .family-report-sheet {
+    padding: 16px 12px !important;
+  }
+  .family-report-metadata-grid {
+    grid-template-columns: 1fr !important;
+    gap: 6px !important;
+  }
+  .family-report-actions-bar {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .family-report-actions-bar button {
+    flex: 1 1 140px;
+    min-height: 44px;
+  }
+}
+
+/* Celular horizontal (p. ej. 844x390): evitar encabezados invasivos y mantener controles accesibles */
+@media (max-height: 460px) and (max-width: 920px) {
+  #familyPortal .family-header {
+    min-height: 48px !important;
+    padding: 6px 12px !important;
+  }
+  .family-header-last-access {
+    display: none !important;
+  }
+  .family-student-nav-topbar {
+    padding: 6px 12px !important;
+  }
+  .family-bottom-nav-5 .family-bottom-nav-btn {
+    min-height: 44px !important;
+    padding: 4px 2px !important;
+  }
+  .family-eval-report-banner {
+    padding: 12px 14px !important;
+  }
+}
+
+/* ==========================================================================
+   ETAPA 8.4.B — REORGANIZACIÓN VISUAL Y ADAPTACIÓN MULTIDISPOSITIVO
+   DEL PORTAL FAMILIAR (06/12/2026)
+   ========================================================================== */
+
+/* 1. Prevención global de desbordamiento horizontal en Portal Familiar */
+#familyPortal,
+#familyPortal .family-modern-main,
+#familyPortal .family-view,
+.family-eval-container,
+.family-eval-shell-layout,
+.family-eval-subcontent {
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+/* 2. Encabezado compacto y selector de trimestres en Calificaciones */
+.family-eval-container {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.family-eval-page-header.is-compact {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 14px;
+  flex-wrap: wrap;
+  margin-bottom: 0;
+}
+
+.family-eval-page-header.is-compact h2 {
+  margin: 0;
+  font-size: 20px;
+  line-height: 1.2;
+}
+
+.family-eval-page-header.is-compact p {
+  margin: 2px 0 0;
+  font-size: 13px;
+}
+
+.family-eval-trimester-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+
+.family-eval-trim-tab {
+  padding: 7px 12px !important;
+  min-height: 44px;
+  gap: 2px;
+}
+
+.family-eval-trim-tab-title {
+  font-size: 13.5px;
+}
+
+.family-eval-trim-tab-meta {
+  font-size: 11.5px;
+}
+
+/* 3. Shell maestro-detalle de 4 apartados internos en Calificaciones */
+.family-eval-shell-layout {
+  display: grid;
+  grid-template-columns: 236px minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+
+.family-eval-subnav {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  background: #ffffff;
+  border: 1px solid var(--fam-border, #dce6ef);
+  border-radius: 14px;
+  padding: 8px;
+  box-shadow: var(--fam-shadow, 0 2px 10px rgba(7, 40, 75, 0.05));
+}
+
+.family-eval-subnav-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 11px;
+  min-height: 46px;
+  border-radius: 10px;
+  border: 1.5px solid transparent;
+  background: transparent;
+  color: #1e293b;
+  text-align: left;
+  cursor: pointer;
+  font-family: inherit;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+  box-sizing: border-box;
+}
+
+.family-eval-subnav-btn:hover {
+  background: #f1f7f9;
+  border-color: #d6e6ec;
+}
+
+.family-eval-subnav-btn.active {
+  background: #eefaf9;
+  border-color: #0f766e;
+  color: #07284b;
+  box-shadow: 0 2px 8px rgba(15, 118, 110, 0.10);
+}
+
+.family-eval-subnav-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  background: #f1f5f9;
+  color: #0f766e;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.family-eval-subnav-btn.active .family-eval-subnav-icon {
+  background: #0f766e;
+  color: #ffffff;
+}
+
+.family-eval-subnav-texts {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.family-eval-subnav-title {
+  font-size: 13.5px;
+  font-weight: 700;
+  line-height: 1.2;
+  color: inherit;
+}
+
+.family-eval-subnav-meta {
+  font-size: 11px;
+  color: #64748b;
+  line-height: 1.2;
+}
+
+.family-eval-subcontent,
+.family-eval-subpanel {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* 4. Encabezado compacto del informe publicado (sin datos duplicados) */
+.family-eval-report-banner.is-compact {
+  padding: 12px 16px;
+  gap: 12px;
+  margin: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  border-radius: 14px;
+}
+
+.family-eval-report-banner.is-compact .family-eval-banner-pills {
+  margin-bottom: 5px;
+  gap: 6px;
+}
+
+.family-eval-report-banner.is-compact .family-eval-pub-date {
+  margin: 0;
+  font-size: 13px;
+}
+
+.family-eval-synth-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  color: #1d4ed8;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.family-eval-section-card {
+  padding: 14px 16px !important;
+  margin: 0 !important;
+  border-radius: 14px;
+}
+
+.family-eval-section-head {
+  margin-bottom: 10px !important;
+}
+
+.family-eval-section-head h3 {
+  font-size: 16px !important;
+  margin: 0 0 2px !important;
+}
+
+.family-eval-section-head p {
+  font-size: 12.5px !important;
+  margin: 0 !important;
+}
+
+/* Apartado 1: Calificaciones — 2 columnas equilibradas + promedio destacado */
+.family-eval-grades-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 210px;
+  gap: 12px;
+  align-items: stretch;
+}
+
+.family-eval-fields-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.family-eval-field-card {
+  padding: 11px 13px !important;
+  gap: 10px;
+}
+
+.family-eval-average-box {
+  padding: 14px 12px !important;
+  justify-content: center;
+}
+
+/* Apartado 2: Desempeño integral — 4 selectores internos de categoría */
+.family-eval-legend {
+  padding: 7px 11px !important;
+  margin-bottom: 10px !important;
+  gap: 6px 10px !important;
+}
+
+.family-eval-ind-cats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.family-eval-ind-cat-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 8px 10px;
+  min-height: 44px;
+  border-radius: 10px;
+  border: 1.5px solid #d7e3ec;
+  background: #f8fbfd;
+  color: #1e293b;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  box-sizing: border-box;
+}
+
+.family-eval-ind-cat-btn:hover {
+  border-color: #0f766e;
+  background: #f0fdfa;
+}
+
+.family-eval-ind-cat-btn.active {
+  background: #0b315d;
+  border-color: #0b315d;
+  color: #ffffff;
+}
+
+.family-eval-ind-cat-name {
+  line-height: 1.2;
+}
+
+.family-eval-ind-cat-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: rgba(15, 118, 110, 0.12);
+  color: #0f766e;
+  font-size: 11.5px;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.family-eval-ind-cat-btn.active .family-eval-ind-cat-count {
+  background: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+}
+
+.family-eval-ind-group.is-single-active {
+  margin: 0;
+  border: 1px solid #e2ebf2;
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.family-eval-ind-group.is-single-active .family-eval-ind-row {
+  padding: 7px 12px;
+}
+
+/* Apartado 3: Mensajes del docente — 3 tarjetas horizontales en escritorio */
+.family-eval-messages-list.is-horizontal-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.family-eval-messages-list.is-horizontal-3 .family-eval-message-card {
+  display: flex;
+  flex-direction: column;
+  padding: 12px 14px;
+  height: 100%;
+  box-sizing: border-box;
+}
+
+.family-eval-messages-list.is-horizontal-3 .family-eval-message-body {
+  white-space: pre-line;
+  margin: 6px 0 0;
+  line-height: 1.48;
+  font-size: 13.5px;
+}
+
+/* Apartado 4 & Tarjeta compacta para trimestres sin publicación */
+.family-eval-empty-card.is-compact {
+  padding: 16px 20px !important;
+  text-align: left !important;
+  align-items: flex-start !important;
+  gap: 8px !important;
+  margin: 0 !important;
+  min-height: 0 !important;
+}
+
+.family-eval-empty-compact-top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+}
+
+.family-eval-state-icon.is-compact {
+  width: 42px !important;
+  height: 42px !important;
+  min-width: 42px;
+  border-radius: 11px;
+  margin: 0 !important;
+}
+
+.family-eval-empty-compact-head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.family-eval-empty-compact-head h3 {
+  margin: 0 !important;
+  font-size: 17px !important;
+}
+
+.family-eval-empty-card.is-compact .family-eval-empty-badges {
+  justify-content: flex-start !important;
+  margin: 0 !important;
+}
+
+.family-eval-empty-card.is-compact .family-eval-empty-message {
+  margin: 2px 0 0 !important;
+  font-size: 14px !important;
+  max-width: none !important;
+  text-align: left !important;
+}
+
+.family-eval-empty-card.is-compact .family-eval-empty-dates {
+  margin: 0 !important;
+  font-size: 12.5px !important;
+}
+
+.family-eval-empty-card.is-compact .family-eval-quick-links {
+  justify-content: flex-start !important;
+  margin-top: 4px !important;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.family-eval-quick-pill.is-secondary {
+  background: #f1f5f9 !important;
+  color: #0b315d !important;
+  border: 1px solid #cbd5e1 !important;
+}
+
+.family-eval-official-disclaimer {
+  padding: 9px 13px !important;
+  font-size: 12.5px !important;
+  margin: 0 !important;
+}
+
+/* 5. Compactación de Datos familiares y Mi cuenta (Secciones 19 y 20) */
+.family-section-title-wrap {
+  max-width: 1280px;
+  margin: 0 auto 10px !important;
+}
+
+.family-section-main-title {
+  font-size: 20px !important;
+  margin: 0 0 2px !important;
+}
+
+.family-section-subtitle {
+  font-size: 13px !important;
+  margin: 0 !important;
+}
+
+.family-profile-load-banner {
+  max-width: 1280px;
+  margin: 0 auto 10px !important;
+  padding: 9px 14px !important;
+  background: #f0fdfa !important;
+  border-color: #0d9488 !important;
+  color: #0f766e !important;
+}
+
+.family-profile-error-banner {
+  max-width: 1280px;
+  margin: 0 auto 10px !important;
+  padding: 9px 14px !important;
+  background: #fef2f2 !important;
+  border-color: #ef4444 !important;
+  color: #b91c1c !important;
+}
+
+.family-status-badge-mini.loading {
+  background: #e0f2fe !important;
+  color: #0369a1 !important;
+}
+
+.family-status-badge-mini.warn {
+  background: #fef3c7 !important;
+  color: #92400e !important;
+}
+
+@media (min-width: 900px) {
+  .family-master-detail-layout {
+    grid-template-columns: 268px minmax(0, 1fr) !important;
+    gap: 16px !important;
+  }
+  .family-master-nav {
+    width: 268px !important;
+    max-width: 268px !important;
+    min-width: 268px !important;
+    gap: 6px !important;
+  }
+  .family-master-title {
+    font-size: 13.5px !important;
+    white-space: normal !important;
+  }
+  .family-master-nav-item {
+    min-height: 50px !important;
+    padding: 8px 12px !important;
+    gap: 10px !important;
+  }
+  .family-master-icon-wrap {
+    width: 34px !important;
+    height: 34px !important;
+  }
+  .family-detail-panel {
+    padding: 16px 20px !important;
+    min-height: 0 !important;
+  }
+  .family-detail-head {
+    padding-bottom: 12px !important;
+    margin-bottom: 12px !important;
+  }
+  .family-detail-view-grid {
+    gap: 10px !important;
+  }
+  .family-detail-item {
+    padding: 9px 12px !important;
+  }
+}
+
+/* Agrupación de cada persona autorizada en ficha independiente */
+.family-auth-persons-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.family-auth-persons-grid.is-mobile {
+  grid-template-columns: 1fr;
+  gap: 10px;
+}
+
+.family-auth-person-card {
+  background: #f8fbfd;
+  border: 1px solid #dde7f0;
+  border-radius: 12px;
+  padding: 11px 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.family-auth-person-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 800;
+  color: #0b315d;
+  padding-bottom: 6px;
+  border-bottom: 1px solid #e2ecf4;
+}
+
+.family-auth-person-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.family-mob-acc-header {
+  min-height: 54px !important;
+  height: auto !important;
+  padding: 9px 14px !important;
+}
+
+/* 6. Coherencia visual y compactación de Resumen y Tareas (Secciones 21 y 22) */
+.family-summary-main-heading {
+  font-size: 19px !important;
+  margin: 10px 0 10px !important;
+}
+
+.family-summary-4grid {
+  gap: 10px !important;
+  margin-bottom: 12px !important;
+}
+
+.family-summary-card {
+  padding: 12px 14px !important;
+}
+
+.family-academic-section-wrap {
+  margin-top: 10px !important;
+  margin-bottom: 12px !important;
+}
+
+.family-academic-fields-4grid {
+  gap: 10px !important;
+}
+
+.family-field-card-box {
+  padding: 11px 13px !important;
+}
+
+.family-observations-card-full {
+  padding: 12px 16px !important;
+  margin-top: 10px !important;
+}
+
+.family-tasks-top-header {
+  margin: 8px 0 8px !important;
+}
+
+.family-tasks-headline h2 {
+  font-size: 19px !important;
+}
+
+.family-tasks-controls-bar {
+  margin-bottom: 10px !important;
+  gap: 8px !important;
+}
+
+.family-task-horizontal-list {
+  gap: 8px !important;
+}
+
+.family-task-card-row {
+  padding: 11px 14px !important;
+}
+
+/* 7. Adaptación Tableta (<= 1100px y Tableta vertical 768x1024) */
+@media (max-width: 1100px) {
+  .family-eval-grades-layout {
+    grid-template-columns: 1fr;
+  }
+  .family-eval-average-box {
+    flex-direction: row !important;
+    justify-content: space-between;
+    align-items: center;
+    padding: 11px 16px !important;
+    gap: 10px;
+  }
+  .family-eval-ind-cats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .family-eval-messages-list.is-horizontal-3 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* Tableta vertical y Celular (< 900px): 4 apartados en cuadrícula compacta 2x2 arriba */
+@media (max-width: 899px) {
+  #familyEvaluaciones {
+    padding-bottom: 92px !important;
+  }
+  .family-eval-shell-layout {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    width: 100%;
+  }
+  .family-eval-subnav {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 7px;
+    padding: 7px;
+    width: 100%;
+    box-sizing: border-box;
+  }
+  .family-eval-subcontent {
+    width: 100%;
+  }
+  .family-eval-fields-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+  .family-eval-subnav-btn {
+    padding: 8px 9px;
+    min-height: 48px;
+    gap: 8px;
+  }
+  .family-eval-subnav-icon {
+    width: 28px;
+    height: 28px;
+  }
+  .family-eval-subnav-title {
+    font-size: 12.5px;
+  }
+  .family-eval-subnav-meta {
+    font-size: 10.5px;
+  }
+  .family-auth-persons-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* 8. Adaptación Celular (<= 767px): vertical limpio, fichas en Resumen anual y 0 scroll horizontal */
+@media (max-width: 767px) {
+  .family-eval-trimester-tabs {
+    gap: 6px;
+  }
+  .family-eval-trim-tab {
+    padding: 7px 6px !important;
+    min-height: 44px;
+  }
+  .family-eval-trim-tab-title {
+    font-size: 12.5px;
+  }
+  .family-eval-fields-grid {
+    grid-template-columns: 1fr !important;
+  }
+  .family-eval-average-box {
+    order: -1;
+    flex-direction: row !important;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .family-eval-messages-list.is-horizontal-3 {
+    grid-template-columns: 1fr !important;
+  }
+  .family-eval-ind-cats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .family-eval-ind-cat-btn {
+    padding: 8px 8px;
+    font-size: 12px;
+    min-height: 46px;
+  }
+  .family-eval-report-banner.is-compact {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .family-eval-banner-actions,
+  .family-btn-download-pdf {
+    width: 100%;
+    justify-content: center;
+    min-height: 44px;
+  }
+
+  /* Transformación de tabla Resumen anual a fichas por campo formativo (0 scroll horizontal) */
+  .family-eval-table-wrap {
+    overflow-x: visible !important;
+  }
+  .family-eval-annual-table,
+  .family-eval-annual-table tbody,
+  .family-eval-annual-table tfoot {
+    display: block;
+    width: 100%;
+  }
+  .family-eval-annual-table thead {
+    display: none;
+  }
+  .family-eval-annual-table tbody tr,
+  .family-eval-annual-table tfoot tr {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    background: #f8fbfd;
+    border: 1px solid #dde7f0;
+    border-radius: 11px;
+    padding: 10px 12px;
+    margin-bottom: 8px;
+  }
+  .family-eval-annual-table tfoot tr.family-eval-annual-total-row {
+    background: #eefaf9;
+    border-color: #99f6e4;
+    margin-bottom: 0;
+  }
+  .family-eval-annual-table tbody td,
+  .family-eval-annual-table tfoot th,
+  .family-eval-annual-table tfoot td {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 4px 0 !important;
+    border: none !important;
+    border-bottom: 1px dashed #e2e8f0 !important;
+    text-align: right !important;
+    font-size: 13px;
+  }
+  .family-eval-annual-table tbody td:last-child,
+  .family-eval-annual-table tfoot td:last-child {
+    border-bottom: none !important;
+  }
+  .family-eval-annual-table tbody td.col-field,
+  .family-eval-annual-table tfoot th {
+    justify-content: flex-start;
+    text-align: left !important;
+    font-size: 14px;
+    font-weight: 800;
+    color: #0b315d;
+    padding-bottom: 6px !important;
+    border-bottom: 1px solid #cbd5e1 !important;
+  }
+  .family-eval-annual-table tbody td:not(.col-field)::before,
+  .family-eval-annual-table tfoot td::before {
+    content: attr(data-label);
+    font-weight: 600;
+    color: #475569;
+    font-size: 12px;
+    text-align: left;
+  }
+}
+
+/* Celular horizontal (844x390): mantener distribución fluida sin barras invasivas */
+@media (max-height: 460px) and (max-width: 920px) {
+  .family-eval-shell-layout {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .family-eval-subnav {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+    padding: 6px;
+  }
+  .family-eval-subnav-meta {
+    display: none;
+  }
+  .family-eval-subnav-btn {
+    min-height: 44px;
+    padding: 6px 8px;
+  }
+}
+
+/* ==========================================================================
+   ETAPA 8.4.E — ESTADOS NO BLOQUEANTES DE CARGA, ACTUALIZACIÓN Y ERROR
+   ========================================================================== */
+.family-inline-status-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  margin: 8px 0 10px;
+  font-size: 13px;
+  line-height: 1.4;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #1e293b;
+  flex-wrap: wrap;
+}
+
+.family-inline-status-banner strong {
+  display: block;
+  font-size: 13.5px;
+  color: #0b315d;
+}
+
+.family-inline-status-banner p {
+  margin: 2px 0 0;
+  font-size: 12.5px;
+  color: #475569;
+}
+
+.family-inline-status-banner.is-loading,
+.family-inline-status-banner.is-updating {
+  background: #f0fdfa;
+  border-color: #99f6e4;
+  color: #0f766e;
+}
+
+.family-inline-status-banner.is-updating {
+  padding: 7px 12px;
+  font-weight: 600;
+}
+
+.family-inline-status-banner.is-error {
+  background: #fef2f2;
+  border-color: #fecaca;
+  color: #b91c1c;
+  justify-content: space-between;
+}
+
+.family-inline-status-banner.is-error strong {
+  color: #991b1b;
+}
+
+.family-inline-spinner {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2px solid rgba(15, 118, 110, 0.22);
+  border-top-color: #0f766e;
+  animation: famInlineSpin 0.8s linear infinite;
+  flex-shrink: 0;
+}
+
+@keyframes famInlineSpin {
+  to { transform: rotate(360deg); }
+}
+
+.family-eval-header-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.family-eval-updating-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #e0f2fe;
+  color: #0369a1;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.family-eval-refresh-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px;
+  min-height: 36px;
+  border-radius: 9px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #0b315d;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.family-eval-refresh-btn:hover:not(:disabled) {
+  background: #f0fdfa;
+  border-color: #0f766e;
+  color: #0f766e;
+}
+
+.family-eval-refresh-btn:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.family-notif-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.family-notif-refresh-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  border: 1px solid #dbe4ee;
+  background: #ffffff;
+  color: #0b315d;
+  cursor: pointer;
+}
+
+.family-notif-refresh-btn:hover:not(:disabled) {
+  background: #f0fdfa;
+  color: #0f766e;
+  border-color: #0f766e;
+}
+
+@media (max-width: 899px) {
+  .family-eval-refresh-btn {
+    min-height: 44px;
+    padding: 8px 12px;
+  }
+}
+
+/* ==========================================================================
+   ETAPA 8.4.F — REFINAMIENTO VISUAL DEL PORTAL FAMILIAR (06/12/2026)
+   Principio rector: menos espacios vacíos, letras más grandes y mayor
+   cantidad de información visible en una sola pantalla (360px a 1920px).
+   ========================================================================== */
+
+/* --------------------------------------------------------------------------
+   1. ENCABEZADO GENERAL Y BARRA DEL ALUMNO (CERO SUPERPOSICIÓN)
+   -------------------------------------------------------------------------- */
+.family-portal .family-header {
+  height: 56px !important;
+  min-height: 56px !important;
+  padding: 0 max(16px, calc((100vw - 1180px) / 2)) !important;
+}
+
+.family-portal .family-student-nav-topbar {
+  top: 56px !important;
+  height: 46px !important;
+}
+
+@media (max-width: 768px) {
+  .family-portal .family-header {
+    position: sticky !important;
+    top: 0 !important;
+    z-index: 100 !important;
+    height: auto !important;
+    min-height: 52px !important;
+    padding: 6px 12px !important;
+    gap: 8px !important;
+    align-items: center !important;
+  }
+
+  .family-header-brand-wrap {
+    gap: 8px !important;
+    min-width: 0 !important;
+    flex: 1 1 auto !important;
+  }
+
+  .family-header-brand-wrap img {
+    width: 30px !important;
+    height: 30px !important;
+    padding: 2px !important;
+  }
+
+  .family-header-app-title {
+    font-size: 14.5px !important;
+    line-height: 1.15 !important;
+  }
+
+  .family-header-actions {
+    gap: 2px !important;
+    flex-shrink: 0 !important;
+    max-width: 58% !important;
+  }
+
+  .family-header-actions-row {
+    gap: 5px !important;
+  }
+
+  .family-notif-trigger {
+    min-height: 34px !important;
+    padding: 4px 8px !important;
+    font-size: 12px !important;
+  }
+
+  .family-logout-btn {
+    min-height: 34px !important;
+    padding: 4px 9px !important;
+    font-size: 11.5px !important;
+    gap: 4px !important;
+  }
+
+  .family-header-last-access {
+    font-size: 10px !important;
+    line-height: 1.15 !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    max-width: 195px !important;
+  }
+
+  /* Barra del alumno: fluye siempre inmediatamente debajo del encabezado sin ocultarse nunca */
+  .family-portal .family-student-nav-topbar {
+    position: relative !important;
+    top: auto !important;
+    z-index: 90 !important;
+    height: auto !important;
+    min-height: 40px !important;
+    padding: 6px 0 !important;
+  }
+
+  .family-student-nav-inner {
+    width: calc(100% - 24px) !important;
+  }
+
+  .family-student-label-group {
+    font-size: 14px !important;
+    line-height: 1.25 !important;
+    gap: 6px !important;
+    min-width: 0 !important;
+  }
+
+  .family-main {
+    width: calc(100% - 20px) !important;
+    padding: 10px 0 88px !important;
+  }
+}
+
+@media (max-width: 380px) {
+  .family-header-app-title {
+    font-size: 13.5px !important;
+  }
+
+  .family-notif-trigger-label {
+    display: none !important;
+  }
+
+  .family-logout-btn {
+    padding: 4px 7px !important;
+    font-size: 11px !important;
+  }
+
+  .family-header-last-access {
+    max-width: 165px !important;
+    font-size: 9.5px !important;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   2. PESTAÑA TAREAS — CALENDARIO SEMANAL PERMANENTE 1 FILA + SELECT ÚNICO
+   -------------------------------------------------------------------------- */
+.family-tasks-week-strip {
+  background: #ffffff;
+  border: 1px solid #dbe4ee;
+  border-radius: 14px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04);
+}
+
+.family-tasks-week-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.family-tasks-week-arrow {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+  border-radius: 10px;
+  border: 1px solid #dbe4ee;
+  background: #f8fafc;
+  color: #0b315d;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.family-tasks-week-arrow:hover:not(:disabled) {
+  background: #f0fdfa;
+  border-color: #0f766e;
+  color: #0f766e;
+}
+
+.family-tasks-week-arrow:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+
+.family-tasks-week-title-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  min-width: 0;
+  flex: 1 1 auto;
+  text-align: center;
+}
+
+.family-tasks-week-label {
+  font-size: 14px;
+  font-weight: 700;
+  color: #0b315d;
+  line-height: 1.25;
+}
+
+.family-tasks-week-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 10px;
+  min-height: 30px;
+  border-radius: 999px;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #0f766e;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.family-tasks-week-toggle-btn:hover {
+  background: #f0fdfa;
+  border-color: #0f766e;
+}
+
+.family-tasks-week-toggle-btn.is-active {
+  background: #0f766e;
+  border-color: #0f766e;
+  color: #ffffff;
+}
+
+/* 5 días escolares SIEMPRE en una sola fila (jamás baja Viernes a segunda fila) */
+.family-tasks-5day-grid {
+  display: grid !important;
+  grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
+  gap: 6px !important;
+  width: 100% !important;
+}
+
+.family-tasks-day-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  min-width: 0;
+  min-height: 52px;
+  padding: 6px 2px 5px;
+  border-radius: 10px;
+  border: 1.5px solid #e2e8f0;
+  background: #f8fafc;
+  color: #1e293b;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.family-tasks-day-cell:hover {
+  background: #f0fdfa;
+  border-color: #99f6e4;
+}
+
+.family-tasks-day-cell.is-week-scope {
+  background: #f0fdfa;
+  border-color: #ccfbf1;
+}
+
+.family-tasks-day-cell.active {
+  background: #0f766e;
+  border-color: #0f766e;
+  color: #ffffff;
+  box-shadow: 0 3px 8px rgba(15, 118, 110, 0.28);
+}
+
+.family-tasks-day-abbr {
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: 0.01em;
+  opacity: 0.85;
+}
+
+.family-tasks-day-cell.active .family-tasks-day-abbr {
+  opacity: 0.95;
+}
+
+.family-tasks-day-num {
+  font-size: 16.5px;
+  font-weight: 800;
+  line-height: 1.15;
+}
+
+.family-tasks-day-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  margin-top: 2px;
+}
+
+.family-tasks-day-dot.is-none {
+  background: transparent;
+}
+
+.family-tasks-day-dot.is-done {
+  background: #16a34a;
+}
+
+.family-tasks-day-dot.is-pending {
+  background: #f59e0b;
+}
+
+.family-tasks-day-cell.active .family-tasks-day-dot.is-done {
+  background: #86efac;
+}
+
+.family-tasks-day-cell.active .family-tasks-day-dot.is-pending {
+  background: #fde047;
+}
+
+/* Barra compacta de resumen de cumplimiento + filtro desplegable único */
+.family-tasks-summary-bar {
+  background: #ffffff;
+  border: 1px solid #dbe4ee;
+  border-radius: 12px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+}
+
+.family-tasks-summary-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin-bottom: 8px;
+}
+
+.family-tasks-summary-left {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.family-tasks-scope-heading {
+  margin: 0;
+  font-size: 15.5px;
+  font-weight: 800;
+  color: #0b315d;
+  line-height: 1.25;
+}
+
+.family-tasks-summary-bar .family-tasks-delivered-pill {
+  font-size: 12.5px !important;
+  padding: 3px 9px !important;
+  font-weight: 700 !important;
+  border-radius: 999px !important;
+  white-space: nowrap !important;
+}
+
+.family-tasks-filter-wrap {
+  margin: 0;
+  flex: 0 0 auto;
+}
+
+.family-tasks-filter-select {
+  appearance: none;
+  -webkit-appearance: none;
+  min-height: 38px;
+  min-width: 142px;
+  padding: 6px 32px 6px 11px;
+  border-radius: 10px;
+  border: 1.5px solid #cbd5e1;
+  background-color: #f8fafc;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%230b315d' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 9px center;
+  background-size: 15px 15px;
+  color: #0b315d;
+  font-family: inherit;
+  font-size: 13.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.family-tasks-filter-select:focus {
+  outline: 2px solid #0f766e;
+  outline-offset: 1px;
+  border-color: #0f766e;
+  background-color: #ffffff;
+}
+
+.family-tasks-progress-slim {
+  height: 6px !important;
+  margin: 0 !important;
+}
+
+/* Tarjetas de tareas reorganizadas (compactas, legibles y sin amontonamiento) */
+#familyTasks .family-task-horizontal-list {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 8px !important;
+}
+
+#familyTasks .family-task-card-row {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: stretch !important;
+  gap: 6px !important;
+  padding: 11px 13px !important;
+  border-radius: 12px !important;
+  border: 1px solid #dbe4ee !important;
+  border-left-width: 4px !important;
+  background: #ffffff !important;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.04) !important;
+  min-height: 0 !important;
+}
+
+.family-task-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.family-task-card-title {
+  margin: 0;
+  font-size: 15.5px;
+  font-weight: 700;
+  color: #0b315d;
+  line-height: 1.3;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+#familyTasks .family-task-status-badge {
+  flex: 0 0 auto !important;
+  white-space: nowrap !important;
+  font-size: 12px !important;
+  font-weight: 700 !important;
+  padding: 3px 9px !important;
+  border-radius: 999px !important;
+}
+
+.family-task-card-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+}
+
+.family-task-date-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #475569;
+  white-space: nowrap;
+}
+
+#familyTasks .family-task-field-tag {
+  font-size: 12.5px !important;
+  font-weight: 700 !important;
+  padding: 2px 8px !important;
+  border-radius: 999px !important;
+  line-height: 1.3 !important;
+}
+
+.family-task-desc-line {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.38;
+  color: #334155;
+}
+
+.family-task-note-line {
+  margin: 2px 0 0;
+  padding: 6px 9px;
+  border-radius: 8px;
+  background: #f8fafc;
+  border-left: 3px solid #0f766e;
+  font-size: 13px;
+  line-height: 1.35;
+  color: #334155;
+}
+
+@media (max-width: 768px) {
+  .family-tasks-week-strip {
+    padding: 8px 8px 7px;
+    margin-bottom: 8px;
+  }
+
+  .family-tasks-week-nav {
+    gap: 6px;
+    margin-bottom: 7px;
+  }
+
+  .family-tasks-week-arrow {
+    width: 44px;
+    height: 44px;
+  }
+
+  .family-tasks-week-label {
+    font-size: 13px;
+  }
+
+  .family-tasks-week-toggle-btn {
+    min-height: 30px;
+    font-size: 12px;
+    padding: 3px 9px;
+  }
+
+  .family-tasks-5day-grid {
+    gap: 4px !important;
+  }
+
+  .family-tasks-day-cell {
+    min-height: 52px;
+    padding: 5px 1px 4px;
+  }
+
+  .family-tasks-day-abbr {
+    font-size: 11.5px;
+  }
+
+  .family-tasks-day-num {
+    font-size: 16px;
+  }
+
+  .family-tasks-summary-bar {
+    padding: 9px 10px;
+    margin-bottom: 8px;
+  }
+
+  .family-tasks-summary-top {
+    flex-wrap: wrap;
+    gap: 6px 8px;
+  }
+
+  .family-tasks-scope-heading {
+    font-size: 15px;
+  }
+
+  .family-tasks-filter-select {
+    min-height: 44px;
+    min-width: 138px;
+    font-size: 14px;
+  }
+}
+
+@media (max-width: 400px) {
+  .family-tasks-summary-top {
+    flex-direction: row;
+    align-items: center;
+  }
+
+  .family-tasks-summary-left {
+    flex: 1 1 160px;
+  }
+
+  .family-tasks-filter-wrap {
+    flex: 0 0 auto;
+  }
+
+  .family-tasks-filter-select {
+    min-width: 126px;
+    font-size: 13.5px;
+    padding: 6px 28px 6px 9px;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   3. CALIFICACIONES — DESEMPEÑO INTEGRAL COMPACTO Y LEGIBLE (ETAPA 8.4.F)
+   -------------------------------------------------------------------------- */
+@media (max-width: 899px) {
+  .family-eval-page-header {
+    display: flex !important;
+    flex-direction: row !important;
+    flex-wrap: nowrap !important;
+    align-items: flex-start !important;
+    justify-content: space-between !important;
+    gap: 8px !important;
+    margin-bottom: 8px !important;
+  }
+
+  .family-eval-page-header > div:first-child {
+    min-width: 0 !important;
+    flex: 1 1 auto !important;
+  }
+
+  .family-eval-page-header h2 {
+    font-size: 20px !important;
+    margin: 0 !important;
+    line-height: 1.15 !important;
+  }
+
+  .family-eval-page-header p {
+    font-size: 12.5px !important;
+    margin: 2px 0 0 !important;
+    line-height: 1.25 !important;
+  }
+
+  .family-eval-header-tools {
+    flex: 0 0 auto !important;
+    margin-top: 0 !important;
+  }
+
+  .family-eval-refresh-btn {
+    min-height: 36px !important;
+    padding: 6px 10px !important;
+    font-size: 12.5px !important;
+    flex-shrink: 0 !important;
+    white-space: nowrap !important;
+  }
+
+  .family-eval-trimester-tabs {
+    margin-bottom: 8px !important;
+    gap: 6px !important;
+  }
+
+  .family-eval-trim-tab {
+    padding: 7px 6px !important;
+    min-height: 46px !important;
+  }
+
+  .family-eval-subnav {
+    gap: 6px !important;
+    margin-bottom: 8px !important;
+  }
+
+  .family-eval-subnav-btn {
+    padding: 8px 9px !important;
+    min-height: 46px !important;
+  }
+}
+
+/* Sección Desempeño integral compacta */
+.family-eval-ind-compact-section {
+  padding: 12px 14px !important;
+}
+
+.family-eval-ind-section-head {
+  margin-bottom: 10px !important;
+  padding-bottom: 0 !important;
+  border-bottom: none !important;
+}
+
+.family-eval-ind-section-head h3 {
+  font-size: 17px !important;
+  margin: 0 0 2px !important;
+}
+
+.family-eval-ind-section-head p {
+  font-size: 13px !important;
+  margin: 0 !important;
+  color: #64748b !important;
+}
+
+/* 4 tarjetas compactas de categoría sin contadores numéricos */
+#familyEvalIndicatorsSection .family-eval-ind-cats {
+  display: grid !important;
+  grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+  gap: 8px !important;
+  margin: 0 0 10px !important;
+}
+
+#familyEvalIndicatorsSection .family-eval-ind-cat-btn {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  text-align: center !important;
+  min-height: 48px !important;
+  padding: 8px 10px !important;
+  border-radius: 10px !important;
+  border: 1.5px solid #cbd5e1 !important;
+  background: #f8fafc !important;
+  color: #0b315d !important;
+  font-family: inherit !important;
+  cursor: pointer !important;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease !important;
+}
+
+#familyEvalIndicatorsSection .family-eval-ind-cat-btn:hover {
+  background: #f0fdfa !important;
+  border-color: #0f766e !important;
+}
+
+#familyEvalIndicatorsSection .family-eval-ind-cat-btn.active {
+  background: #0f766e !important;
+  border-color: #0f766e !important;
+  color: #ffffff !important;
+  box-shadow: 0 3px 8px rgba(15, 118, 110, 0.26) !important;
+}
+
+#familyEvalIndicatorsSection .family-eval-ind-cat-name {
+  font-size: 14px !important;
+  font-weight: 700 !important;
+  line-height: 1.22 !important;
+  white-space: normal !important;
+  overflow: visible !important;
+  text-overflow: clip !important;
+}
+
+@media (max-width: 899px) {
+  .family-eval-ind-compact-section {
+    padding: 10px 10px !important;
+  }
+
+  #familyEvalIndicatorsSection .family-eval-ind-cats {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 6px !important;
+    margin-bottom: 8px !important;
+  }
+
+  #familyEvalIndicatorsSection .family-eval-ind-cat-btn {
+    min-height: 46px !important;
+    padding: 7px 8px !important;
+  }
+
+  #familyEvalIndicatorsSection .family-eval-ind-cat-name {
+    font-size: 13.5px !important;
+    line-height: 1.2 !important;
+  }
+}
+
+/* Listado compacto cebra de indicadores con letra ~15% más grande y valoración a la derecha */
+#familyEvalIndicatorsSection .family-eval-ind-group.is-compact-list {
+  border: 1px solid #e2e8f0 !important;
+  border-radius: 10px !important;
+  overflow: hidden !important;
+  padding: 0 !important;
+  background: #ffffff !important;
+}
+
+#familyEvalIndicatorsSection .family-eval-ind-list {
+  list-style: none !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  display: block !important;
+}
+
+#familyEvalIndicatorsSection .family-eval-ind-row {
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 10px !important;
+  padding: 9px 12px !important;
+  margin: 0 !important;
+  min-height: 42px !important;
+  border: none !important;
+  border-bottom: 1px solid #e2e8f0 !important;
+  border-radius: 0 !important;
+  background: #ffffff !important;
+}
+
+#familyEvalIndicatorsSection .family-eval-ind-row:nth-child(even) {
+  background: #f8fafc !important;
+}
+
+#familyEvalIndicatorsSection .family-eval-ind-row:last-child {
+  border-bottom: none !important;
+}
+
+#familyEvalIndicatorsSection .family-eval-ind-name {
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+  font-size: 15px !important;
+  line-height: 1.32 !important;
+  font-weight: 500 !important;
+  color: #0f172a !important;
+  overflow-wrap: break-word !important;
+  word-break: normal !important;
+}
+
+#familyEvalIndicatorsSection .family-eval-ind-num {
+  font-weight: 800 !important;
+  color: #0b315d !important;
+  margin-right: 3px !important;
+}
+
+#familyEvalIndicatorsSection .family-eval-level-badge {
+  flex: 0 0 auto !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  white-space: nowrap !important;
+  padding: 4px 10px !important;
+  border-radius: 999px !important;
+  font-size: 12.5px !important;
+  font-weight: 700 !important;
+  line-height: 1.2 !important;
+  border: 1px solid transparent !important;
+}
+
+#familyEvalIndicatorsSection .family-eval-level-badge.level-e {
+  background: #dcfce7 !important;
+  color: #166534 !important;
+  border-color: #86efac !important;
+}
+
+#familyEvalIndicatorsSection .family-eval-level-badge.level-b {
+  background: #fef9c3 !important;
+  color: #854d0e !important;
+  border-color: #fde047 !important;
+}
+
+#familyEvalIndicatorsSection .family-eval-level-badge.level-r {
+  background: #ffedd5 !important;
+  color: #9a3412 !important;
+  border-color: #fdba74 !important;
+}
+
+#familyEvalIndicatorsSection .family-eval-level-badge.level-a {
+  background: #fee2e2 !important;
+  color: #991b1b !important;
+  border-color: #fca5a5 !important;
+}
+
+#familyEvalIndicatorsSection .family-eval-level-badge.is-empty {
+  background: #f1f5f9 !important;
+  color: #475569 !important;
+  border-color: #cbd5e1 !important;
+}
+
+@media (max-width: 480px) {
+  #familyEvalIndicatorsSection .family-eval-ind-row {
+    padding: 8px 10px !important;
+    gap: 8px !important;
+  }
+
+  #familyEvalIndicatorsSection .family-eval-ind-name {
+    font-size: 15px !important;
+    line-height: 1.3 !important;
+  }
+
+  #familyEvalIndicatorsSection .family-eval-level-badge {
+    padding: 3px 8px !important;
+    font-size: 12px !important;
+  }
+}
+
+
+

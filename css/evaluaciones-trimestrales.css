@@ -1,7 +1,92 @@
-/* ==========================================================================
-   MÓDULO DE VISTA: EVALUACIONES TRIMESTRALES
-   Estilos institucionales para panel administrativo, selector y seguimiento
-   ========================================================================== */
+/**
+ * ============================================================================
+ * ARCHIVO: css/evaluaciones-trimestrales.css
+ * MÓDULO: Estilos Institucionales — Evaluaciones Trimestrales
+ * PROPÓSITO GENERAL:
+ *   Provee las reglas visuales, diseño responsivo (móvil, tableta y escritorio),
+ *   dimensiones táctiles mínimas (44x44px), modales accesibles y badges de estado
+ *   para el módulo de Evaluaciones Trimestrales (Etapas 1 a 7B).
+ * 
+ * FECHA DE CREACIÓN: 27/11/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 06/12/2026
+ * 
+ * ÍNDICE DE SECCIONES:
+ *   1. Selector de Periodo y Trimestres (Etapa 1).
+ *   2. Pills de estado del periodo y badges de seguimiento.
+ *   3. Controles táctiles y navegación responsiva (Etapa 2 y 3).
+ *   4. Tablas de captura, matrices y desgloses (Etapa 4 y 5).
+ *   5. Desempeño integral (23 indicadores) y mensajes (Etapa 6).
+ *   6. Indicadores de sincronización y alertas (Etapa 7A).
+ *   7. Cierre trimestral, bloqueo, reapertura justificada e historial (Etapa 7B).
+ *   8. Desglose ponderado por rubro, diferenciación de calificaciones y responsividad (Etapa 7B).
+ *   13. Etapa 8.4.A — Optimización visual, agrupación compacta y adaptación multidispositivo
+ *       en las cinco pestañas docentes (Seguimiento, Selección, Captura, Resumen, Criterios).
+ * 
+ * DEPENDENCIAS:
+ *   Variables institucionales globales (--navy, --teal, --blue, --line, --shadow).
+ * 
+ * HISTORIAL ACUMULATIVO DE MODIFICACIONES:
+ *   - 27/11/2026 (Creación inicial - Etapas 1 a 6): Estilos base, captura, matrices y mensajes.
+ *   - 27/11/2026 (Etapa 7A.3): Indicadores de sincronización atómica y alertas de migración de borradores.
+ *   - 27/11/2026 (Etapa 7B): Estilos para cierre individual/grupal, bloqueo visual con candado,
+ *     banners de evaluación cerrada y en corrección, modales de vista previa y botones táctiles >= 44x44px.
+ *   - 05/12/2026 (Modificación funcional — Etapa 7B Mejora de Cálculo Ponderado): Estilos para
+ *     tabla de desglose ponderado de 5 columnas, banda de 3 calificaciones (Calculada, Ajustada y
+ *     Definitiva autorizada), badges de origen/estado, alertas de revisión de escala y vistas responsivas.
+ *   - 05/12/2026 (Modificación funcional — Etapa 7B Escala Oficial, Cuadro de Honor y Correcciones Visuales):
+ *     * Fondo claro institucional (#f4f8fb) garantizado y eliminación de desbordamiento horizontal general
+ *       en computadora, tableta y celular (desplazamiento horizontal confinado a cada tabla).
+ *     * Alineación natural de tarjetas (align-items: start) para evitar huecos blancos al expandir desgloses.
+ *     * Banda compacta de 4 niveles de calificación y apartado Cuadro de Honor con medallas de oro, plata y bronce.
+ *   - 05/12/2026 (Modificación funcional puntual — Etapa 7B Botones de Autorización):
+ *     * Estilos diferenciados para botones de autorización individual, conjunta y grupal: estado verde
+ *       confirmado sin reautorización innecesaria (.eval-btn-auth-done), bloqueado por criterios pendientes
+ *       (.eval-btn-auth-blocked), bloqueado por cierre/publicación (.eval-btn-auth-locked) y aviso explicativo
+ *       en barra de acciones (.eval-joint-auth-reason).
+ *   - 05/12/2026 (Modificación funcional — Etapa 7B Captura Grupal Rápida, Resumen e Impresión):
+ *     * Estilos tipo hoja de cálculo para Vista A (.eval-spreadsheet-table): encabezados y columnas de
+ *       alumno fijos (sticky), seguimiento visual de fila/columna/celda activa estilo Pase de Lista Mensual,
+ *       modo ampliado (body.eval-expanded-mode), Resumen general compacto con medallas y ventana/hoja de
+ *       impresión institucional Carta vertical y horizontal optimizada para 35 alumnos (@media print).
+ *   - 05/12/2026 (Modificación funcional — Etapa 7B Modalidad Grupal Independiente y Estado Vacío):
+ *     * Estilos para el control independiente «Modalidad grupal + Aplicar modalidad al grupo»,
+ *       ventana de confirmación institucional (.eval-group-mode-confirm-summary, .eval-group-mode-protect-note)
+ *       y tarjeta informativa ante filtros sin resultados (.eval-empty-filter-state).
+ *   - 05/12/2026 (Modificación funcional — Etapa 7B Rediseño Compacto y Responsivo):
+ *     * Encabezado simplificado sin eyebrow ni botón redundante; eliminación del recuadro grande de
+ *       periodos sustituido por selector compacto T1 | T2 | T3 en la misma fila que las 4 secciones.
+ *     * Controles en línea compactos con etiquetas integradas (.eval-inline-control), clúster «35 de 35 | Ampliar»,
+ *       modo ampliado de aprovechamiento máximo, matriz de Desempeño, tabla/tarjetas de Mensajes 1-3,
+ *       Resumen general centralizado con marcador Etapa 7C y adaptación táctil >= 44x44px en celular.
+ *   - 05/12/2026 (Modificación funcional — Etapa 7B Reorganización Multidispositivo, Panel Estadístico y Entrega Grupal):
+ *     * Sección 11: Estilos del informe estadístico grupal en Panel de seguimiento (KPIs compactos, barras de
+ *       rendimiento institucionales, tabla de posiciones, asistencia/tareas/conducta), pestaña independiente
+ *       Resumen general con banner de avance grupal y botón único «Enviar calificaciones a tutores» (gris bloqueado
+ *       vs verde preparado protegido en Etapa 7B), selector de campo y 3 mensajes en Captura individual, y
+ *       responsividad verificada en 1920, 1440, tableta horizontal/vertical, 390 y 360 px.
+ *   - 05/12/2026 (Modificación funcional — Etapa 7B Optimización Visual y Estadística del Panel de Seguimiento):
+ *     * Sección 12: Encabezado superior unificado (body.eval-view-active), fila compacta de 8 KPIs,
+ *       distribución principal en 3 columnas (Rendimiento académico compacto, Asistencia mensual + Top 10
+ *       inasistencias y Tabla de posiciones Top 10 vertical), tarjetas de alumnos únicos en Tareas y
+ *       Conducta/Participación, y tabla compacta Top 10 de mayor seguimiento (escritorio, tableta y celular).
+ *   - 06/12/2026 (Modificación funcional — Etapa 7B Estados y Avance en Resumen general):
+ *     * Incorporación de badges diferenciados para los 4 estados de alumno (.status-closed-blue azul para
+ *       CERRADO y .status-published-green verde para PUBLICADO, conservando gris para INCOMPLETO y verde para
+ *       COMPLETO), variantes de subtítulo (.is-ready-close, .is-closed-note, .is-published-note) y estilos del
+ *       botón «Cierre grupal» habilitado/completado.
+ *   - 06/12/2026 (Modificación funcional — Etapa 7C Publicación Grupal a Tutores):
+ *     * Estilos del botón «Enviar calificaciones a tutores» en estado publicado (.eval-btn-deliver-published),
+ *       etiqueta de metadatos de publicación vigente (.eval-pub-meta-chip) y grilla compacta de la ventana
+ *       de confirmación de publicación grupal (.eval-pub-confirm-grid, .eval-pub-info-box, .eval-pub-warning-box).
+ *   - 06/12/2026 (Modificación funcional — Etapa 8.4.A Optimización Visual y Adaptación Multidispositivo Docente):
+ *     * Sección 13: Reorganización visual compacta de Criterios y periodos (6 secciones agrupadas en rejilla
+ *       horizontal equilibrada: ciclo+periodos compactos con fechas en 2 columnas, porcentajes en 2 columnas,
+ *       tareas en 5 columnas y conducta+participación lado a lado en escritorio), compactación de barras de
+ *       herramientas y guardado (.eval-config-actions-bar), optimización vertical de Panel de seguimiento,
+ *       Selección de actividades, Captura grupal/individual y Resumen general, confinamiento estricto del
+ *       desplazamiento horizontal a tablas especializadas y adaptación verificada en computadora, tableta y celular.
+ * ============================================================================
+ */
 
 /* Selector de Periodo y Trimestres */
 .eval-period-selector-panel {
@@ -57,6 +142,7 @@
   border-radius: 999px;
   text-transform: uppercase;
   letter-spacing: 0.04em;
+  white-space: nowrap;
 }
 
 .eval-status-pill::before {
@@ -96,6 +182,18 @@
   background: #f0edff;
   color: #5a38b5;
   border: 1px solid #d4c8fa;
+}
+
+.status-closed-blue {
+  background: #eff6ff;
+  color: #1d4ed8;
+  border: 1px solid #93c5fd;
+}
+
+.status-published-green {
+  background: #dcfce7;
+  color: #15803d;
+  border: 1px solid #86efac;
 }
 
 /* Selector interactivo de trimestres (3 botones) */
@@ -1605,6 +1703,35 @@
   color: #ffffff;
 }
 
+.eval-ind-subtab-content {
+  display: block;
+}
+
+.eval-ind-subtab-content.hidden-tab,
+.eval-ind-subtab-content:not(.active) {
+  display: none !important;
+}
+
+.eval-sync-pill.eval-sync-sin_confirmar,
+.eval-sync-pill.eval-sync-cargando {
+  background: #f1f5f9;
+  color: #475569;
+  border-color: #cbd5e1;
+}
+
+.eval-sync-pill.eval-sync-recuperado_servidor {
+  background: #eff6ff;
+  color: #1d4ed8;
+  border-color: #bfdbfe;
+}
+
+.eval-sync-pill.eval-sync-borrador_local,
+.eval-sync-pill.eval-sync-pendiente_sync {
+  background: #fffbeb;
+  color: #92400e;
+  border-color: #fde68a;
+}
+
 .eval-ind-subjects-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
@@ -2248,3 +2375,4120 @@
   justify-content: space-between;
   gap: 10px;
 }
+
+/* ==========================================================================
+   SECCIÓN 7: CIERRE TRIMESTRAL, BLOQUEO, REAPERTURA E HISTORIAL (ETAPA 7B)
+   ========================================================================== */
+
+/* Botones táctiles optimizados para móvil, tablet y escritorio (mínimo 44 × 44 px) */
+.eval-btn-tactile,
+.btn.eval-btn-tactile,
+.eval-modal-footer .btn,
+.eval-closure-btn {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 10px 18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 700;
+  border-radius: 8px;
+  touch-action: manipulation;
+  cursor: pointer;
+  transition: all 0.15s ease-in-out;
+}
+
+/* Toolbar superior del panel de seguimiento */
+.eval-tracking-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+  flex-wrap: wrap;
+  background: #f8fafc;
+  border: 1px solid var(--line);
+  padding: 12px 16px;
+  border-radius: 12px;
+}
+
+.eval-tracking-actions-group {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+/* Indicadores de bloqueo y candado */
+.eval-student-locked-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: #edf8f1;
+  color: #1b7c4b;
+  border: 1px solid #b8e5cb;
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.eval-cell-locked {
+  background-color: #f8fafc !important;
+  color: #94a3b8 !important;
+  cursor: not-allowed !important;
+  pointer-events: none;
+  opacity: 0.75;
+}
+
+.eval-locked-banner {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background: #edf8f1;
+  border: 1px solid #b8e5cb;
+  border-radius: 10px;
+  padding: 14px 18px;
+  margin-bottom: 16px;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.eval-correction-banner {
+  background: #fff8e6;
+  border: 1px solid #fae19d;
+  border-radius: 10px;
+  padding: 14px 18px;
+  margin-bottom: 16px;
+  gap: 12px;
+}
+
+/* Pills de estado de cierre */
+.status-correction {
+  background: #fff1f2;
+  color: #e11d48;
+  border: 1px solid #fecdd3;
+}
+
+.status-ready {
+  background: #eff6ff;
+  color: #1d4ed8;
+  border: 1px solid #bfdbfe;
+}
+
+.status-incomplete {
+  background: #fffbeb;
+  color: #b45309;
+  border: 1px solid #fde68a;
+}
+
+/* Modales de Cierre, Reapertura e Historial (Etapa 7B) */
+.eval-custom-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.6);
+  backdrop-filter: blur(4px);
+  z-index: 1050;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  overflow-y: auto;
+}
+
+.eval-custom-modal {
+  background: #ffffff;
+  border-radius: 16px;
+  box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04);
+  width: 100%;
+  max-width: 680px;
+  max-height: 90vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  animation: evalModalFadeIn 0.2s ease-out;
+}
+
+.eval-custom-modal-header {
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background: #f8fafc;
+}
+
+.eval-custom-modal-header h3 {
+  margin: 0;
+  font-size: 16px;
+  color: var(--navy);
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.eval-custom-modal-body {
+  padding: 20px;
+  overflow-y: auto;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.eval-custom-modal-footer {
+  padding: 16px 20px;
+  border-top: 1px solid var(--line);
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  background: #f8fafc;
+  flex-wrap: wrap;
+}
+
+@keyframes evalModalFadeIn {
+  from { opacity: 0; transform: scale(0.97); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+/* Modos de Cierre Grupal Tabs */
+.eval-group-close-tabs {
+  display: flex;
+  border-bottom: 2px solid var(--line);
+  margin-bottom: 16px;
+  gap: 8px;
+}
+
+.eval-group-close-tab-btn {
+  padding: 8px 14px;
+  font-size: 12px;
+  font-weight: 700;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  border-bottom: 3px solid transparent;
+  margin-bottom: -2px;
+  transition: all 0.15s ease-in-out;
+}
+
+.eval-group-close-tab-btn.active {
+  color: var(--teal);
+  border-bottom-color: var(--teal);
+}
+
+/* Historial Timeline y Tabla */
+.eval-history-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.eval-history-table th {
+  background: #f1f5f9;
+  padding: 8px 10px;
+  text-align: left;
+  color: var(--navy);
+  font-weight: 700;
+  border-bottom: 1px solid var(--line);
+}
+
+.eval-history-table td {
+  padding: 8px 10px;
+  border-bottom: 1px solid #f1f5f9;
+  vertical-align: top;
+}
+
+.eval-history-op-pill {
+  display: inline-block;
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.eval-op-cierre_individual { background: #edf8f1; color: #166534; }
+.eval-op-cierre_grupal { background: #eff6ff; color: #1e40af; }
+.eval-op-cierre_trimestre { background: #fdf2f8; color: #9d174d; }
+.eval-op-reapertura_individual { background: #fff1f2; color: #be123c; }
+.eval-op-sincronizacion_evaluacion { background: #f8fafc; color: #475569; }
+
+/* Responsive adaptativo para pantalla táctil */
+@media (max-width: 640px) {
+  .eval-custom-modal {
+    max-height: 95vh;
+    border-radius: 12px;
+  }
+  .eval-tracking-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .eval-tracking-actions-group {
+    flex-direction: column;
+    width: 100%;
+  }
+  .eval-tracking-actions-group .btn {
+    width: 100%;
+  }
+  .eval-custom-modal-footer {
+    flex-direction: column-reverse;
+  }
+  .eval-custom-modal-footer .btn {
+    width: 100%;
+  }
+}
+
+/* ============================================================================
+ * SECCIÓN 8: DESGLOSE PONDERADO POR RUBRO, CUADRO DE HONOR Y CORRECCIONES VISUALES
+ * ============================================================================ */
+
+/* 5.1 & 5.2: Fondo claro institucional y prevención de desbordamiento horizontal general */
+#evaluaciones-trimestrales {
+  background: var(--bg, #f4f8fb);
+  max-width: 100%;
+  overflow-x: clip;
+  box-sizing: border-box;
+}
+
+#evaluaciones-trimestrales .eval-tab-content,
+#evaluaciones-trimestrales .panel,
+#evaluaciones-trimestrales .eval-ind-subject-card,
+#evaluaciones-trimestrales .eval-summary-field-card,
+#evaluaciones-trimestrales .eval-grupal-breakdown-card,
+#evaluaciones-trimestrales .eval-honor-roll-panel {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+#evaluaciones-trimestrales .table-wrap,
+#evaluaciones-trimestrales .eval-matrix-table-wrap,
+#evaluaciones-trimestrales .eval-tracking-table-wrap {
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* 5.3: Alineación superior natural para evitar que tarjetas cerradas hereden altura de expandidas */
+.eval-ind-subjects-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+
+.eval-summary-fields-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  align-items: start;
+}
+
+.eval-ind-mode-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.eval-ind-mode-select {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--navy);
+  background: #f8fafc;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 3px 8px;
+  cursor: pointer;
+}
+
+.eval-three-grades-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 10px 0;
+}
+
+.eval-four-grades-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin: 10px 0;
+}
+
+.eval-grade-tier {
+  background: #f8fafc;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 8px 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.eval-grade-tier.is-active {
+  background: #fffbeb;
+  border-color: #fcd34d;
+}
+
+.eval-grade-tier.is-partial-tier {
+  background: #fffdf2;
+  border-color: #fde68a;
+}
+
+.eval-grade-tier.is-exact-auth {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+}
+
+.eval-grade-tier.is-suggested {
+  background: #eef8f8;
+  border-color: #99dce0;
+}
+
+.eval-grade-tier.is-authorized {
+  background: #edf8f1;
+  border-color: #86efac;
+}
+
+.eval-grade-tier.is-warning {
+  background: #fff7ed;
+  border-color: #fdba74;
+}
+
+.eval-tier-label {
+  font-size: 9.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--muted);
+}
+
+.eval-tier-value {
+  font-size: 18px;
+  font-weight: 900;
+  color: var(--navy);
+  line-height: 1.15;
+}
+
+.eval-tier-value.is-pending-text {
+  font-size: 14px;
+  color: #b45309;
+}
+
+.eval-grade-tier.is-authorized .eval-tier-value {
+  color: #166534;
+}
+
+.eval-grade-tier.is-warning .eval-tier-value {
+  color: #b45309;
+}
+
+.eval-tier-sub {
+  font-size: 10px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.eval-scale-review-banner {
+  background: #fff7ed;
+  border: 1px solid #fdba74;
+  color: #9a3412;
+  font-size: 11px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  margin-bottom: 8px;
+  line-height: 1.35;
+}
+
+.eval-pending-criteria-banner {
+  background: #fefce8;
+  border: 1px solid #fde047;
+  color: #854d0e;
+  font-size: 11px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  margin-bottom: 8px;
+  line-height: 1.35;
+}
+
+.eval-breakdown-scroll {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #ffffff;
+}
+
+.eval-weighted-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  min-width: 440px;
+}
+
+.eval-weighted-table.compact,
+.eval-ind-subject-card .eval-weighted-table {
+  font-size: 11px;
+  min-width: 340px;
+}
+
+.eval-weighted-table.compact th,
+.eval-ind-subject-card .eval-weighted-table th {
+  padding: 6px 5px;
+  font-size: 10px;
+  white-space: normal;
+  line-height: 1.2;
+}
+
+.eval-weighted-table.compact td,
+.eval-ind-subject-card .eval-weighted-table td {
+  padding: 5px 5px;
+}
+
+.eval-weighted-table.compact .eval-rubric-input,
+.eval-ind-subject-card .eval-weighted-table .eval-rubric-input {
+  width: 50px;
+  min-height: 28px;
+  padding: 2px 4px;
+  font-size: 11px;
+}
+
+.eval-weighted-table.compact .eval-origin-pill,
+.eval-ind-subject-card .eval-weighted-table .eval-origin-pill {
+  white-space: normal;
+  line-height: 1.2;
+  font-size: 9.5px;
+  padding: 2px 6px;
+  text-align: center;
+}
+
+.eval-weighted-table.compact .eval-total-note,
+.eval-ind-subject-card .eval-weighted-table .eval-total-note {
+  font-size: 10px;
+  line-height: 1.2;
+  display: inline-block;
+}
+
+.eval-weighted-table th {
+  background: #f1f5f9;
+  color: var(--navy);
+  font-weight: 700;
+  padding: 7px 8px;
+  text-align: left;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+
+.eval-weighted-table td {
+  padding: 6px 8px;
+  border-bottom: 1px solid #f1f5f9;
+  vertical-align: middle;
+}
+
+.eval-weighted-table .eval-col-num {
+  text-align: center;
+  white-space: nowrap;
+}
+
+.eval-weighted-table .eval-col-contrib {
+  font-weight: 800;
+  color: var(--teal);
+}
+
+.eval-weighted-table .eval-row-na {
+  opacity: 0.62;
+  background: #fafbfc;
+}
+
+.eval-weighted-table .eval-row-pending {
+  background: #fffdf2;
+}
+
+.eval-breakdown-total-row td {
+  background: #eef6f9;
+  border-top: 2px solid #cbd5e1;
+  border-bottom: none;
+  color: var(--navy);
+}
+
+.eval-rubric-input-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  justify-content: center;
+}
+
+.eval-rubric-input {
+  width: 64px;
+  min-height: 32px;
+  text-align: center;
+  font-weight: 800;
+  font-size: 12px;
+  color: var(--navy);
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  padding: 3px 6px;
+  background: #ffffff;
+}
+
+.eval-rubric-input:focus {
+  outline: 2px solid var(--teal);
+  border-color: var(--teal);
+}
+
+.eval-rubric-input.cell-empty {
+  background: #fffbeb;
+  border-color: #fcd34d;
+}
+
+.eval-rubric-input.cell-zero {
+  background: #fef2f2;
+  border-color: #fca5a5;
+  color: #b91c1c;
+}
+
+.eval-rubric-reset-btn {
+  border: 1px solid var(--line);
+  background: #f8fafc;
+  color: var(--navy);
+  border-radius: 5px;
+  width: 24px;
+  height: 24px;
+  cursor: pointer;
+  font-size: 12px;
+  line-height: 1;
+  padding: 0;
+}
+
+.eval-rubric-reset-btn:hover {
+  background: #e2e8f0;
+}
+
+.eval-origin-pill {
+  display: inline-block;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.eval-origin-pill.origin-auto {
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+
+.eval-origin-pill.origin-manual {
+  background: #eef8f8;
+  color: #0d8389;
+}
+
+.eval-origin-pill.origin-pending {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.eval-origin-pill.origin-na {
+  background: #f1f5f9;
+  color: #64748b;
+}
+
+.eval-micro-tag {
+  display: inline-block;
+  font-size: 9px;
+  font-weight: 800;
+  padding: 1px 5px;
+  border-radius: 4px;
+  margin-left: 4px;
+  text-transform: uppercase;
+}
+
+.eval-micro-tag.tag-zero {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+.eval-micro-tag.tag-pending {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.eval-pending-dash {
+  font-size: 11px;
+  font-weight: 700;
+  color: #b45309;
+}
+
+.eval-grade-val.is-zero {
+  color: #b91c1c;
+  font-weight: 800;
+}
+
+.eval-total-note {
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.eval-total-note.is-complete {
+  color: #166534;
+}
+
+.eval-total-note.is-partial {
+  color: #b45309;
+}
+
+.eval-ind-subject-footer {
+  display: flex;
+  gap: 8px;
+  justify-content: space-between;
+  align-items: center;
+  padding-top: 10px;
+  margin-top: 10px;
+  border-top: 1px solid var(--line);
+  flex-wrap: wrap;
+}
+
+.eval-grupal-micro {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--muted);
+  margin-top: 2px;
+  white-space: nowrap;
+}
+
+.eval-grupal-detail-row td {
+  background: #f8fafc;
+  padding: 12px !important;
+}
+
+.eval-grupal-breakdown-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  align-items: start;
+}
+
+.eval-grupal-breakdown-card {
+  background: #ffffff;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px;
+}
+
+.eval-grupal-breakdown-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 6px;
+  font-size: 12px;
+  color: var(--navy);
+}
+
+.eval-summary-field-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  text-align: left;
+}
+
+.eval-summary-tiers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.eval-summary-tiers b {
+  font-size: 11px !important;
+  color: var(--navy);
+}
+
+.eval-summary-review-note {
+  font-size: 11px;
+  color: #9a3412;
+  background: #fff7ed;
+  border: 1px solid #fdba74;
+  border-radius: 6px;
+  padding: 5px 7px;
+}
+
+.eval-summary-details summary {
+  cursor: pointer;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--teal);
+  user-select: none;
+}
+
+.eval-breakdown-total-row.is-partial-row td {
+  background: #fffbeb;
+  border-top: 2px solid #fcd34d;
+}
+
+/* Cuadro de Honor trimestral compacto (Panel de Seguimiento - uso docente) */
+.eval-honor-roll-panel {
+  margin: 14px 0;
+  padding: 16px 18px;
+  background: #ffffff;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: var(--shadow);
+}
+
+.eval-honor-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.eval-honor-title-group {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.eval-honor-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.eval-honor-body {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.eval-honor-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  align-items: start;
+}
+
+.eval-honor-slot {
+  border-radius: 12px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  background: #fbfdfe;
+  min-width: 0;
+}
+
+.eval-honor-slot.gold {
+  border-top: 4px solid #eab308;
+  background: #fffdf5;
+}
+
+.eval-honor-slot.silver {
+  border-top: 4px solid #94a3b8;
+  background: #f8fafc;
+}
+
+.eval-honor-slot.bronze {
+  border-top: 4px solid #c27849;
+  background: #fdf9f6;
+}
+
+.eval-honor-slot.is-tie {
+  border-color: #fdba74;
+}
+
+.eval-honor-slot-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--navy);
+  flex-wrap: wrap;
+}
+
+.eval-honor-medal {
+  font-size: 18px;
+  line-height: 1;
+}
+
+.eval-honor-tie-badge {
+  margin-left: auto;
+  font-size: 10px;
+  font-weight: 800;
+  color: #9a3412;
+  background: #ffedd5;
+  border: 1px solid #fdba74;
+  border-radius: 999px;
+  padding: 2px 7px;
+}
+
+.eval-honor-students-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.eval-honor-student-item {
+  background: #ffffff;
+  border: 1px solid #e6edf3;
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+
+.eval-honor-student-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--navy);
+  min-width: 0;
+}
+
+.eval-honor-student-name b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.eval-honor-list-num {
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--teal);
+  background: #eef8f8;
+  padding: 2px 6px;
+  border-radius: 6px;
+  flex: 0 0 auto;
+}
+
+.eval-honor-metrics {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 5px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.eval-honor-metrics b {
+  color: var(--navy);
+  font-weight: 800;
+}
+
+.eval-honor-precision-note {
+  margin-top: 4px;
+  font-size: 10px;
+  font-weight: 700;
+  color: #0d8389;
+}
+
+.eval-honor-tie-footer {
+  margin-top: 8px;
+  font-size: 11px;
+  color: #9a3412;
+  background: #fff7ed;
+  border: 1px solid #fed7aa;
+  border-radius: 6px;
+  padding: 6px 8px;
+}
+
+.eval-honor-meta-bar {
+  margin-top: 10px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+/* Estados visuales unificados de botones de autorización (Etapa 7B) */
+.btn.eval-btn-auth-done,
+.btn.eval-btn-auth-done:disabled {
+  background: #15803d;
+  border-color: #166534;
+  color: #ffffff;
+  opacity: 1;
+  cursor: default;
+  box-shadow: none;
+  font-weight: 700;
+}
+
+.btn.eval-btn-auth-done:hover {
+  background: #15803d;
+  border-color: #166534;
+  transform: none;
+}
+
+.btn.eval-btn-auth-blocked,
+.btn.eval-btn-auth-blocked:disabled {
+  background: #fffbeb;
+  border-color: #f59e0b;
+  color: #92400e;
+  opacity: 0.92;
+  cursor: not-allowed;
+  box-shadow: none;
+  font-weight: 700;
+}
+
+.btn.eval-btn-auth-locked,
+.btn.eval-btn-auth-locked:disabled {
+  background: #f1f5f9;
+  border-color: #cbd5e1;
+  color: #475569;
+  opacity: 0.9;
+  cursor: not-allowed;
+  box-shadow: none;
+  font-weight: 700;
+}
+
+.eval-joint-auth-reason {
+  flex: 1 0 100%;
+  margin-top: 8px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: #fffbeb;
+  border: 1px solid #fcd34d;
+  color: #92400e;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+/* ==========================================================================
+   9. CAPTURA GRUPAL RÁPIDA, SEGUIMIENTO DE CELDA, RESUMEN E IMPRESIÓN (ETAPA 7B)
+   ========================================================================== */
+.eval-matrix-table-wrap {
+  max-height: 62vh;
+  overflow: auto;
+  position: relative;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #ffffff;
+  padding-bottom: 18px;
+}
+
+.eval-spreadsheet-table,
+.eval-resumen-compact-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.eval-spreadsheet-table thead th,
+.eval-resumen-compact-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 6;
+  background: #f1f5f9;
+  border-bottom: 2px solid #cbd5e1;
+  padding: 7px 5px;
+  font-size: 10.5px;
+  color: var(--navy);
+  vertical-align: middle;
+  white-space: normal;
+  line-height: 1.2;
+}
+
+.eval-th-sub {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--muted);
+  margin-top: 2px;
+}
+
+.eval-matrix-table th.eval-sticky-no,
+.eval-matrix-table td.eval-sticky-no,
+.eval-spreadsheet-table .eval-sticky-no,
+.eval-resumen-compact-table .eval-sticky-no {
+  position: sticky;
+  left: 0 !important;
+  z-index: 5;
+  background: #ffffff;
+  width: 46px;
+  min-width: 46px;
+  max-width: 46px;
+  border-right: 1px solid #e2e8f0;
+}
+
+.eval-matrix-table th.eval-sticky-name,
+.eval-matrix-table td.eval-sticky-name,
+.eval-spreadsheet-table .eval-sticky-name,
+.eval-resumen-compact-table .eval-sticky-name {
+  position: sticky;
+  left: 46px !important;
+  z-index: 5;
+  background: #ffffff;
+  min-width: 158px;
+  max-width: 190px;
+  border-right: 2px solid #cbd5e1;
+  box-shadow: 2px 0 6px rgba(15, 23, 42, 0.05);
+}
+
+.eval-spreadsheet-table thead th.eval-sticky-no,
+.eval-spreadsheet-table thead th.eval-sticky-name,
+.eval-resumen-compact-table thead th.eval-sticky-no,
+.eval-resumen-compact-table thead th.eval-sticky-name {
+  z-index: 10;
+  background: #f1f5f9;
+}
+
+.eval-spreadsheet-table tbody td,
+.eval-resumen-compact-table tbody td {
+  padding: 5px 5px;
+  border-bottom: 1px solid #edf2f7;
+  transition: background-color 0.1s ease;
+}
+
+.eval-col-num-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 26px;
+  height: 24px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+/* Seguimiento visual estilo Pase de Lista Mensual (fila, columna, encabezado e intersección) */
+.eval-spreadsheet-table tbody tr.is-row-highlighted td:not(.is-cell-active) {
+  background-color: #f0fdfa !important;
+}
+
+.eval-spreadsheet-table tbody tr.is-row-highlighted td.eval-sticky-no,
+.eval-spreadsheet-table tbody tr.is-row-highlighted td.eval-sticky-name {
+  background-color: #ccfbf1 !important;
+  color: #0f766e !important;
+}
+
+.eval-spreadsheet-table tbody tr.is-row-highlighted td.eval-sticky-name {
+  border-right-color: #0d9488 !important;
+}
+
+.eval-spreadsheet-table tbody tr.is-row-highlighted .eval-col-num-pill {
+  background: #0d9488;
+  color: #ffffff;
+}
+
+.eval-spreadsheet-table tbody td.is-col-highlighted:not(.is-cell-active) {
+  background-color: #f0fdfa !important;
+}
+
+.eval-spreadsheet-table thead th.is-header-highlighted {
+  background-color: #ccfbf1 !important;
+  color: #0f766e !important;
+  border-bottom: 2px solid #0d9488 !important;
+}
+
+.eval-spreadsheet-table thead th.is-header-highlighted .eval-th-sub {
+  color: #0f766e !important;
+  font-weight: 700;
+}
+
+.eval-spreadsheet-table tbody td.is-cell-active {
+  background-color: #e6fffa !important;
+  outline: 2.5px solid #0d9488 !important;
+  outline-offset: -2px;
+  position: relative;
+  z-index: 3;
+}
+
+.eval-grupal-input-wrap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+
+.eval-cell-input.eval-fast-input {
+  width: 60px;
+  height: 32px;
+  font-size: 13px;
+  font-weight: 800;
+  padding: 2px 5px;
+  border-radius: 7px;
+  text-align: center;
+}
+
+.eval-cell-input.cell-override {
+  background: #eef8f8;
+  border-color: #0d9488;
+  color: #0f766e;
+}
+
+.eval-cell-input.cell-origin-auto {
+  background: #f8fafc;
+  border-color: #cbd5e1;
+  color: var(--navy);
+}
+
+.eval-grupal-reset-btn {
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: var(--navy);
+  border-radius: 5px;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.eval-grupal-reset-btn:hover {
+  background: #e2e8f0;
+}
+
+.eval-grupal-origin-dot {
+  font-size: 9px;
+  font-weight: 700;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+
+.eval-grupal-readonly-val {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--navy);
+}
+
+.eval-grupal-readonly-val.is-pending {
+  font-size: 11px;
+  color: #b45309;
+}
+
+.eval-grupal-micro.is-pending-micro {
+  color: #b45309;
+}
+
+.eval-row-mode-select {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 3px 4px;
+  min-width: 82px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: #f8fafc;
+  color: var(--navy);
+  cursor: pointer;
+}
+
+.eval-grupal-row-auth-btn {
+  padding: 4px 8px !important;
+  font-size: 11px !important;
+  min-height: 28px !important;
+  white-space: nowrap;
+}
+
+.eval-grupal-container {
+  padding-bottom: 12px;
+}
+
+/* Modo ampliado tipo hoja de cálculo (reutilizando el patrón de Pase de Lista Mensual) */
+body.eval-expanded-mode {
+  overflow: hidden !important;
+}
+
+body.eval-expanded-mode #sidebar,
+body.eval-expanded-mode #sidebarBackdrop,
+body.eval-expanded-mode .topbar,
+body.eval-expanded-mode .eval-period-selector-panel,
+body.eval-expanded-mode .eval-tabs-bar,
+body.eval-expanded-mode .eval-sync-header-bar {
+  display: none !important;
+}
+
+body.eval-expanded-mode .main,
+body.eval-expanded-mode #evaluaciones-trimestrales {
+  margin: 0 !important;
+  padding: 8px 12px !important;
+  max-width: 100vw !important;
+  width: 100vw !important;
+  height: 100vh !important;
+  overflow: hidden !important;
+  box-sizing: border-box !important;
+}
+
+body.eval-expanded-mode #evalTabCapturaGrupal,
+body.eval-expanded-mode .eval-grupal-container {
+  height: 100% !important;
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 8px !important;
+  padding-bottom: 0 !important;
+}
+
+body.eval-expanded-mode .eval-grupal-table-panel {
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+  display: flex !important;
+  flex-direction: column !important;
+}
+
+body.eval-expanded-mode .eval-matrix-table-wrap {
+  flex: 1 1 auto !important;
+  max-height: none !important;
+  height: 100% !important;
+}
+
+.eval-btn-expand.is-expanded {
+  background: var(--navy);
+  color: #ffffff;
+  border-color: var(--navy);
+}
+
+/* Resumen General compacto con medallas del Cuadro de Honor */
+.eval-resumen-honor-strip {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  background: #f8fafc;
+  border-bottom: 1px solid var(--line);
+}
+
+.eval-resumen-honor-left,
+.eval-resumen-honor-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.eval-resumen-avg-wrap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+}
+
+.eval-resumen-medal {
+  font-size: 16px;
+  line-height: 1;
+}
+
+.eval-tr-honor-gold td:not(.eval-sticky-no):not(.eval-sticky-name) {
+  background: #fffdf5;
+}
+
+.eval-tr-honor-silver td:not(.eval-sticky-no):not(.eval-sticky-name) {
+  background: #f8fafc;
+}
+
+.eval-tr-honor-bronze td:not(.eval-sticky-no):not(.eval-sticky-name) {
+  background: #fdf9f6;
+}
+
+.eval-resumen-status-cell {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.eval-discrete-detail-btn {
+  border: 1px solid var(--line);
+  background: #ffffff;
+  border-radius: 6px;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  cursor: pointer;
+  font-size: 12px;
+  line-height: 1;
+}
+
+.eval-discrete-detail-btn:hover {
+  background: #eef8f8;
+  border-color: var(--teal);
+}
+
+/* Ventana de configuración, vista previa e impresión Carta */
+.eval-print-modal-dialog {
+  max-width: 1020px !important;
+  width: 95vw !important;
+  max-height: 92vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.eval-print-modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow: hidden;
+  flex: 1 1 auto;
+}
+
+.eval-print-controls-panel {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  padding: 12px;
+  background: #f8fafc;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  align-items: end;
+}
+
+.eval-print-control-group {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.eval-print-control-group label {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--navy);
+}
+
+.eval-print-checkbox-label {
+  display: flex !important;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.eval-print-checkbox-label input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
+  margin: 0;
+}
+
+.eval-print-preview-stage {
+  flex: 1 1 auto;
+  overflow: auto;
+  background: #e2e8f0;
+  border-radius: 10px;
+  padding: 16px;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  max-height: 58vh;
+}
+
+.eval-print-sheet {
+  background: #ffffff;
+  color: #0f172a;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.16);
+  padding: 16px 20px;
+  box-sizing: border-box;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+}
+
+.eval-print-sheet.is-portrait {
+  width: 720px;
+  min-height: 930px;
+}
+
+.eval-print-sheet.is-landscape {
+  width: 940px;
+  min-height: 700px;
+}
+
+.eval-print-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  border-bottom: 2px solid #0b3b60;
+  padding-bottom: 8px;
+  margin-bottom: 8px;
+}
+
+.eval-print-school {
+  font-size: 15px;
+  font-weight: 800;
+  color: #0b3b60;
+}
+
+.eval-print-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: #334155;
+  margin-top: 2px;
+}
+
+.eval-print-status-tag {
+  font-size: 10px;
+  font-weight: 800;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid #cbd5e1;
+  white-space: nowrap;
+}
+
+.eval-print-status-tag.is-provisional {
+  background: #fffbeb;
+  color: #92400e;
+  border-color: #f59e0b;
+}
+
+.eval-print-status-tag.is-definitive {
+  background: #ecfdf5;
+  color: #166534;
+  border-color: #86efac;
+}
+
+.eval-print-meta-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px 12px;
+  font-size: 10.5px;
+  color: #334155;
+  margin-bottom: 10px;
+  padding: 6px 8px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+}
+
+.eval-print-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 10.5px;
+}
+
+.eval-print-sheet.is-dense-35 .eval-print-table {
+  font-size: 9.2px;
+}
+
+.eval-print-table thead {
+  display: table-header-group;
+}
+
+.eval-print-table tr {
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.eval-print-table th {
+  background: #0b3b60;
+  color: #ffffff;
+  font-weight: 700;
+  padding: 5px 5px;
+  border: 1px solid #0b3b60;
+  text-align: center;
+}
+
+.eval-print-table th.p-name {
+  text-align: left;
+}
+
+.eval-print-table td {
+  padding: 3.5px 5px;
+  border: 1px solid #cbd5e1;
+  vertical-align: middle;
+}
+
+.eval-print-sheet.is-dense-35 .eval-print-table td {
+  padding: 2.2px 4px;
+}
+
+.eval-print-table td.p-no {
+  text-align: center;
+  font-weight: 700;
+  width: 28px;
+}
+
+.eval-print-table td.p-name {
+  text-align: left;
+  font-weight: 600;
+}
+
+.eval-print-table td.p-num {
+  text-align: center;
+  white-space: nowrap;
+}
+
+.eval-print-table .p-sub {
+  color: #475569;
+  font-size: 0.9em;
+}
+
+.eval-print-table .p-tie-note {
+  font-size: 0.85em;
+  color: #9a3412;
+  font-weight: 700;
+}
+
+.eval-print-table tbody tr:nth-child(even) {
+  background: #f8fafc;
+}
+
+.eval-print-table tbody tr.p-row-honor {
+  background: #fffdf2;
+}
+
+.eval-print-footer {
+  margin-top: 10px;
+  padding-top: 6px;
+  border-top: 1px solid #cbd5e1;
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 9.5px;
+  color: #475569;
+}
+
+#evalPrintSheetContainer {
+  display: none;
+}
+
+@media print {
+  body.eval-printing-list #app,
+  body.eval-printing-list #sidebar,
+  body.eval-printing-list .topbar,
+  body.eval-printing-list .eval-modal-backdrop,
+  body.eval-printing-list #toast {
+    display: none !important;
+  }
+
+  body.eval-printing-list #evalPrintSheetContainer {
+    display: block !important;
+    position: static !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  body.eval-printing-list .eval-print-sheet {
+    width: 100% !important;
+    min-height: 0 !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+  }
+}
+
+/* Control independiente de Modalidad grupal + Confirmación + Estado vacío de filtro (Etapa 7B) */
+.eval-group-mode-apply-group {
+  flex: 1 1 auto;
+  min-width: 280px;
+}
+
+.eval-group-mode-apply-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.eval-group-mode-apply-row select {
+  flex: 1 1 170px;
+  min-width: 155px;
+}
+
+.eval-group-mode-apply-row .btn {
+  white-space: nowrap;
+  flex: 0 0 auto;
+}
+
+.eval-group-mode-confirm-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  background: #f8fafc;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font-size: 13px;
+  color: var(--navy);
+}
+
+.eval-group-mode-protect-note {
+  margin-top: 10px;
+  padding: 10px 12px;
+  background: #ecfdf5;
+  border: 1px solid #a7f3d0;
+  border-radius: 8px;
+  font-size: 12px;
+  color: #166534;
+  line-height: 1.5;
+}
+
+.eval-empty-filter-state {
+  padding: 36px 20px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  background: #fbfdfe;
+}
+
+.eval-empty-filter-icon {
+  font-size: 28px;
+  line-height: 1;
+}
+
+.eval-empty-filter-title {
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--navy);
+}
+
+.eval-empty-filter-desc {
+  margin: 0 0 8px;
+  max-width: 560px;
+  font-size: 13px;
+  color: var(--muted);
+  line-height: 1.45;
+}
+
+@media (max-width: 900px) {
+  .eval-print-controls-panel {
+    grid-template-columns: 1fr;
+  }
+  .eval-group-mode-apply-group {
+    min-width: 0;
+    width: 100%;
+  }
+  .eval-spreadsheet-table .eval-sticky-name,
+  .eval-resumen-compact-table .eval-sticky-name {
+    min-width: 145px;
+    max-width: 175px;
+  }
+}
+
+@media (max-width: 1180px) {
+  .eval-four-grades-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 1024px) {
+  .eval-ind-subjects-grid,
+  .eval-summary-fields-grid,
+  .eval-grupal-breakdown-grid,
+  .eval-honor-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .eval-three-grades-strip,
+  .eval-four-grades-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .eval-rubric-input {
+    width: 58px;
+    min-height: 36px;
+  }
+}
+
+/* ==========================================================================
+   10. REDISEÑO COMPACTO, T1|T2|T3 EN FILA, FILTROS EN LÍNEA Y RESPONSIVO (7B)
+   ========================================================================== */
+
+/* 10.1 Encabezado simplificado y eliminación del recuadro grande de periodos */
+#evaluaciones-trimestrales .page-head {
+  padding: 2px 0 8px;
+  margin-bottom: 8px;
+  gap: 10px;
+  align-items: center;
+}
+
+#evaluaciones-trimestrales .page-head .eyebrow {
+  display: none !important;
+}
+
+#evaluaciones-trimestrales .page-head h1 {
+  margin: 0;
+  font-size: 22px;
+  line-height: 1.2;
+}
+
+#evaluaciones-trimestrales .page-head p.muted {
+  margin: 2px 0 0;
+  font-size: 12.5px;
+}
+
+#evaluaciones-trimestrales .page-head [data-action="eval-save-draft"] {
+  display: none !important;
+}
+
+#evaluaciones-trimestrales .page-head .button-row {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+#evaluaciones-trimestrales .page-head [data-action="eval-refresh"] {
+  padding: 6px 10px;
+  font-size: 12px;
+  min-height: 32px;
+  white-space: nowrap;
+}
+
+#evaluaciones-trimestrales .eval-period-selector-panel {
+  display: none !important;
+}
+
+/* 10.2 Pestañas del módulo más compactas + T1|T2|T3 */
+#evaluaciones-trimestrales .eval-module-tabs {
+  margin-bottom: 10px;
+  padding: 4px;
+  gap: 4px;
+  align-items: center;
+  justify-content: flex-start;
+  overflow-x: auto;
+  flex-wrap: nowrap;
+}
+
+#evaluaciones-trimestrales .eval-tab-btn {
+  padding: 7px 11px;
+  font-size: 12.5px;
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.eval-compact-trimester-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px;
+  background: #f1f5f9;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+#evaluaciones-trimestrales:has(#evalTabCapturaGrupal.active) #evalModuleCompactTrimesterGroup {
+  display: none !important;
+}
+
+.eval-t-pill {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 42px;
+  height: 30px;
+  padding: 0 10px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--navy);
+  font-size: 12.5px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.eval-t-pill:hover {
+  background: #e2e8f0;
+}
+
+.eval-t-pill.active {
+  background: var(--navy);
+  color: #ffffff;
+  box-shadow: 0 2px 5px rgba(11, 59, 96, 0.22);
+}
+
+.eval-t-cal-dot {
+  display: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: #10b981;
+}
+
+.eval-t-pill.is-calendar-current .eval-t-cal-dot {
+  display: inline-block;
+}
+
+.eval-t-pill.active.is-calendar-current .eval-t-cal-dot {
+  background: #5eead4;
+}
+
+/* 10.3 Barra de Captura Grupal en 2 filas ultracompactas (Secciones + T1|T2|T3 arriba, filtros en línea abajo) */
+#evalTabCapturaGrupal .eval-grupal-toolbar-panel {
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+#evalTabCapturaGrupal .eval-grupal-toolbar-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-bottom: 6px;
+  border-bottom: 1px solid #edf2f7;
+}
+
+#evalTabCapturaGrupal .eval-subview-selector {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  background: #f1f5f9;
+  padding: 3px;
+  border-radius: 10px;
+  border: 1px solid #e2e8f0;
+}
+
+#evalTabCapturaGrupal .eval-subview-selector .btn.small {
+  border: none;
+  background: transparent;
+  color: #334155;
+  padding: 6px 11px;
+  font-size: 12.5px;
+  font-weight: 700;
+  border-radius: 7px;
+  box-shadow: none;
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+#evalTabCapturaGrupal .eval-subview-selector .btn.small.active {
+  background: #ffffff;
+  color: var(--navy);
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.12);
+}
+
+#evalTabCapturaGrupal .eval-grupal-toolbar-bottom {
+  display: flex;
+  flex-direction: row !important;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  padding: 0;
+  margin: 0;
+}
+
+.eval-inline-control {
+  display: inline-flex;
+  flex-direction: row !important;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px 2px 8px;
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  min-height: 34px;
+  height: auto !important;
+  flex: 0 1 auto !important;
+  min-width: 0 !important;
+}
+
+.eval-inline-control:focus-within {
+  border-color: var(--teal);
+  background: #ffffff;
+  box-shadow: 0 0 0 2px rgba(16, 169, 176, 0.14);
+}
+
+.eval-inline-prefix {
+  font-size: 11px;
+  font-weight: 800;
+  color: #475569;
+  white-space: nowrap;
+  user-select: none;
+}
+
+.eval-inline-control select,
+.eval-inline-control input {
+  border: none !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  padding: 3px 4px !important;
+  min-height: 28px !important;
+  height: 28px;
+  font-size: 12px !important;
+  font-weight: 700;
+  color: var(--navy);
+  min-width: 0;
+}
+
+.eval-inline-search {
+  flex: 1 1 170px !important;
+  min-width: 150px !important;
+}
+
+.eval-inline-search input {
+  width: 100%;
+  font-weight: 500;
+}
+
+#evalTabCapturaGrupal .eval-group-mode-apply-group {
+  flex: 0 1 auto !important;
+  min-width: 0 !important;
+  padding: 0;
+  border: none;
+  background: transparent;
+}
+
+#evalTabCapturaGrupal .eval-group-mode-apply-row {
+  gap: 6px;
+  flex-wrap: nowrap;
+}
+
+#evalTabCapturaGrupal #evalBtnApplyGroupMode {
+  min-height: 34px;
+  padding: 0 11px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+/* 10.4 Barra meta de tabla: «35 de 35 alumnos | Ampliar» */
+#evalTabCapturaGrupal .eval-grupal-table-panel {
+  padding: 10px 12px;
+}
+
+#evalTabCapturaGrupal .eval-grupal-table-meta-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+.eval-meta-right-cluster {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+/* 10.5 Modo ampliado de aprovechamiento máximo (más alumnos visibles) */
+body.eval-expanded-mode #evaluaciones-trimestrales .page-head,
+body.eval-expanded-mode #evaluaciones-trimestrales .eval-module-tabs,
+body.eval-expanded-mode #evalTabCapturaGrupal .eval-grupal-toolbar-bottom {
+  display: none !important;
+}
+
+body.eval-expanded-mode #evalTabCapturaGrupal .eval-grupal-toolbar-panel {
+  padding: 6px 10px !important;
+  margin-bottom: 0 !important;
+}
+
+body.eval-expanded-mode #evalTabCapturaGrupal .eval-grupal-toolbar-top {
+  padding-bottom: 0 !important;
+  border-bottom: none !important;
+}
+
+body.eval-expanded-mode #evalTabCapturaGrupal .eval-grupal-table-panel {
+  padding: 6px 10px !important;
+}
+
+body.eval-expanded-mode #evalTabCapturaGrupal .eval-config-actions-bar {
+  padding: 6px 10px !important;
+  margin-top: 0 !important;
+}
+
+/* 10.6 Desempeño integral (círculos) y Mensajes familiares (1, 2, 3) */
+.eval-desemp-circles {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+}
+
+.eval-desemp-circles .eval-ind-lvl-btn {
+  min-width: 28px;
+  min-height: 28px;
+  padding: 0;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.eval-desemp-cell:focus {
+  outline: none;
+}
+
+.eval-msg-slot-td {
+  vertical-align: top;
+}
+
+.eval-msg-slot-box {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.eval-msg-slot-textarea {
+  width: 100%;
+  box-sizing: border-box;
+  font-size: 11.5px;
+  line-height: 1.35;
+  padding: 5px 7px;
+  min-height: 48px;
+  resize: vertical;
+  border-radius: 7px;
+}
+
+.eval-msg-slot-textarea.is-over-limit {
+  border-color: #dc2626 !important;
+  background: #fef2f2 !important;
+}
+
+.eval-msg-slot-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+
+.eval-msg-slot-count {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.eval-msg-slot-count.is-over {
+  color: #dc2626;
+}
+
+.eval-msg-bank-mini-btn {
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: var(--navy);
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.eval-msg-bank-mini-btn:hover {
+  background: #e2e8f0;
+}
+
+/* 10.7 Resumen general: indicadores accionables, autorización y marcador Etapa 7C */
+.eval-pending-link-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid #fcd34d;
+  background: #fffbeb;
+  color: #92400e;
+  font-size: 10.5px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.14s ease;
+}
+
+.eval-pending-link-pill:hover {
+  background: #fef3c7;
+  border-color: #f59e0b;
+}
+
+.eval-pending-link-pill.is-partial {
+  background: #eff6ff;
+  border-color: #93c5fd;
+  color: #1d4ed8;
+}
+
+.eval-fulfill-pill.is-done {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: #ecfdf5;
+  border: 1px solid #86efac;
+  color: #166534;
+  font-size: 10.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.eval-resumen-auth-btn {
+  padding: 4px 8px !important;
+  font-size: 10.5px !important;
+  min-height: 26px !important;
+}
+
+.eval-btn-deliver-placeholder,
+.eval-btn-deliver-placeholder:disabled {
+  background: #f8fafc;
+  border: 1px dashed #94a3b8;
+  color: #475569;
+  opacity: 0.9;
+  cursor: not-allowed;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.eval-stage-pill {
+  font-size: 9.5px;
+  font-weight: 800;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: #e2e8f0;
+  color: #334155;
+}
+
+/* 10.8 Responsivo real: Tableta (<= 960px) y Celular (<= 640px) */
+@media (max-width: 960px) {
+  /* Anular regla global de base.css (max-width:900px) que oculta nth-child(2) y nth-child(3) */
+  #evaluaciones-trimestrales table th:nth-child(2),
+  #evaluaciones-trimestrales table td:nth-child(2),
+  #evaluaciones-trimestrales table th:nth-child(3),
+  #evaluaciones-trimestrales table td:nth-child(3) {
+    display: table-cell;
+  }
+  #evalTabCapturaGrupal .eval-grupal-toolbar-top {
+    gap: 8px;
+  }
+  #evalTabCapturaGrupal .eval-grupal-toolbar-bottom {
+    gap: 6px;
+  }
+  .eval-inline-control {
+    flex: 1 1 200px !important;
+    height: auto !important;
+  }
+  #evalTabCapturaGrupal .eval-group-mode-apply-row {
+    flex-wrap: wrap;
+    width: 100%;
+  }
+  .eval-desemp-circles .eval-ind-lvl-btn {
+    min-width: 36px;
+    min-height: 36px;
+  }
+}
+
+@media (max-width: 640px) {
+  #evaluaciones-trimestrales .eval-matrix-table th.eval-sticky-no,
+  #evaluaciones-trimestrales .eval-matrix-table td.eval-sticky-no {
+    width: 34px;
+    min-width: 34px;
+    max-width: 34px;
+    left: 0 !important;
+  }
+  #evaluaciones-trimestrales .eval-matrix-table th.eval-sticky-name,
+  #evaluaciones-trimestrales .eval-matrix-table td.eval-sticky-name {
+    left: 34px !important;
+    min-width: 118px;
+    max-width: 132px;
+    font-size: 11.5px;
+  }
+  #evaluaciones-trimestrales .page-head h1 {
+    font-size: 19px;
+  }
+  #evaluaciones-trimestrales .page-head .button-row {
+    justify-content: flex-start;
+  }
+  #evalTabCapturaGrupal .eval-subview-selector {
+    width: 100%;
+    overflow-x: auto;
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    -webkit-overflow-scrolling: touch;
+  }
+  #evalTabCapturaGrupal .eval-subview-selector .btn.small {
+    flex: 0 0 auto !important;
+    white-space: nowrap !important;
+    min-height: 40px;
+    padding: 8px 10px;
+  }
+  .eval-compact-trimester-group {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .eval-t-pill {
+    flex: 1 1 0;
+    min-height: 44px;
+    font-size: 14px;
+  }
+  .eval-inline-control {
+    flex: 1 0 100% !important;
+    width: 100%;
+    min-height: 44px;
+    height: auto !important;
+  }
+  .eval-inline-control select,
+  .eval-inline-control input {
+    min-height: 38px !important;
+    height: auto;
+    width: 100%;
+  }
+  #evalTabCapturaGrupal #evalBtnApplyGroupMode,
+  #evalTabCapturaGrupal .eval-config-actions-bar .btn {
+    min-height: 44px;
+    flex: 1 1 auto;
+  }
+  .eval-cell-input.eval-fast-input {
+    min-width: 56px;
+    min-height: 44px;
+    height: 44px;
+    font-size: 15px;
+  }
+  .eval-desemp-circles .eval-ind-lvl-btn {
+    min-width: 44px;
+    min-height: 44px;
+    font-size: 13px;
+  }
+  .eval-matrix-table-wrap {
+    max-height: 60vh;
+    padding-bottom: 24px;
+  }
+
+  /* Adaptación cómoda de Mensajes familiares en celular (tarjetas verticales sin scroll horizontal excesivo) */
+  #evaluaciones-trimestrales .eval-mensajes-table,
+  #evaluaciones-trimestrales .eval-mensajes-table tbody,
+  #evaluaciones-trimestrales .eval-mensajes-table tr,
+  #evaluaciones-trimestrales .eval-mensajes-table td {
+    display: block !important;
+    width: 100%;
+    box-sizing: border-box;
+  }
+  #evaluaciones-trimestrales .eval-mensajes-table thead {
+    display: none !important;
+  }
+  #evaluaciones-trimestrales .eval-mensajes-table tr.eval-msg-row {
+    background: #ffffff;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    margin-bottom: 10px;
+    padding: 8px 10px;
+    box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04);
+  }
+  #evaluaciones-trimestrales .eval-mensajes-table td {
+    border: none !important;
+    position: static !important;
+    max-width: none !important;
+    min-width: 0 !important;
+    box-shadow: none !important;
+    padding: 4px 0 !important;
+    text-align: left !important;
+  }
+  #evaluaciones-trimestrales .eval-mensajes-table td.eval-sticky-no {
+    display: inline-block !important;
+    width: auto;
+    margin-right: 6px;
+  }
+  #evaluaciones-trimestrales .eval-mensajes-table td.eval-sticky-name {
+    display: inline-block !important;
+    width: auto;
+  }
+  .eval-mensajes-table td.eval-msg-slot-td::before {
+    content: attr(data-label);
+    display: block;
+    font-size: 11px;
+    font-weight: 800;
+    color: var(--navy);
+    margin-bottom: 3px;
+  }
+  .eval-msg-slot-textarea {
+    min-height: 62px;
+    font-size: 14px;
+  }
+  .eval-msg-bank-mini-btn {
+    min-height: 36px;
+    padding: 4px 10px;
+    font-size: 12px;
+  }
+}
+
+/* ==========================================================================
+   11. REORGANIZACIÓN MULTIDISPOSITIVO, PANEL ESTADÍSTICO Y ENTREGA GRUPAL (7B)
+   ========================================================================== */
+
+/* 11.1 Ocultar legado de lista en Panel de seguimiento (reemplazado por informe estadístico grupal) */
+#evalTabSeguimiento > .eval-stats-grid,
+#evalTabSeguimiento > .eval-progress-panel,
+#evalTabSeguimiento > .eval-students-panel,
+#evalTabSeguimiento > #evalTrackingClosureBar,
+#evalTabSeguimiento > #evalHonorRollCard {
+  display: none !important;
+}
+
+/* 11.2 Informe estadístico grupal (Panel de seguimiento) */
+.eval-seg-report-root {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.eval-seg-header-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  background: #ffffff;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 10px 14px;
+  box-shadow: var(--shadow);
+}
+
+.eval-seg-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--navy);
+}
+
+.eval-seg-sub {
+  margin: 2px 0 0;
+  font-size: 12px;
+}
+
+.eval-seg-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.eval-seg-badge.is-definitive {
+  background: #ecfdf5;
+  color: #166534;
+  border: 1px solid #86efac;
+}
+
+.eval-seg-badge.is-provisional {
+  background: #fffbeb;
+  color: #92400e;
+  border: 1px solid #fde68a;
+}
+
+.eval-seg-badge.is-neutral {
+  background: #f1f5f9;
+  color: #334155;
+  border: 1px solid #cbd5e1;
+}
+
+.eval-seg-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.eval-seg-kpi-card {
+  background: #ffffff;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 10px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04);
+  min-width: 0;
+}
+
+.eval-seg-kpi-label {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #475569;
+  line-height: 1.25;
+}
+
+.eval-seg-kpi-val {
+  font-size: 20px;
+  font-weight: 800;
+  color: var(--navy);
+  line-height: 1.2;
+}
+
+.eval-seg-kpi-sub {
+  font-size: 10.5px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.eval-seg-two-col {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  align-items: start;
+}
+
+.eval-seg-card {
+  padding: 12px 14px;
+  margin: 0;
+}
+
+.eval-seg-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.eval-seg-card-head h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--navy);
+}
+
+.eval-seg-bars-list {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.eval-seg-bar-row.is-group-row {
+  padding-bottom: 8px;
+  border-bottom: 1px dashed #e2e8f0;
+}
+
+.eval-seg-bar-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.eval-seg-bar-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--navy);
+}
+
+.eval-seg-bar-val {
+  font-size: 12.5px;
+  color: var(--navy);
+  white-space: nowrap;
+}
+
+.eval-seg-bar-sub {
+  font-size: 10.5px;
+  color: var(--muted);
+  margin-left: 5px;
+  font-weight: 500;
+}
+
+.eval-seg-bar-track {
+  width: 100%;
+  height: 8px;
+  background: #edf2f7;
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.eval-seg-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.25s ease;
+}
+
+.eval-seg-bar-fill.is-navy {
+  background: var(--navy);
+}
+
+.eval-seg-bar-fill.is-teal {
+  background: var(--teal);
+}
+
+.eval-seg-mini-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.eval-seg-mini-box {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 9px;
+  padding: 7px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.eval-seg-mini-box span {
+  font-size: 10.5px;
+  color: #475569;
+  font-weight: 600;
+}
+
+.eval-seg-mini-box b {
+  font-size: 15px;
+  color: var(--navy);
+  font-weight: 800;
+}
+
+.eval-seg-footnote {
+  margin: 8px 0 0;
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.eval-seg-empty-box {
+  background: #f8fafc;
+  border: 1px dashed #cbd5e1;
+  border-radius: 10px;
+  padding: 14px;
+  text-align: center;
+  color: #475569;
+  font-size: 12px;
+}
+
+.eval-seg-ranking-wrap {
+  max-height: 290px;
+  overflow: auto;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+}
+
+.eval-seg-ranking-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+
+.eval-seg-ranking-table thead th {
+  position: sticky;
+  top: 0;
+  background: #f1f5f9;
+  z-index: 3;
+  padding: 7px 8px;
+  font-size: 11px;
+}
+
+.eval-seg-ranking-table tbody td {
+  padding: 6px 8px;
+  border-bottom: 1px solid #edf2f7;
+}
+
+.eval-seg-tie-chip {
+  display: inline-block;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: #ffedd5;
+  color: #9a3412;
+  font-size: 9.5px;
+  font-weight: 800;
+}
+
+.eval-seg-cp-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.eval-seg-cp-block {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 9px 11px;
+}
+
+.eval-seg-cp-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--navy);
+}
+
+.eval-seg-cp-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 7px;
+}
+
+.eval-seg-cp-pill {
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.eval-seg-cp-pill.is-good { background: #ecfdf5; color: #166534; border: 1px solid #bbf7d0; }
+.eval-seg-cp-pill.is-mid  { background: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe; }
+.eval-seg-cp-pill.is-warn { background: #fff7ed; color: #9a3412; border: 1px solid #fed7aa; }
+
+/* 11.3 Pestaña independiente Resumen general y botón único de entrega grupal */
+.eval-resumen-toolbar-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 11px 14px !important;
+}
+
+.eval-resumen-delivery-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  background: #f8fafc;
+  border: 1px solid #dbe4ee;
+  border-radius: 11px;
+}
+
+.eval-delivery-progress-col {
+  flex: 1 1 360px;
+  min-width: 0;
+}
+
+.eval-delivery-headline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 13.5px;
+  color: var(--navy);
+}
+
+.eval-delivery-sync-chip {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+
+.eval-delivery-sync-chip.is-synced {
+  background: #ecfdf5;
+  color: #166534;
+  border: 1px solid #86efac;
+}
+
+.eval-delivery-sync-chip.is-pending {
+  background: #fffbeb;
+  color: #92400e;
+  border: 1px solid #fde68a;
+}
+
+.eval-progress-bar-fill.is-ready-green {
+  background: #15803d !important;
+}
+
+.eval-delivery-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 11.5px;
+  color: #475569;
+}
+
+.eval-delivery-block-note {
+  color: #92400e;
+  font-weight: 600;
+}
+
+.eval-delivery-ready-note {
+  color: #15803d;
+  font-weight: 700;
+}
+
+.eval-delivery-cta-col {
+  flex: 0 0 auto;
+}
+
+.eval-btn-deliver-blocked,
+.eval-btn-deliver-blocked:disabled {
+  background: #e2e8f0 !important;
+  border: 1px solid #cbd5e1 !important;
+  color: #475569 !important;
+  cursor: not-allowed;
+  opacity: 0.92;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 6px 14px;
+}
+
+.eval-btn-deliver-ready {
+  background: #15803d !important;
+  border: 1px solid #166534 !important;
+  color: #ffffff !important;
+  cursor: pointer;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 6px 14px;
+  box-shadow: 0 4px 12px rgba(21, 128, 61, 0.25);
+}
+
+.eval-btn-deliver-ready:hover {
+  background: #166534 !important;
+}
+
+.eval-btn-deliver-published,
+.eval-btn-deliver-published:disabled {
+  background: #dcfce7 !important;
+  border: 1px solid #86efac !important;
+  color: #15803d !important;
+  cursor: default;
+  opacity: 0.96;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.eval-pub-meta-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #15803d;
+  background: #dcfce7;
+  border: 1px solid #86efac;
+  border-radius: 999px;
+  padding: 2px 10px;
+}
+
+.eval-pub-meta-chip.is-repub-notice {
+  color: #1d4ed8;
+  background: #eff6ff;
+  border-color: #93c5fd;
+}
+
+.eval-pub-confirm-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.eval-pub-confirm-card {
+  background: #f8fafc;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px 10px;
+  text-align: center;
+}
+
+.eval-pub-confirm-card span {
+  display: block;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.eval-pub-confirm-card b {
+  display: block;
+  font-size: 15px;
+  color: var(--navy);
+  margin-top: 2px;
+}
+
+.eval-pub-info-box {
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 12px;
+  color: #14532d;
+  margin-bottom: 10px;
+}
+
+.eval-pub-warning-box {
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 12px;
+  color: #78350f;
+}
+
+.eval-stage-pill.is-ready {
+  background: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+}
+
+.eval-resumen-grade-btn,
+.eval-exact-breakdown-trigger {
+  border: none;
+  background: transparent;
+  padding: 2px 5px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-weight: 800;
+  font-size: inherit;
+  color: inherit;
+  transition: background-color 0.14s ease;
+}
+
+.eval-resumen-grade-btn:hover,
+.eval-exact-breakdown-trigger:hover {
+  background: rgba(16, 169, 176, 0.12);
+}
+
+.eval-resumen-status-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.eval-resumen-reason-micro {
+  font-size: 10px;
+  color: #64748b;
+  max-width: 185px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.eval-resumen-reason-micro.is-ready-close {
+  color: #15803d;
+  font-weight: 700;
+}
+
+.eval-resumen-reason-micro.is-closed-note {
+  color: #1d4ed8;
+  font-weight: 700;
+}
+
+.eval-resumen-reason-micro.is-published-note {
+  color: #15803d;
+  font-weight: 700;
+}
+
+.eval-btn-group-close-ready {
+  background: #1d4ed8 !important;
+  border: 1px solid #1e40af !important;
+  color: #ffffff !important;
+  font-weight: 800;
+}
+
+.eval-btn-group-close-ready:hover {
+  background: #1e40af !important;
+}
+
+.eval-btn-group-close-done,
+.eval-btn-group-close-done:disabled {
+  background: #eff6ff !important;
+  border: 1px solid #93c5fd !important;
+  color: #1d4ed8 !important;
+  font-weight: 800;
+  opacity: 0.95;
+  cursor: default;
+}
+
+/* 11.4 Captura individual optimizada (selector de campo y 3 mensajes) */
+.eval-ind-field-filter-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+  background: #ffffff;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 8px 10px;
+}
+
+.eval-ind-save-mini-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.eval-ind-three-messages {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.eval-ind-msg-slot-card {
+  background: #f8fafc;
+  border: 1px solid #dbe4ee;
+  border-radius: 11px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.eval-ind-msg-slot-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.eval-ind-msg-slot-textarea {
+  width: 100%;
+  box-sizing: border-box;
+  font-size: 13px;
+  line-height: 1.4;
+  min-height: 76px;
+  resize: vertical;
+}
+
+.eval-ind-msg-slot-textarea.is-over-limit {
+  border-color: #dc2626 !important;
+  background: #fef2f2 !important;
+}
+
+.eval-ind-msg-slot-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+
+/* 11.5 Adaptación responsiva multidispositivo (1180, 960, 640 y 360 px) */
+@media (max-width: 1180px) {
+  .eval-seg-kpi-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .eval-seg-mini-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 960px) {
+  .eval-seg-two-col {
+    grid-template-columns: 1fr;
+  }
+  .eval-ind-three-messages {
+    grid-template-columns: 1fr;
+  }
+  .eval-resumen-delivery-banner {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .eval-delivery-cta-col .btn {
+    width: 100%;
+    justify-content: center;
+  }
+}
+
+@media (max-width: 640px) {
+  .eval-seg-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .eval-seg-kpi-val {
+    font-size: 18px;
+  }
+  .eval-seg-ranking-table {
+    font-size: 12px;
+  }
+  #evalTabCapturaIndividual .eval-ind-nav-bar .btn,
+  #evalTabCapturaIndividual .eval-ind-subtab-btn,
+  #evalTabCapturaIndividual .eval-ind-save-mini-row .btn,
+  #evalTabCapturaIndividual .eval-ind-bottom-actions .btn,
+  #evalTabCapturaIndividual .eval-ind-msg-slot-head .btn,
+  #evalTabResumenGeneral .eval-btn-deliver-blocked,
+  #evalTabResumenGeneral .eval-btn-deliver-ready {
+    min-height: 44px;
+  }
+  #evalTabCapturaIndividual .eval-ind-nav-bar {
+    gap: 6px;
+  }
+  #evalTabCapturaIndividual .eval-ind-student-select-wrap {
+    flex: 1 0 100%;
+    order: -1;
+  }
+  #evalTabCapturaIndividual .eval-ind-nav-bar .btn {
+    flex: 1 1 44%;
+    min-width: 110px;
+  }
+  #evalTabCapturaIndividual .eval-ind-nav-panel {
+    padding: 10px 12px;
+    gap: 8px;
+  }
+  #evalTabCapturaIndividual .eval-ind-student-profile-bar {
+    padding: 8px 10px;
+  }
+  #evalTabCapturaIndividual {
+    padding-bottom: 24px;
+  }
+  #evalTabResumenGeneral .eval-resumen-filters-row {
+    gap: 6px;
+  }
+}
+
+/* ==========================================================================
+   12. ENCABEZADO SUPERIOR UNIFICADO Y PANEL DE SEGUIMIENTO 3 COLUMNAS (7B)
+   ========================================================================== */
+
+/* 12.1 Encabezado superior unificado (exclusivo de Evaluaciones Trimestrales) */
+body.eval-view-active #evaluaciones-trimestrales .page-head {
+  display: none !important;
+}
+
+body.eval-view-active #evaluaciones-trimestrales.view {
+  padding-top: 10px;
+}
+
+body.eval-view-active .topbar {
+  height: auto;
+  min-height: 60px;
+  padding: 8px 20px;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+body.eval-view-active .topbar .current-page-context {
+  min-width: 220px;
+  flex: 1 1 260px;
+}
+
+body.eval-view-active .topbar .current-page-context strong {
+  font-size: 18px;
+  line-height: 1.2;
+}
+
+body.eval-view-active .topbar .current-page-context .top-meta {
+  font-size: 11.5px;
+  line-height: 1.3;
+  color: var(--muted);
+  display: block;
+  margin-top: 1px;
+}
+
+.eval-topbar-controls-slot {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-left: auto;
+}
+
+.eval-topbar-controls-slot .button-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin: 0;
+}
+
+.eval-topbar-controls-slot [data-action="eval-save-draft"] {
+  display: none !important;
+}
+
+.eval-topbar-controls-slot .btn {
+  padding: 6px 10px;
+  font-size: 12px;
+  min-height: 32px;
+}
+
+.eval-topbar-controls-slot .eval-sync-pill {
+  font-size: 11.5px;
+  padding: 4px 9px;
+}
+
+body.eval-view-active #evaluaciones-trimestrales .eval-module-tabs {
+  margin-top: 0;
+  margin-bottom: 10px;
+}
+
+/* 12.2 Fila superior compacta de 8 indicadores del trimestre */
+.eval-seg-kpi-grid.eval-seg-kpi-8 {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.eval-seg-kpi-8 .eval-seg-kpi-card {
+  padding: 8px 9px;
+  border-radius: 10px;
+  gap: 2px;
+}
+
+.eval-seg-kpi-8 .eval-seg-kpi-label {
+  font-size: 10px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.eval-seg-kpi-8 .eval-seg-kpi-val {
+  font-size: 18px;
+  line-height: 1.15;
+}
+
+.eval-seg-kpi-inline {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.eval-seg-mini-tag {
+  font-size: 9.5px;
+  font-weight: 800;
+  padding: 1px 5px;
+  border-radius: 999px;
+}
+
+.eval-seg-mini-tag.is-prov { background: #fffbeb; color: #92400e; border: 1px solid #fde68a; }
+.eval-seg-mini-tag.is-def  { background: #ecfdf5; color: #166534; border: 1px solid #86efac; }
+
+/* 12.3 Distribución principal en 3 columnas (Rendimiento compacto | Asistencia | Top 10) */
+.eval-seg-three-col {
+  display: grid;
+  grid-template-columns: minmax(225px, 0.75fr) minmax(295px, 1.1fr) minmax(295px, 1.15fr);
+  gap: 10px;
+  align-items: stretch;
+}
+
+.eval-seg-academic-card .eval-seg-bars-compact {
+  gap: 10px;
+}
+
+.eval-seg-bar-track-compact {
+  height: 7px;
+}
+
+.eval-seg-bar-row.is-group-final-row {
+  margin-top: 4px;
+  padding-top: 9px;
+  border-top: 1.5px solid #dbe4ee;
+}
+
+.eval-seg-bar-row.is-group-final-row .eval-seg-bar-title {
+  font-weight: 800;
+  color: var(--navy);
+}
+
+.eval-seg-att-hero-val {
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--teal);
+  line-height: 1;
+}
+
+.eval-seg-subblock-title {
+  font-size: 11px;
+  font-weight: 800;
+  color: #475569;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  margin-bottom: 6px;
+}
+
+.eval-seg-months-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(92px, 1fr));
+  gap: 5px;
+}
+
+.eval-seg-month-pill {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 5px 7px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.eval-seg-month-pill.is-empty {
+  background: #fbfcfd;
+  border-style: dashed;
+}
+
+.eval-seg-month-name {
+  font-size: 10px;
+  font-weight: 700;
+  color: #475569;
+}
+
+.eval-seg-month-val {
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--navy);
+}
+
+.eval-seg-month-pill.is-empty .eval-seg-month-val {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.eval-seg-compact-table-wrap {
+  max-height: 240px;
+  overflow: auto;
+  border: 1px solid #e2e8f0;
+  border-radius: 9px;
+}
+
+.eval-seg-top10-wrap {
+  max-height: 360px;
+}
+
+.eval-seg-name-cell {
+  font-weight: 700;
+  color: var(--navy);
+  font-size: 12px;
+  line-height: 1.25;
+}
+
+/* 12.4 Tareas (alumnos únicos) y Conducta / Participación (alumnos únicos) */
+.eval-seg-tasks-summary-4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+  margin-bottom: 10px;
+}
+
+.eval-seg-student-buckets {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.eval-seg-bucket-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
+  font-size: 12px;
+}
+
+.eval-seg-bucket-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.eval-seg-bucket-row.is-green { background: #f0fdf4; border-color: #bbf7d0; }
+.eval-seg-bucket-row.is-green .eval-seg-bucket-dot { background: #16a34a; }
+.eval-seg-bucket-row.is-amber { background: #fffbeb; border-color: #fde68a; }
+.eval-seg-bucket-row.is-amber .eval-seg-bucket-dot { background: #d97706; }
+.eval-seg-bucket-row.is-red   { background: #fef2f2; border-color: #fecaca; }
+.eval-seg-bucket-row.is-red .eval-seg-bucket-dot   { background: #dc2626; }
+
+.eval-seg-bucket-label {
+  color: var(--navy);
+  font-weight: 700;
+}
+
+.eval-seg-bucket-label small {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.eval-seg-bucket-val {
+  margin-left: auto;
+  color: var(--navy);
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.eval-seg-inline-notes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.eval-seg-note-chip {
+  font-size: 11px;
+  color: #475569;
+  background: #f1f5f9;
+  border: 1px solid #e2e8f0;
+  padding: 3px 8px;
+  border-radius: 999px;
+}
+
+.eval-seg-cp-two-cols {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.eval-seg-cp-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 7px;
+}
+
+.eval-seg-cp-line {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 5px 8px;
+  border-radius: 7px;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.eval-seg-cp-line.is-good    { background: #ecfdf5; color: #166534; }
+.eval-seg-cp-line.is-mid     { background: #eff6ff; color: #1d4ed8; }
+.eval-seg-cp-line.is-bad     { background: #fef2f2; color: #b91c1c; }
+.eval-seg-cp-line.is-neutral { background: #f1f5f9; color: #475569; }
+
+/* 12.5 Top 10 alumnos que requieren mayor seguimiento */
+.eval-seg-fu-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.eval-seg-fu-pill.is-good    { background: #ecfdf5; color: #166534; border: 1px solid #bbf7d0; }
+.eval-seg-fu-pill.is-mid     { background: #fffbeb; color: #92400e; border: 1px solid #fde68a; }
+.eval-seg-fu-pill.is-bad     { background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; }
+.eval-seg-fu-pill.is-neutral { background: #f1f5f9; color: #475569; border: 1px solid #cbd5e1; }
+
+.eval-seg-aspect-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #fff7ed;
+  border: 1px solid #fdba74;
+  color: #9a3412;
+  font-size: 11px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+/* 12.6 Responsividad del encabezado unificado y Panel de seguimiento */
+@media (max-width: 1200px) {
+  .eval-seg-kpi-grid.eval-seg-kpi-8 {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .eval-seg-three-col {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .eval-seg-ranking-card {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 760px) {
+  .eval-seg-three-col {
+    grid-template-columns: 1fr;
+  }
+  .eval-seg-ranking-card {
+    grid-column: auto;
+  }
+  .eval-seg-cp-two-cols {
+    grid-template-columns: 1fr;
+  }
+  .eval-seg-tasks-summary-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+}
+
+@media (max-width: 640px) {
+  body.eval-view-active .topbar {
+    padding: 8px 12px;
+    gap: 8px;
+  }
+  body.eval-view-active .topbar .current-page-context strong {
+    font-size: 16px;
+  }
+  body.eval-view-active .topbar .current-page-context .top-meta {
+    font-size: 11px;
+  }
+  .eval-topbar-controls-slot {
+    width: 100%;
+    margin-left: 0;
+    order: 4;
+  }
+  .eval-topbar-controls-slot .btn {
+    min-height: 44px;
+    flex: 1 1 auto;
+  }
+  .eval-seg-kpi-grid.eval-seg-kpi-8 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .eval-seg-kpi-8 .eval-seg-kpi-val {
+    font-size: 16px;
+  }
+}
+
+/* ============================================================================
+ * 13. ETAPA 8.4.A — OPTIMIZACIÓN VISUAL, AGRUPACIÓN COMPACTA Y ADAPTACIÓN
+ *     MULTIDISPOSITIVO DEL MÓDULO DOCENTE (06/12/2026)
+ * ============================================================================ */
+
+/* 13.1 Prevención global de desbordamiento horizontal y compactación compartida */
+#evaluaciones-trimestrales,
+#evaluaciones-trimestrales .eval-tab-content,
+#evaluaciones-trimestrales .eval-config-container,
+#evaluaciones-trimestrales .eval-activities-container,
+#evaluaciones-trimestrales .eval-grupal-container,
+#evaluaciones-trimestrales .eval-ind-container {
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+#evaluaciones-trimestrales .table-wrap,
+#evaluaciones-trimestrales .eval-matrix-table-wrap,
+#evaluaciones-trimestrales .eval-seg-table-wrap,
+#evaluaciones-trimestrales .eval-resumen-table-wrap {
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Navegación de pestañas y barras de herramientas compartidas */
+#evaluaciones-trimestrales .eval-module-tabs {
+  gap: 5px;
+  margin-bottom: 10px;
+  padding-bottom: 6px;
+}
+
+#evaluaciones-trimestrales .eval-tab-btn {
+  padding: 6px 10px;
+  font-size: 12.5px;
+  min-height: 38px;
+  border-radius: 9px;
+}
+
+/* Barra de guardado compacta (Selección, Captura grupal y Criterios) */
+#evaluaciones-trimestrales .eval-config-actions-bar {
+  padding: 7px 14px;
+  gap: 6px 12px;
+  border-radius: 11px;
+  margin-top: 2px;
+  align-items: center;
+  bottom: 8px;
+}
+
+#evaluaciones-trimestrales .eval-config-actions-bar .button-row {
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+#evaluaciones-trimestrales .eval-config-actions-bar .btn {
+  padding: 6px 12px;
+  font-size: 12.5px;
+  min-height: 34px;
+  line-height: 1.2;
+}
+
+/* 13.2 Panel de seguimiento — compactación equilibrada en escritorio */
+#evalTabSeguimiento .eval-seg-kpi-grid.eval-seg-kpi-8 {
+  gap: 7px;
+  margin-bottom: 8px;
+}
+
+#evalTabSeguimiento .eval-seg-kpi-8 .eval-seg-kpi-card {
+  padding: 6px 9px;
+  gap: 2px;
+}
+
+#evalTabSeguimiento .eval-seg-three-col,
+#evalTabSeguimiento .eval-seg-two-col {
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+#evalTabSeguimiento .eval-seg-card {
+  padding: 9px 11px;
+}
+
+#evalTabSeguimiento .eval-seg-card-head {
+  margin-bottom: 6px;
+  padding-bottom: 5px;
+}
+
+/* 13.3 Selección de actividades — compactación de KPIs, filtros, tabla y resumen secundario */
+#evalTabSeleccionActividades .eval-activities-container {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+#evalTabSeleccionActividades .eval-activities-stats {
+  gap: 8px;
+  margin-bottom: 0;
+}
+
+#evalTabSeleccionActividades .eval-activities-stats .eval-stat-card {
+  padding: 9px 12px;
+  border-radius: 11px;
+}
+
+#evalTabSeleccionActividades .eval-activities-stats .eval-stat-num {
+  font-size: 20px;
+  margin-bottom: 2px;
+}
+
+#evalTabSeleccionActividades .eval-activities-filter-panel,
+#evalTabSeleccionActividades .eval-activities-table-panel {
+  padding: 10px 14px;
+  margin-bottom: 0;
+}
+
+#evalTabSeleccionActividades .eval-activities-filter-panel .eval-table-head {
+  margin-bottom: 8px !important;
+  gap: 8px;
+}
+
+#evalTabSeleccionActividades .eval-activities-filter-panel h2 {
+  font-size: 15.5px;
+  margin: 0 0 2px;
+}
+
+#evalTabSeleccionActividades .eval-activities-filter-panel .muted {
+  font-size: 12px;
+  margin: 0;
+}
+
+#evalTabSeleccionActividades .eval-activities-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+
+#evalTabSeleccionActividades .eval-activities-toolbar .compact-input {
+  padding: 6px 9px;
+  font-size: 12.5px;
+  min-height: 34px;
+}
+
+#evalTabSeleccionActividades .eval-activities-table th {
+  padding: 8px 10px;
+  font-size: 11.5px;
+}
+
+#evalTabSeleccionActividades .eval-activities-table td {
+  padding: 7px 10px;
+  font-size: 12.5px;
+}
+
+#evalTabSeleccionActividades .eval-secondary-records-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+#evalTabSeleccionActividades .eval-secondary-record-card {
+  padding: 10px 12px;
+  margin-bottom: 0;
+}
+
+#evalTabSeleccionActividades .eval-secondary-record-card h3 {
+  font-size: 13.5px;
+  margin: 0;
+}
+
+#evalTabSeleccionActividades .eval-secondary-record-card p.muted {
+  font-size: 11.5px !important;
+  margin-bottom: 6px !important;
+  line-height: 1.35;
+}
+
+/* 13.4 Captura grupal e individual — aprovechamiento horizontal y filas compactas */
+#evalTabCapturaGrupal .eval-grupal-container {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+#evalTabCapturaGrupal .eval-grupal-toolbar-panel {
+  padding: 9px 12px;
+  margin-bottom: 0;
+}
+
+#evalTabCapturaGrupal .eval-grupal-toolbar-top {
+  gap: 6px 8px;
+  margin-bottom: 7px;
+  padding-bottom: 7px;
+}
+
+#evalTabCapturaGrupal .eval-grupal-toolbar-bottom {
+  gap: 6px 10px;
+}
+
+#evalTabCapturaGrupal .eval-grupal-toolbar-bottom .eval-filter-group {
+  gap: 3px;
+}
+
+#evalTabCapturaGrupal .eval-grupal-toolbar-bottom .eval-filter-group label {
+  font-size: 11px;
+}
+
+#evalTabCapturaGrupal .eval-grupal-toolbar-bottom .compact-input {
+  padding: 5px 9px;
+  font-size: 12.5px;
+  min-height: 34px;
+}
+
+#evalTabCapturaGrupal .eval-grupal-table-panel {
+  padding: 8px 10px;
+  margin-bottom: 0;
+}
+
+#evalTabCapturaGrupal .eval-grupal-table-meta-bar {
+  margin-bottom: 6px;
+  gap: 6px 10px;
+}
+
+#evalTabCapturaGrupal .eval-spreadsheet-table th {
+  padding: 6px 7px;
+  font-size: 11.5px;
+}
+
+#evalTabCapturaGrupal .eval-spreadsheet-table td {
+  padding: 4px 6px;
+  font-size: 12.5px;
+}
+
+#evalTabCapturaIndividual .eval-ind-container {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+#evalTabCapturaIndividual .eval-ind-nav-panel {
+  padding: 10px 14px;
+  margin-bottom: 0;
+}
+
+#evalTabCapturaIndividual .eval-ind-subtabs {
+  gap: 6px;
+  margin-bottom: 0;
+}
+
+#evalTabCapturaIndividual .eval-ind-subtab-btn {
+  padding: 8px 12px;
+  font-size: 13px;
+}
+
+/* 13.5 Resumen general — indicadores y tabla compacta */
+#evalTabResumenGeneral .eval-resumen-table th {
+  padding: 8px 10px;
+  font-size: 11.5px;
+}
+
+#evalTabResumenGeneral .eval-resumen-table td {
+  padding: 7px 10px;
+  font-size: 12.5px;
+}
+
+/* 13.6 Criterios y periodos — agrupación en rejilla equilibrada (6 secciones) */
+#evalTabCriterios .eval-config-container {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 10px;
+  align-items: start;
+}
+
+#evalTabCriterios .eval-config-section {
+  grid-column: 1 / -1;
+  padding: 11px 14px;
+  border-radius: 13px;
+  margin: 0;
+}
+
+#evalTabCriterios .eval-config-section-title {
+  margin-bottom: 8px;
+  padding-bottom: 6px;
+  gap: 8px;
+}
+
+#evalTabCriterios .eval-config-section-title h3 {
+  font-size: 14.5px;
+  margin: 0 0 1px;
+}
+
+#evalTabCriterios .eval-config-section-title p {
+  font-size: 12px;
+  margin: 0;
+  line-height: 1.35;
+}
+
+/* Apartado 1: Ciclo escolar compacto */
+#evalTabCriterios .eval-meta-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+#evalTabCriterios .eval-meta-box {
+  padding: 7px 11px;
+  border-radius: 9px;
+}
+
+#evalTabCriterios .eval-meta-box label {
+  font-size: 10.5px;
+  margin-bottom: 3px;
+}
+
+#evalTabCriterios .eval-meta-box .input {
+  padding: 5px 8px;
+  font-size: 13px;
+  min-height: 32px;
+}
+
+#evalTabCriterios .eval-meta-box .meta-value {
+  font-size: 13.5px;
+}
+
+/* Apartado 2: Periodos trimestrales con fechas en 2 columnas dentro de cada tarjeta */
+#evalTabCriterios .eval-periods-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+#evalTabCriterios .eval-period-edit-card {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 8px;
+  padding: 9px 11px;
+  border-radius: 11px;
+}
+
+#evalTabCriterios .eval-period-card-header {
+  grid-column: 1 / -1;
+  margin-bottom: 0;
+  padding-bottom: 5px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 6px;
+  min-width: 0;
+}
+
+#evalTabCriterios .eval-period-card-header .eval-status-pill {
+  font-size: 9.5px;
+  padding: 3px 7px;
+  white-space: normal;
+  line-height: 1.2;
+  max-width: 100%;
+  letter-spacing: 0.02em;
+}
+
+#evalTabCriterios .eval-period-card-title {
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+#evalTabCriterios .eval-period-edit-card .eval-date-field-group {
+  margin: 0;
+  min-width: 0;
+}
+
+#evalTabCriterios .eval-period-edit-card .eval-date-field-group:last-child {
+  grid-column: 1 / -1;
+}
+
+#evalTabCriterios .eval-period-edit-card .eval-date-field-group label {
+  font-size: 10.5px;
+  margin-bottom: 2px;
+  display: block;
+}
+
+#evalTabCriterios .eval-period-edit-card .eval-date-input,
+#evalTabCriterios .eval-period-edit-card .eval-period-status-select {
+  padding: 5px 7px;
+  font-size: 12px;
+  min-height: 32px;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+#evalTabCriterios .eval-validation-alert {
+  margin-top: 8px;
+  padding: 7px 11px;
+  font-size: 12px;
+}
+
+/* Apartado 3: Porcentajes de evaluación en 2 columnas compactas */
+#evalTabCriterios .eval-criteria-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px 10px;
+}
+
+#evalTabCriterios .eval-criteria-row {
+  padding: 7px 10px;
+  gap: 8px;
+  border-radius: 10px;
+  align-items: center;
+}
+
+#evalTabCriterios .eval-criteria-row .eval-criteria-name,
+#evalTabCriterios .eval-criteria-row strong {
+  font-size: 13px;
+}
+
+#evalTabCriterios .eval-criteria-row .eval-criteria-desc,
+#evalTabCriterios .eval-criteria-row small,
+#evalTabCriterios .eval-criteria-row p {
+  font-size: 11.5px;
+  line-height: 1.3;
+  margin: 1px 0 0;
+}
+
+#evalTabCriterios .eval-criteria-input,
+#evalTabCriterios .eval-criteria-row input[type="number"] {
+  width: 68px;
+  min-width: 64px;
+  padding: 5px 7px;
+  font-size: 13px;
+  min-height: 32px;
+  text-align: center;
+}
+
+#evalTabCriterios .eval-sum-bar-container {
+  margin-top: 8px;
+  padding: 8px 12px;
+  border-radius: 10px;
+}
+
+#evalTabCriterios .eval-sum-bar-container strong {
+  font-size: 13px;
+}
+
+#evalTabCriterios .eval-sum-bar-container p {
+  font-size: 11.5px;
+}
+
+#evalTabCriterios .eval-sum-badge {
+  padding: 5px 12px;
+  font-size: 13px;
+}
+
+/* Apartados 4, 5 y 6: Escalas de valoración compactas y equilibradas */
+#evalTabCriterios .eval-config-section:nth-of-type(4) {
+  grid-column: 1 / -1;
+}
+
+#evalTabCriterios .eval-config-section:nth-of-type(4) .eval-values-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+}
+
+#evalTabCriterios .eval-config-section:nth-of-type(5),
+#evalTabCriterios .eval-config-section:nth-of-type(6) {
+  grid-column: span 6;
+}
+
+#evalTabCriterios .eval-config-section:nth-of-type(5) .eval-values-grid,
+#evalTabCriterios .eval-config-section:nth-of-type(6) .eval-values-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+#evalTabCriterios .eval-value-card {
+  padding: 8px 10px;
+  gap: 5px;
+  border-radius: 10px;
+}
+
+#evalTabCriterios .eval-value-card-header {
+  gap: 6px;
+}
+
+#evalTabCriterios .eval-value-level {
+  font-size: 12.5px;
+}
+
+#evalTabCriterios .eval-value-input {
+  padding: 5px 8px;
+  font-size: 13px;
+  min-height: 32px;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+#evalTabCriterios .eval-value-note {
+  font-size: 11px;
+  line-height: 1.3;
+}
+
+#evalTabCriterios .eval-config-actions-bar {
+  grid-column: 1 / -1;
+}
+
+/* 13.7 Adaptación a Tableta (<= 1080px y vertical 768x1024) */
+@media (max-width: 1080px) {
+  #evalTabCriterios .eval-periods-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  #evalTabCriterios .eval-config-section:nth-of-type(4) .eval-values-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  #evalTabCriterios .eval-config-section:nth-of-type(5),
+  #evalTabCriterios .eval-config-section:nth-of-type(6) {
+    grid-column: 1 / -1;
+  }
+  #evalTabSeleccionActividades .eval-secondary-records-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  #evalTabSeleccionActividades .eval-activities-stats {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 899px) {
+  #evalTabCriterios .eval-criteria-list {
+    grid-template-columns: 1fr;
+  }
+  #evalTabCriterios .eval-meta-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  #evalTabCriterios .eval-periods-grid {
+    grid-template-columns: 1fr;
+  }
+  #evalTabCriterios .eval-config-section:nth-of-type(4) .eval-values-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  #evalTabSeleccionActividades .eval-secondary-records-grid {
+    grid-template-columns: 1fr;
+  }
+  #evaluaciones-trimestrales .eval-tab-btn,
+  #evaluaciones-trimestrales .eval-config-actions-bar .btn,
+  #evalTabCapturaIndividual .eval-ind-subtab-btn {
+    min-height: 44px;
+  }
+}
+
+/* 13.8 Adaptación a Celular vertical y horizontal (<= 767px) */
+@media (max-width: 767px) {
+  #evaluaciones-trimestrales .eval-module-tabs {
+    gap: 5px;
+    padding-bottom: 6px;
+  }
+  #evaluaciones-trimestrales .eval-tab-btn {
+    padding: 8px 11px;
+    font-size: 12.5px;
+    min-height: 44px;
+  }
+  #evalTabSeleccionActividades .eval-activities-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  #evalTabSeleccionActividades .eval-activities-stats .eval-stat-card[style*="span 2"] {
+    grid-column: 1 / -1 !important;
+  }
+  #evalTabSeleccionActividades .eval-activities-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  #evalTabSeleccionActividades .eval-activities-toolbar .compact-input,
+  #evalTabSeleccionActividades .eval-activities-toolbar .eval-date-range-filter,
+  #evalTabSeleccionActividades .eval-activities-toolbar .button-row {
+    width: 100%;
+    max-width: 100%;
+    margin-left: 0 !important;
+  }
+  #evalTabSeleccionActividades .eval-activities-toolbar .eval-date-range-filter input {
+    flex: 1 1 0;
+    width: auto !important;
+    min-width: 0;
+  }
+  #evalTabCriterios .eval-meta-grid,
+  #evalTabCriterios .eval-config-section:nth-of-type(4) .eval-values-grid,
+  #evalTabCriterios .eval-config-section:nth-of-type(5) .eval-values-grid,
+  #evalTabCriterios .eval-config-section:nth-of-type(6) .eval-values-grid {
+    grid-template-columns: 1fr;
+  }
+  #evalTabCriterios .eval-period-edit-card {
+    grid-template-columns: 1fr;
+  }
+  #evalTabCriterios .eval-config-section-title,
+  #evaluaciones-trimestrales .eval-config-actions-bar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  #evaluaciones-trimestrales .eval-config-actions-bar .button-row {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 6px;
+    width: 100%;
+  }
+  #evaluaciones-trimestrales .eval-config-actions-bar .btn {
+    width: 100%;
+    min-height: 44px;
+    justify-content: center;
+  }
+  #evalTabCapturaGrupal .eval-grupal-toolbar-top,
+  #evalTabCapturaGrupal .eval-grupal-toolbar-bottom {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  #evalTabCapturaGrupal .eval-subview-selector {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+  #evalTabCapturaGrupal .eval-subview-selector .btn,
+  #evalTabCapturaGrupal .eval-grupal-toolbar-top .button-row .btn {
+    min-height: 44px;
+    width: 100%;
+    justify-content: center;
+  }
+  #evalTabCapturaIndividual .eval-ind-nav-bar {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+  #evalTabCapturaIndividual .eval-ind-student-select-wrap {
+    grid-column: 1 / -1;
+    order: -1;
+  }
+  #evalTabCapturaIndividual .eval-ind-nav-bar .btn {
+    min-height: 44px;
+    width: 100%;
+    justify-content: center;
+  }
+  #evalTabCapturaIndividual .eval-ind-subtabs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+  #evalTabCapturaIndividual .eval-ind-subtab-btn {
+    min-height: 44px;
+    font-size: 12px;
+    justify-content: center;
+    text-align: center;
+  }
+}
+
+/* Celular horizontal (844x390): evitar que la barra fija tape campos activos */
+@media (max-height: 460px) and (orientation: landscape) {
+  #evaluaciones-trimestrales .eval-config-actions-bar {
+    position: static;
+  }
+}
+

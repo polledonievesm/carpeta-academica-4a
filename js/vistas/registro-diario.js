@@ -247,7 +247,13 @@ async function saveClassForm(e){
       extra: { evaluations: state.classEvaluations },
       pendingOperation: opToStore
     };
-    localStorage.setItem(DRAFT_KEYS.classRecord, JSON.stringify(draftToSave));
+    if (typeof saveDraftRecord === 'function') {
+      if (!saveDraftRecord(DRAFT_KEYS.classRecord, draftToSave)) {
+        throw new Error('Sesión o ámbito académico no disponible para respaldar borrador.');
+      }
+    } else {
+      localStorage.setItem(DRAFT_KEYS.classRecord, JSON.stringify(draftToSave));
+    }
     saveActivityToRegistry(opToStore.requestKey, draftToSave);
     showDraftStatus('classDraftStatus', draftToSave.updatedAt);
     window.dispatchEvent(new CustomEvent('drafts-updated'));
@@ -295,7 +301,11 @@ async function saveClassForm(e){
         curDraftNow.status = isConflict ? 'Conflicto de clave' : (isValidation ? 'Borrador' : 'Pendiente de guardar');
         curDraftNow.error = errText;
         curDraftNow.pendingOperation = failOp;
-        localStorage.setItem(DRAFT_KEYS.classRecord, JSON.stringify(curDraftNow));
+        if (typeof saveDraftRecord === 'function') {
+          saveDraftRecord(DRAFT_KEYS.classRecord, curDraftNow);
+        } else {
+          localStorage.setItem(DRAFT_KEYS.classRecord, JSON.stringify(curDraftNow));
+        }
         window.dispatchEvent(new CustomEvent('drafts-updated'));
         if (isConflict) {
           toast('Conflicto detectado en el servidor (409 Conflict). La clave y los datos se preservan para conciliación guiada. No se regeneró la clave.', true);
@@ -365,7 +375,11 @@ function handleSaveClassRecordSuccess(saveResult, payloadToSend, form, opToStore
         pendingOperation: null
       };
       subsequentEditsData = newDraft;
-      localStorage.setItem(DRAFT_KEYS.classRecord, JSON.stringify(newDraft));
+      if (typeof saveDraftRecord === 'function') {
+        saveDraftRecord(DRAFT_KEYS.classRecord, newDraft);
+      } else {
+        localStorage.setItem(DRAFT_KEYS.classRecord, JSON.stringify(newDraft));
+      }
       showDraftStatus('classDraftStatus', newDraft.updatedAt);
       window.dispatchEvent(new CustomEvent('drafts-updated'));
       toast('Se confirmó el guardado pendiente. Las modificaciones posteriores permanecen como borrador y actualizarán esta actividad.');
@@ -1317,18 +1331,15 @@ function openCreateActivitiesView(initialProjectId = '') {
   const createView = document.getElementById('dailyCreateView');
   if (createView) createView.classList.remove('hidden-control');
 
-  const draftKey = 'carpeta_academica_draft_create_batch_v1';
-  const savedDraft = localStorage.getItem(draftKey);
-  if (savedDraft) {
-    try {
-      const parsed = JSON.parse(savedDraft);
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        window.dailyState.createDraftActivities = parsed;
-        renderCreateActivitiesList();
-        checkCreateDraftNotice();
-        return;
-      }
-    } catch (e) {}
+  const draftBaseKey = (typeof DRAFT_KEYS !== 'undefined' && DRAFT_KEYS.createBatch)
+    ? DRAFT_KEYS.createBatch
+    : 'carpeta_academica_draft_create_batch_v1';
+  const savedDraft = (typeof readDraft === 'function') ? readDraft(draftBaseKey) : null;
+  if (savedDraft && Array.isArray(savedDraft.data) && savedDraft.data.length > 0) {
+    window.dailyState.createDraftActivities = savedDraft.data;
+    renderCreateActivitiesList();
+    checkCreateDraftNotice();
+    return;
   }
 
   window.dailyState.createDraftActivities = [createEmptyActivityTemplate(initialProjectId)];
@@ -1542,16 +1553,65 @@ function removeCreateActivityCard(tempId) {
 }
 window.removeCreateActivityCard = removeCreateActivityCard;
 
+/**
+ * TÍTULO: Guardado aislado del borrador de creación en lote de actividades
+ * NOMBRE TÉCNICO: saveCreateBatchDraft
+ * FECHA DE CREACIÓN: Fecha de creación no registrada
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+ *
+ * QUÉ HACE:
+ *   Persiste las actividades en preparación mediante 'saveDraftRecord(DRAFT_KEYS.createBatch, ...)'
+ *   vinculadas al usuario autenticado y ámbito académico vigente; bloquea escrituras anónimas.
+ *
+ * PARA QUÉ SIRVE: Conservar el trabajo del docente en creación de actividades sin exponerlo a otros usuarios.
+ * POR QUÉ SE CREÓ: Integrar el borrador en lote al sistema centralizado de aislamiento de borradores.
+ * PARÁMETROS: Ninguno.
+ * RESULTADO: @return {boolean} true si se persistió bajo sesión autenticada; false si se bloqueó.
+ * DEPENDENCIAS: DRAFT_KEYS, saveDraftRecord, checkCreateDraftNotice, window.dailyState.
+ * HISTORIAL DE MODIFICACIONES:
+ *   - Fecha de creación no registrada: Escritura directa en localStorage sin aislamiento.
+ *   - 05/12/2026 (Etapa 7B Finalización de Seguridad): Integración con 'saveDraftRecord' y bloqueo anónimo.
+ */
 function saveCreateBatchDraft() {
-  const draftKey = 'carpeta_academica_draft_create_batch_v1';
-  localStorage.setItem(draftKey, JSON.stringify(window.dailyState.createDraftActivities));
+  const draftBaseKey = (typeof DRAFT_KEYS !== 'undefined' && DRAFT_KEYS.createBatch)
+    ? DRAFT_KEYS.createBatch
+    : 'carpeta_academica_draft_create_batch_v1';
+  const saved = (typeof saveDraftRecord === 'function')
+    ? saveDraftRecord(draftBaseKey, {
+        updatedAt: new Date().toISOString(),
+        status: 'Borrador',
+        error: '',
+        data: Array.isArray(window.dailyState.createDraftActivities) ? window.dailyState.createDraftActivities : [],
+        extra: {}
+      })
+    : false;
   checkCreateDraftNotice();
+  return saved;
 }
 
+/**
+ * TÍTULO: Actualización del aviso visual de borrador de creación en lote
+ * NOMBRE TÉCNICO: checkCreateDraftNotice
+ * FECHA DE CREACIÓN: Fecha de creación no registrada
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 05/12/2026
+ *
+ * QUÉ HACE: Comprueba mediante 'readDraft(DRAFT_KEYS.createBatch)' si existe borrador del usuario actual.
+ * PARA QUÉ SIRVE: Mostrar el aviso únicamente cuando el borrador pertenece a la sesión autenticada vigente.
+ * POR QUÉ SE CREÓ: Evitar avisos de borradores ajenos, heredados o en sesiones anónimas.
+ * PARÁMETROS: Ninguno.
+ * RESULTADO: @return {void}
+ * DEPENDENCIAS: DRAFT_KEYS, readDraft.
+ * HISTORIAL DE MODIFICACIONES:
+ *   - Fecha de creación no registrada: Lectura directa de localStorage sin aislamiento.
+ *   - 05/12/2026 (Etapa 7B Finalización de Seguridad): Lectura exclusiva mediante 'readDraft'.
+ */
 function checkCreateDraftNotice() {
   const notice = document.getElementById('createDraftNotice');
-  const draftKey = 'carpeta_academica_draft_create_batch_v1';
-  const hasDraft = Boolean(localStorage.getItem(draftKey));
+  const draftBaseKey = (typeof DRAFT_KEYS !== 'undefined' && DRAFT_KEYS.createBatch)
+    ? DRAFT_KEYS.createBatch
+    : 'carpeta_academica_draft_create_batch_v1';
+  const saved = (typeof readDraft === 'function') ? readDraft(draftBaseKey) : null;
+  const hasDraft = Boolean(saved && Array.isArray(saved.data) && saved.data.length > 0);
   if (notice) notice.classList.toggle('hidden-control', !hasDraft);
 }
 
@@ -1683,15 +1743,18 @@ async function saveNewActivitiesBatch() {
   _isSavingNewBatch = false;
 
   if (successCount === activities.length) {
-    localStorage.removeItem('carpeta_academica_draft_create_batch_v1');
+    const draftBaseKey = (typeof DRAFT_KEYS !== 'undefined' && DRAFT_KEYS.createBatch)
+      ? DRAFT_KEYS.createBatch
+      : 'carpeta_academica_draft_create_batch_v1';
+    if (typeof clearDraft === 'function') clearDraft(draftBaseKey);
     if (typeof toast === 'function') toast(`Se crearon exitosamente ${successCount} actividad(es).`);
     backToDailyActivitiesList();
   } else {
     // Si hubo guardado parcial, conservamos únicamente las tarjetas que fallaron
     if (successCount > 0 && failedIndices.length > 0) {
       window.dailyState.createDraftActivities = window.dailyState.createDraftActivities.filter((_, idx) => failedIndices.includes(idx));
-      saveCreateDraftToStorage();
-      renderCreateCards();
+      saveCreateBatchDraft();
+      renderCreateActivitiesList();
     }
     // Si fallaron todas (successCount === 0), dejamos window.dailyState.createDraftActivities intacto en pantalla
     alert(`Se guardaron ${successCount} de ${activities.length} actividades.\nErrores:\n${errors.join('\n')}`);

@@ -279,6 +279,129 @@
           message: 'Acción simulada. La contraseña fue actualizada en memoria.'
         };
       }
+      case 'getFamilyEvaluationsPortalData': {
+        const demoIndicators = {
+          acad_lectura: 'E', acad_escritura: 'B', acad_matematicas: 'E', acad_contenidos: 'E',
+          hab_tareas: 'E', hab_actividades: 'B', hab_completos: 'E', hab_materiales: 'E',
+          hab_limpieza: 'B', hab_indicaciones: 'E', hab_autonomia: 'B', hab_concentracion: 'B',
+          hab_participacion: 'E', cond_companeros: 'E', cond_docente: 'E', cond_acuerdos: 'E',
+          cond_autorregulacion: 'B', cond_conflictos: 'E', cond_colaborativo: 'E',
+          cond_actitud: 'E', cond_mobiliario: 'E', asis_regular: 'E', asis_puntualidad: 'B'
+        };
+        const demoT1Report = {
+          contratoVersion: 'portal_familiar_eval_v1',
+          alumnoId: fixture.student.id,
+          numeroLista: 1,
+          cicloEscolar: '2026-2027',
+          grupo: '4A',
+          trimestre: 1,
+          calificaciones: {
+            'Lenguajes': { campoFormativo: 'Lenguajes', calificacionOficial: 10, calificacionExacta: 9.65 },
+            'Saberes y Pensamiento Científico': { campoFormativo: 'Saberes y Pensamiento Científico', calificacionOficial: 9, calificacionExacta: 9.15 },
+            'Ética, Naturaleza y Sociedades': { campoFormativo: 'Ética, Naturaleza y Sociedades', calificacionOficial: 9, calificacionExacta: 8.85 },
+            'De lo Humano y lo Comunitario': { campoFormativo: 'De lo Humano y lo Comunitario', calificacionOficial: 10, calificacionExacta: 9.55 }
+          },
+          promedioGeneral: { oficial: 9.5, exacto: 9.3 },
+          desempenoIntegral: { indicadores: demoIndicators, totalIndicadores: 23 },
+          mensajesFamiliares: [
+            'Demuestra un avance sobresaliente en lectura y matemáticas durante este primer trimestre.\nContinúa fortaleciendo el hábito de revisión ortográfica en casa.',
+            'Mantiene excelente disposición para el trabajo colaborativo y respeto hacia sus compañeros y docente.',
+            'Agradecemos el acompañamiento constante de la familia en la entrega oportuna de tareas.'
+          ],
+          publicacion: {
+            versionPublicada: 1,
+            versionLote: 3,
+            publicadoEn: '2026-11-28T18:30:00Z',
+            publicadoPor: 'docente.demo',
+            notificacionesEnviadas: false
+          }
+        };
+        window.__demoEvalReadNotifs = window.__demoEvalReadNotifs || {};
+        const demoNotifs = [
+          {
+            id: 'NOTIF_EVAL_2026-2027_4A_T1_DEMO-001_V1',
+            tipo: 'publicacion',
+            titulo: 'Calificaciones del primer trimestre disponibles',
+            mensaje: 'Ya puedes consultar el informe trimestral de tu hijo en la sección Calificaciones',
+            fechaHora: '2026-11-28T18:30:00Z',
+            alumnoId: fixture.student.id,
+            alumnoNombre: fixture.student.name,
+            trimestre: 1,
+            versionPublicada: 1,
+            leido: Boolean(window.__demoEvalReadNotifs['NOTIF_EVAL_2026-2027_4A_T1_DEMO-001_V1']),
+            leidoEn: window.__demoEvalReadNotifs['NOTIF_EVAL_2026-2027_4A_T1_DEMO-001_V1'] || ''
+          }
+        ];
+        return {
+          ok: true,
+          data: {
+            contratoVersion: 'portal_familiar_eval_v1',
+            school: Object.assign({}, fixture.school),
+            cicloEscolar: '2026-2027',
+            grupo: '4A',
+            authorizedStudents: [{ id: fixture.student.id, name: fixture.student.name, numeroLista: 1, group: fixture.school.group, cycle: fixture.school.cycle }],
+            activeStudent: { id: fixture.student.id, name: fixture.student.name, numeroLista: 1, group: fixture.school.group, cycle: fixture.school.cycle },
+            todayCancun: '2026-12-06',
+            calendarConfigured: true,
+            calendarConsistent: true,
+            calendarWarnings: [],
+            currentTrimester: 2,
+            currentTrimesterBadge: 'Trimestre 2',
+            currentTrimesterHeadline: 'Estamos en el segundo trimestre',
+            periodsStatus: {
+              1: { trimestre: 1, nombre: 'Trimestre 1', ordinal: 'primer', fechaInicio: '2026-08-31', fechaFin: '2026-11-27', periodStatus: 'finalizado', periodStatusLabel: 'Finalizado' },
+              2: { trimestre: 2, nombre: 'Trimestre 2', ordinal: 'segundo', fechaInicio: '2026-11-30', fechaFin: '2027-03-19', periodStatus: 'en_curso', periodStatusLabel: 'En curso' },
+              3: { trimestre: 3, nombre: 'Trimestre 3', ordinal: 'tercer', fechaInicio: '2027-04-05', fechaFin: '2027-07-09', periodStatus: 'proximamente', periodStatusLabel: 'Próximamente' }
+            },
+            trimesters: {
+              1: { trimestre: 1, nombre: 'Trimestre 1', ordinal: 'primer', fechaInicio: '2026-08-31', fechaFin: '2026-11-27', periodStatus: 'finalizado', periodStatusLabel: 'Finalizado', published: true, publicationStatusLabel: 'Publicado', emptyMessage: '', report: demoT1Report },
+              2: { trimestre: 2, nombre: 'Trimestre 2', ordinal: 'segundo', fechaInicio: '2026-11-30', fechaFin: '2027-03-19', periodStatus: 'en_curso', periodStatusLabel: 'En curso', published: false, publicationStatusLabel: 'Sin publicación', emptyMessage: 'Estamos trabajando en las evaluaciones de este trimestre. Podrás consultar los resultados cuando sean publicados', report: null },
+              3: { trimestre: 3, nombre: 'Trimestre 3', ordinal: 'tercer', fechaInicio: '2027-04-05', fechaFin: '2027-07-09', periodStatus: 'proximamente', periodStatusLabel: 'Próximamente', published: false, publicationStatusLabel: 'Sin publicación', emptyMessage: 'Este trimestre aún no ha iniciado', report: null }
+            },
+            annualComparison: {
+              allThreePublished: false,
+              publishedTrimestersCount: 1,
+              rows: [
+                { campoFormativo: 'Lenguajes', t1: 10, t2: null, t3: null, promedioAnualOficial: null, promedioAnualExacto: null },
+                { campoFormativo: 'Saberes y Pensamiento Científico', t1: 9, t2: null, t3: null, promedioAnualOficial: null, promedioAnualExacto: null },
+                { campoFormativo: 'Ética, Naturaleza y Sociedades', t1: 9, t2: null, t3: null, promedioAnualOficial: null, promedioAnualExacto: null },
+                { campoFormativo: 'De lo Humano y lo Comunitario', t1: 10, t2: null, t3: null, promedioAnualOficial: null, promedioAnualExacto: null }
+              ],
+              promedioGeneralTrimestre: { 1: 9.5, 2: null, 3: null },
+              promedioGeneralCicloOficial: null,
+              promedioGeneralCicloExacto: null
+            },
+            notifications: demoNotifs,
+            unreadNotificationsCount: demoNotifs.filter(n => !n.leido).length
+          }
+        };
+      }
+      case 'markFamilyEvalNotificationRead': {
+        window.__demoEvalReadNotifs = window.__demoEvalReadNotifs || {};
+        const req = payload && payload[0] ? payload[0] : {};
+        if (req.notificationId) {
+          window.__demoEvalReadNotifs[req.notificationId] = new Date().toISOString();
+        }
+        return { ok: true, data: { notificationId: req.notificationId || '', leido: true, leidoEn: new Date().toISOString() } };
+      }
+      case 'getFamilyPublishedReportForPdf': {
+        const fullRes = handleDemoAction('getFamilyEvaluationsPortalData', []);
+        const req = payload && payload[0] ? payload[0] : {};
+        const t = Number(req.trimestre || 1);
+        const report = fullRes.data.trimesters[t]?.report;
+        if (!report) throw new Error('INFORME_NO_PUBLICADO: No existe un informe publicado para este trimestre.');
+        return {
+          ok: true,
+          data: {
+            contratoVersion: 'portal_familiar_eval_v1',
+            school: fullRes.data.school,
+            student: fullRes.data.activeStudent,
+            report: report,
+            leyendaOficial: 'Informe de seguimiento sin validez oficial. La boleta oficial se entrega al finalizar el ciclo escolar',
+            generadoEn: new Date().toISOString()
+          }
+        };
+      }
       default: {
         return {
           ok: true,

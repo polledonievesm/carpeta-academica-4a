@@ -1,7 +1,8 @@
 /* ==========================================================================
    SERVICE WORKER - CARPETA ACADÉMICA (MODO OFFLINE Y CACHÉ)
    ========================================================================== */
-const CACHE_NAME = 'carpeta-academica-v3.3';
+const CACHE_PREFIX = 'carpeta-academica-';
+const CACHE_NAME = 'carpeta-academica-v3.4';
 const STATIC_ASSETS = [
   './',
   './index.html',
@@ -51,7 +52,7 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((keys) => {
       return Promise.all(
-        keys.filter((key) => key !== CACHE_NAME).map((key) => {
+        keys.filter((key) => key.startsWith(CACHE_PREFIX) && key !== CACHE_NAME).map((key) => {
           console.log('[SW] Purgando caché obsoleta:', key);
           return caches.delete(key);
         })

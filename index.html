@@ -3440,6 +3440,37 @@
   <script src="js/core/bancos-loader.js" defer></script>
 
   <!-- Lógica Central Modular -->
+  <script>
+    (function () {
+      var perfLoadPromise = null;
+      window.loadCarpetaPerfTelemetry = function () {
+        if (window.carpetaPerf) { window.carpetaPerf.enable(); return Promise.resolve(window.carpetaPerf); }
+        if (perfLoadPromise) return perfLoadPromise;
+        perfLoadPromise = new Promise(function (resolve, reject) {
+          var existing = document.querySelector('script[data-carpeta-perf="1"]');
+          if (existing) {
+            existing.addEventListener('load', function () { if (window.carpetaPerf) window.carpetaPerf.enable(); resolve(window.carpetaPerf || null); }, { once: true });
+            existing.addEventListener('error', function (err) { perfLoadPromise = null; reject(err); }, { once: true });
+            return;
+          }
+          var s = document.createElement('script');
+          s.src = 'js/core/perf-telemetry.js';
+          s.defer = true;
+          s.setAttribute('data-carpeta-perf', '1');
+          s.onload = function () { if (window.carpetaPerf) window.carpetaPerf.enable(); resolve(window.carpetaPerf || null); };
+          s.onerror = function (err) { perfLoadPromise = null; reject(err); };
+          document.head.appendChild(s);
+        });
+        return perfLoadPromise;
+      };
+      try {
+        var isPerf = window.__CARPETA_PERF_ENABLED__ === true || new URLSearchParams(location.search).get('perf') === '1';
+        if (isPerf) {
+          window.loadCarpetaPerfTelemetry().catch(function () {});
+        }
+      } catch (_) {}
+    })();
+  </script>
   <script src="js/core/state-api.js" defer></script>
   <script src="js/core/auth-boot.js" defer></script>
   <script src="js/core/navigation.js" defer></script>
