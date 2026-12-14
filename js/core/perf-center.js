@@ -402,6 +402,21 @@
       const nav = ev.target && ev.target.closest ? ev.target.closest('[data-view="perf-center"]') : null;
       if (nav) setTimeout(renderPanel, 20);
     });
+    const initViewObserver = () => {
+      const sec = document.getElementById('perf-center');
+      if (!sec) return;
+      if (sec.classList.contains('active')) renderPanel();
+      if (typeof MutationObserver === 'function') {
+        new MutationObserver(() => {
+          if (sec.classList.contains('active')) renderPanel();
+        }).observe(sec, { attributes: true, attributeFilter: ['class'] });
+      }
+    };
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', initViewObserver);
+    } else {
+      initViewObserver();
+    }
   }
 
   window.actions = window.actions || {};
