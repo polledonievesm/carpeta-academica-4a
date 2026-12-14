@@ -5,6 +5,11 @@ Registro cronológico y acumulativo de etapas, mejoras funcionales, correcciones
 
 ---
 
+## [Bloque 9.2.J — Cierre y Publicación Oficial (main `77fbc5e`, SW `v3.15`, Apps Script `v51`)] — 14/12/2026 (`main` `77fbc5e` / `desarrollo-7b2`)
+- **Publicación:** Integrados en `main` (`77fbc5e`) `index.html`, `js/core/state-api.js`, `js/core/perf-center.js`, `js/core/calendar-config.js`, `js/vistas/evaluaciones-trimestrales.js` y `sw.js` (`carpeta-academica-v3.15`), alineados con Apps Script **`v51`** (`CARPETA_PERF_TRACE = 0`).
+- **Mediciones reales confirmadas en `localhost`:** `12` consultas exitosas, `0` errores, `0` incidentes, `36` cambios de pestaña `< 1 s`, `3 204` reutilizaciones de cálculos, `34` reutilizaciones de información, `2` solicitudes compartidas; calendario 185 días (`60/60/65`).
+- **Pendientes reales:** Parpadeo reducido pero persistente de `"Consultando Google…"`, demoras irregulares al regresar a determinados trimestres, diferencias visuales entre estado automático y selector administrativo, validación pública en PC/celular, y **Bloque 9.2.K — Gestión Multiciclo Escolar, Transición Anual y Archivo Histórico** (aprobado, sin iniciar).
+
 ## [Bloque 9.2.J — Calendario Escolar Centralizado 2026-2027, v51 Candidata y SW v3.13] — 14/12/2026 (`desarrollo-7b2`)
 - **Causa de `VALIDATION_ERROR` en `getTrimesterAttendanceGrid`:** `evaluaciones-trimestrales.js` tenía fechas predeterminadas anteriores (`2026-11-30` en T2 mezclaba noviembre/T1, y `2027-07-16` en T3 incluía julio rechazado por `v50`).
 - **Implementación:** Creado [js/core/calendar-config.js](file:///c:/Users/Polledo/Documents/GitHub/carpeta-academica-4a/js/core/calendar-config.js) con el calendario oficial SEQ 2026-2027 (Quintana Roo, `185` días, `2026-08-31` a `2027-07-09`, `America/Cancun`, T1 `08-31..11-30`, T2 `12-01..03-31`, T3 `04-01..07-09`), integrado en Administración → Configuración ([index.html](file:///c:/Users/Polledo/Documents/GitHub/carpeta-academica-4a/index.html)), actualizadas las fechas en [js/vistas/evaluaciones-trimestrales.js](file:///c:/Users/Polledo/Documents/GitHub/carpeta-academica-4a/js/vistas/evaluaciones-trimestrales.js), preparada `v51` candidata en `scratch/v51_entregables/` (julio en T3 hasta el día 9), y actualizado [sw.js](file:///c:/Users/Polledo/Documents/GitHub/carpeta-academica-4a/sw.js) a `carpeta-academica-v3.13`.

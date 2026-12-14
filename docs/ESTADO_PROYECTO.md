@@ -1,8 +1,8 @@
 # Estado del Proyecto y Registro Maestro de Mejoras — Carpeta Académica
 
-**Última actualización:** 13/12/2026 · **Rama de desarrollo:** `desarrollo-7b2` · **Rama pública:** `main` (`5ae6412`)  
-**Apps Script:** `v50` (despliegue confirmado por el propietario; verificación técnica independiente pendiente) (`CARPETA_PERF_TRACE = 0`)  
-**Service Worker:** `v3.5` publicado en `main` / `v3.10` local en `desarrollo-7b2`
+**Última actualización:** 14/12/2026 · **Rama de desarrollo:** `desarrollo-7b2` · **Rama pública:** `main` (`77fbc5e`)  
+**Apps Script:** `v51` (desplegada y confirmada por el propietario; `CARPETA_PERF_TRACE = 0`)  
+**Service Worker:** `v3.15` publicado en `main` (`77fbc5e`) y en `desarrollo-7b2`
 
 ## Registro Maestro de Mejoras y Pendientes
 
@@ -24,3 +24,4 @@
 | **M-14** | Retiro de `InstalacionNumeroLista4a.gs` e `Index.html`/`Scripts.html`/`styles.html` (`9.2.G`) | Backend | Baja | **PROPUESTA** | `docs/INVENTARIO_TECNICO.md` |
 | **M-15** | Número oficial de lista, búsqueda por número, cierre de actividades y entregas posteriores | Académico / Listas | Media | **PROPUESTA** | Seguimiento histórico |
 | **M-16** | Disponibilidad futura multi-escuela | Arquitectura | Estratégica | **PROPUESTA** (sin iniciar) | Objetivo estratégico |
+| **M-17** | **9.2.K — Gestión Multiciclo Escolar, Transición Anual y Archivo Histórico** (creación de ciclos, importación asistida PDF, cierre/archivo anual, promoción/reinscripción, protección histórica, multi-grupo/escuela) | Arquitectura / Calendario | Alta | **AUTORIZADA** (sin iniciar) | Aprobada en cierre 9.2.J (14/12/2026) |
