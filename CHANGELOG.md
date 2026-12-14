@@ -5,6 +5,11 @@ Registro cronológico y acumulativo de etapas, mejoras funcionales, correcciones
 
 ---
 
+## [Bloque 9.2.I — Corrección Integral del Centro de Rendimiento y SW v3.12] — 13/12/2026 (`desarrollo-7b2`)
+- **Consolidación `REG-001` (`b0a89f4`):** Conservada la corrección manual del propietario en `index.html`, `js/core/state-api.js` (`VIEW_TITLES`) y `sw.js` (`v3.11`).
+- **Mejoras en [js/core/perf-center.js](file:///c:/Users/Polledo/Documents/GitHub/carpeta-academica-4a/js/core/perf-center.js):** Identificación automática del módulo activo (`.view.active`), registro anonimizado de todos los errores con códigos seguros (`VALIDATION_ERROR`, `SESSION_ERROR`, `AUTH_ERROR`, `NETWORK_TRANSIENT`, `SERVER_ERROR`), etiquetas en español sencillo (`Consultas a Google`, `Preparación de pantalla`), y actualización de [sw.js](file:///c:/Users/Polledo/Documents/GitHub/carpeta-academica-4a/sw.js) a `carpeta-academica-v3.12`.
+- **Validación:** `node --check` `OK`, `perf_center_92i_tests: PASS`. **Pendiente de validación física en `https://127.0.0.1:5500/`** para capturar el código exacto de los errores de `getTrimesterAttendanceGrid`.
+
 ## [Bloque 9.2.H — Vista Completa en Administración, Menú Lateral y SW v3.9] — 13/12/2026 (`desarrollo-7b2`)
 - **Causa del fallo:** El botón anterior en Copia de Seguridad dependía de `data-action` sin enrutamiento de vista y `hasValidTeacherSession()` no leía la variable léxica `sessionToken`.
 - **Solución:** Trasladado el acceso a **Administración → Rendimiento y mantenimiento** (`data-view="perf-center"` en [index.html](file:///c:/Users/Polledo/Documents/GitHub/carpeta-academica-4a/index.html)), convertida la interfaz a pantalla completa (`#perfCenterRoot`) con indicador flotante `#perfCenterActiveBadge` en [js/core/perf-center.js](file:///c:/Users/Polledo/Documents/GitHub/carpeta-academica-4a/js/core/perf-center.js), y actualizado [sw.js](file:///c:/Users/Polledo/Documents/GitHub/carpeta-academica-4a/sw.js) a `carpeta-academica-v3.9`.
