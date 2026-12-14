@@ -27,6 +27,33 @@ Antes de responder al usuario que un cambio está listo:
 3. Confirmar que existan CERO (0) excepciones no capturadas (`exceptionThrown`) en la consola.
 4. Si se detecta un error de JavaScript, corregirlo antes de entregar.
 
+### 4.1. Verificación Funcional Obligatoria de Interfaz
+*Actualización permanente (13/12/2026) — Complementa las secciones 2 y 11.*  
+Todo elemento interactivo nuevo o modificado deberá comprobarse funcionalmente antes de considerar terminada una implementación. Aplica a botones, pestañas, menús y submenús, enlaces de navegación, formularios, ventanas emergentes, selectores y listas desplegables, buscadores y filtros, interruptores, casillas de selección, controles de guardado/actualización, importación/exportación de archivos, controles de impresión/descarga y cualquier otro componente interactivo.
+
+### 4.2. Pruebas Obligatorias por Elemento
+Por cada elemento nuevo o modificado verificar:
+- Visibilidad en la ubicación prevista, conexión con su función y respuesta real al clic/interacción.
+- Producción del resultado esperado y uso repetido sin degradación.
+- Respeto a condiciones de habilitación/bloqueo, permisos y sesión del usuario.
+- Gestión correcta de errores, ausencia de acciones o solicitudes duplicadas y no afectación de funcionalidades existentes.
+- Compatibilidad con computadora, tableta y celular cuando corresponda.
+
+### 4.3. Evidencia de Funcionamiento
+Utilizar pruebas dinámicas en navegador mediante Chrome Headless CDP o herramientas equivalentes, ejecutando interacciones mediante los controles reales de la interfaz con datos sintéticos y sesiones simuladas. No es evidencia suficiente que el archivo exista, la sintaxis sea correcta, la página cargue, el botón sea visible, no haya errores en consola o la función opere invocada directamente sin probar el control que la activa. Debe verificarse la secuencia: **Interacción del usuario → Ejecución de la función → Resultado esperado → Actualización correcta de la interfaz**.
+
+### 4.4. Autocorrección Obligatoria
+Cuando un elemento interactivo falle: (1) identificar la causa, (2) corregirla dentro del alcance autorizado, (3) repetir la prueba funcional, (4) comprobar ausencia de regresiones y (5) registrar el resultado. Continuar autónomamente conforme a la Sección 11, sin trasladar al propietario pruebas automatizables de forma segura.
+
+### 4.5. Criterios de Entrega
+Queda prohibido declarar una funcionalidad terminada, operativa o lista para publicación cuando existan elementos interactivos esenciales sin comprobar. Clasificar resultados como: `PASS funcional comprobado`, `FAIL`, `Verificación estática únicamente`, `No ejecutado`, `Pendiente de validación física justificada` o `No aplicable`. Nunca realizar escrituras reales, publicaciones, eliminaciones o cambios de permisos sin autorización.
+
+### 4.6. Verificación de la Versión Actualizada
+Comprobar que el navegador ejecute los archivos de la implementación más reciente (Service Worker, caché del navegador, recursos JS/CSS, registro de eventos, orden de carga y navegación entre módulos).
+
+### 4.7. Aplicación Permanente
+Obligatoria para todos los módulos actuales y futuros de Carpeta Académica, con pruebas proporcionales al alcance del cambio, reutilizando las existentes y evitando consumo innecesario de créditos.
+
 ## 5. REGLAS DE GIT Y SINCRONIZACIÓN LOCAL
 - Mantener siempre sincronizados `C:\Users\Polledo\Documents\GitHub\carpeta-academica-4a` y `C:\Users\Polledo\Downloads\carpeta-academica-4a-main`.
 - JAMÁS ejecutar `git push` a repositorios remotos sin autorización previa y explícita del usuario.
