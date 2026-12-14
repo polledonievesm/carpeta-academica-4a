@@ -2,7 +2,7 @@
    SERVICE WORKER - CARPETA ACADÉMICA (MODO OFFLINE Y CACHÉ)
    ========================================================================== */
 const CACHE_PREFIX = 'carpeta-academica-';
-const CACHE_NAME = 'carpeta-academica-v3.6';
+const CACHE_NAME = 'carpeta-academica-v3.7';
 const STATIC_ASSETS = [
   './',
   './index.html',
@@ -23,6 +23,7 @@ const STATIC_ASSETS = [
   './css/modales.css',
   './js/core/bancos-loader.js',
   './js/core/state-api.js',
+  './js/core/perf-center.js',
   './js/core/auth-boot.js',
   './js/core/navigation.js',
   './js/core/utils.js',
