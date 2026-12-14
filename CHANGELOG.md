@@ -5,6 +5,11 @@ Registro cronológico y acumulativo de etapas, mejoras funcionales, correcciones
 
 ---
 
+## [Etapa 9.2.E.4C — Publicación Incremental de E-03 y SW v3.5] — 13/12/2026 (`main` `5ae6412` / `desarrollo-7b2`)
+- **Tipo:** Publicación selectiva en `main` / GitHub Pages (`5ae6412`, ejecución `#72` `49191011552` exitosa) de [js/vistas/familias.js](file:///c:/Users/Polledo/Documents/GitHub/carpeta-academica-4a/js/vistas/familias.js) y [sw.js](file:///c:/Users/Polledo/Documents/GitHub/carpeta-academica-4a/sw.js) (`carpeta-academica-v3.5`), compatible con Apps Script `v49` (`CARPETA_PERF_TRACE = 0`).
+- **Validaciones aprobadas:** pruebas sintéticas (`T01`–`T13`, `T17`, `T19`, `T20` `PASS`), Chrome Headless CDP (`0` RPC vigente, `1` RPC vencida concurrente, `0` excepciones, SW `v3.4 → v3.5` con purga por prefijo y conservación de cachés ajenas) y validación física local del propietario.
+- **Estado:** **Pendiente de validación física en producción (GitHub Pages en PC y celular)** antes del cierre oficial de E-03.
+
 ## [Etapa 9.2.E.3 / 9.2.E.4A — Deduplicación en Directorio Docente y Accesos Familiares (E-03, pendiente de publicación)] — 13/12/2026 (`desarrollo-7b2`)
 - **Tipo:** Optimización frontend en [js/vistas/familias.js](file:///c:/Users/Polledo/Documents/GitHub/carpeta-academica-4a/js/vistas/familias.js) + actualización de Service Worker [sw.js](file:///c:/Users/Polledo/Documents/GitHub/carpeta-academica-4a/sw.js) a `carpeta-academica-v3.5`. **Pendiente de validación física y publicación en `main` / GitHub Pages.** Apps Script `v49` y `CARPETA_PERF_TRACE = 0` intactos.
 - **Problema reproducido:** La alternancia rápida entre Directorio y Accesos con caché vencida (`> 300 s`) disparaba `2` RPC simultáneos de `getDirectoryAdminData`.
