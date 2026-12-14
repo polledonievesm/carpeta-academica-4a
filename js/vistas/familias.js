@@ -273,6 +273,96 @@ if (typeof window !== 'undefined') {
 // ==========================================================================
 let _isFamilyCredentialsOperationBusy = false;
 let _isFamilyDirectoryLoading = false;
+let _directoryAdminInFlight = null;
+let _directoryAdminInFlightEpoch = 0;
+let _directoryAdminEpoch = 0;
+let _directoryAdminLastSessionKey = '';
+
+/**
+ * TÍTULO: Obtención de clave de sesión docente para caché de Directorio
+ * NOMBRE TÉCNICO: getDirectoryAdminSessionKey
+ * FECHA DE CREACIÓN: 13/12/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 13/12/2026
+ * QUÉ HACE: Construye una clave opaca de sesión docente usando sessionGeneration.
+ * PARA QUÉ SIRVE: Aislar las solicitudes en curso de getDirectoryAdminData por sesión activa.
+ * POR QUÉ SE CREÓ: Evitar que una solicitud de una sesión anterior satisfaga o sobrescriba una nueva sesión (Etapa 9.2.E.3).
+ * PARÁMETROS: Ninguno.
+ * RESULTADO: string con identificador de generación de sesión.
+ * DEPENDENCIAS: state-api.js (sessionGeneration).
+ * HISTORIAL: 13/12/2026 | Creación | Deduplicación segura E-03 | Etapa 9.2.E.3.
+ */
+function getDirectoryAdminSessionKey() {
+  const gen = (typeof sessionGeneration !== 'undefined') ? String(sessionGeneration) : '';
+  return `docente::${gen}`;
+}
+
+/**
+ * TÍTULO: Invalidación de solicitudes en curso del Directorio docente
+ * NOMBRE TÉCNICO: invalidateDirectoryAdminCache
+ * FECHA DE CREACIÓN: 13/12/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 13/12/2026
+ * QUÉ HACE: Incrementa la época de control y desvincula cualquier promesa en curso.
+ * PARA QUÉ SIRVE: Garantizar que recargas forzadas o posteriores a guardados no reutilicen consultas previas ni acepten respuestas tardías.
+ * POR QUÉ SE CREÓ: Cumplir aislamiento de escrituras y cambios de sesión en E-03.
+ * PARÁMETROS: Ninguno.
+ * RESULTADO: void.
+ * DEPENDENCIAS: Variables de estado en RAM _directoryAdminEpoch y _directoryAdminInFlight.
+ * HISTORIAL: 13/12/2026 | Creación | Control de época e invalidación E-03 | Etapa 9.2.E.3.
+ */
+function invalidateDirectoryAdminCache() {
+  _directoryAdminEpoch += 1;
+  _directoryAdminInFlight = null;
+}
+
+/**
+ * TÍTULO: Consulta compartida y deduplicada de datos administrativos del Directorio
+ * NOMBRE TÉCNICO: fetchDirectoryAdminDataShared
+ * FECHA DE CREACIÓN: 13/12/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 13/12/2026
+ * QUÉ HACE: Ejecuta server('getDirectoryAdminData') deduplicando llamadas simultáneas equivalentes dentro de la misma sesión y época.
+ * PARA QUÉ SIRVE: Evitar RPC duplicados al alternar rápidamente entre Directorio y Accesos Familiares sin alterar TTL ni escrituras.
+ * POR QUÉ SE CREÓ: Resolver hallazgo E-03 de la Etapa 9.2.E.
+ * PARÁMETROS: { force?: boolean, invalidate?: boolean }
+ * RESULTADO: Promise<Object> con los datos administrativos del directorio.
+ * DEPENDENCIAS: server('getDirectoryAdminData'), state.directory, state.directoryLoadedAt.
+ * HISTORIAL: 13/12/2026 | Creación | Deduplicación de getDirectoryAdminData E-03 | Etapa 9.2.E.3.
+ */
+function fetchDirectoryAdminDataShared({ force = false, invalidate = false } = {}) {
+  const sessionKey = getDirectoryAdminSessionKey();
+  if (_directoryAdminLastSessionKey && _directoryAdminLastSessionKey !== sessionKey) {
+    invalidateDirectoryAdminCache();
+  }
+  _directoryAdminLastSessionKey = sessionKey;
+
+  if (force || invalidate) {
+    invalidateDirectoryAdminCache();
+  }
+
+  if (!force && !invalidate && _directoryAdminInFlight && _directoryAdminInFlightEpoch === _directoryAdminEpoch) {
+    return _directoryAdminInFlight;
+  }
+
+  const reqEpoch = _directoryAdminEpoch;
+  const reqSessionKey = sessionKey;
+  const promise = Promise.resolve()
+    .then(() => server('getDirectoryAdminData'))
+    .then((data) => {
+      if (reqEpoch === _directoryAdminEpoch && reqSessionKey === getDirectoryAdminSessionKey()) {
+        state.directory = data;
+        state.directoryLoadedAt = Date.now();
+      }
+      return data;
+    })
+    .finally(() => {
+      if (_directoryAdminInFlight === promise) {
+        _directoryAdminInFlight = null;
+      }
+    });
+
+  _directoryAdminInFlight = promise;
+  _directoryAdminInFlightEpoch = reqEpoch;
+  return promise;
+}
 
 if (typeof window !== 'undefined' && !window._familyEnterLockAttached) {
   window._familyEnterLockAttached = true;
@@ -387,9 +477,9 @@ window.regenerateAllFamilyPasswordsNoExpiry = regenerateAllFamilyPasswordsNoExpi
    MÓDULO DE VISTA: FAMILIAS (DIRECTORIO, ACCESOS, PORTAL FAMILIAR Y AJUSTES)
    ========================================================================== */
 async function syncLearningStyles(){await runAction(async()=>{const r=await server('syncLearningStyles');state.students=r.students;state.config.estilosSpreadsheetId=state.config.estilosSpreadsheetId||'vinculado';renderStudents();renderStyles();renderAcademicOptions();toast(`${r.matched} resultado(s) VAK actualizados${r.unmatched.length?` · ${r.unmatched.length} sin coincidencia`:''}.`)})}
-function openDirectory(force=false){showView('directory');if(state.directory&&!force){renderDirectory();renderDirectoryBuilder();if(Date.now()-state.directoryLoadedAt>300000){server('getDirectoryAdminData').then(data=>{state.directory=data;state.directoryLoadedAt=Date.now();renderDirectory();renderDirectoryBuilder()}).catch(err=>console.warn('Revalidación de directorio:',err))}return}loadDirectory(false)}
-async function loadDirectory(force=true){await runAction(async()=>{await syncSiteUrlSafely();state.directory=await server('getDirectoryAdminData');state.directoryLoadedAt=Date.now();renderDirectory();renderDirectoryBuilder();$('#directoryNotice').innerHTML='<strong>Directorio protegido.</strong> Escribe al menos dos letras para buscar. Las familias solo consultan la ficha de su propio alumno.'})}
-function openFamilyAccess(force=false){showView('family-access');if(state.directory&&!force){renderFamilyAccess();if(Date.now()-state.directoryLoadedAt>300000){server('getDirectoryAdminData').then(data=>{state.directory=data;state.directoryLoadedAt=Date.now();renderFamilyAccess();renderDirectoryBuilder()}).catch(err=>console.warn('Revalidación de accesos familiares:',err))}return}loadFamilyAccess(false)}
+function openDirectory(force=false){showView('directory');if(state.directory&&!force){renderDirectory();renderDirectoryBuilder();if(Date.now()-state.directoryLoadedAt>300000){fetchDirectoryAdminDataShared().then(()=>{renderDirectory();renderDirectoryBuilder()}).catch(err=>console.warn('Revalidación de directorio:',err))}return}loadDirectory(force)}
+async function loadDirectory(force=true){await runAction(async()=>{await syncSiteUrlSafely();await fetchDirectoryAdminDataShared({force});renderDirectory();renderDirectoryBuilder();$('#directoryNotice').innerHTML='<strong>Directorio protegido.</strong> Escribe al menos dos letras para buscar. Las familias solo consultan la ficha de su propio alumno.'})}
+function openFamilyAccess(force=false){showView('family-access');if(state.directory&&!force){renderFamilyAccess();if(Date.now()-state.directoryLoadedAt>300000){fetchDirectoryAdminDataShared().then(()=>{renderFamilyAccess();renderDirectoryBuilder()}).catch(err=>console.warn('Revalidación de accesos familiares:',err))}return}loadFamilyAccess(force)}
 
 async function loadFamilyAccess(force=false){
   if(!force && state.directory && Date.now() - state.directoryLoadedAt < 120000){
@@ -414,8 +504,7 @@ async function loadFamilyAccess(force=false){
   }
   try {
     await syncSiteUrlSafely();
-    state.directory = await server('getDirectoryAdminData');
-    state.directoryLoadedAt = Date.now();
+    await fetchDirectoryAdminDataShared({ force });
     renderFamilyAccess();
     renderDirectoryBuilder();
   } catch (err) {
@@ -588,7 +677,7 @@ function printSelectedFamilyAccess(){
   _officialFamilyPrint(credentials);
 }
 
-async function revokeSelectedFamilyAccess(){const ids=selectedFamilyAccessIds();if(!ids.length)return toast('Selecciona por lo menos un alumno.',true);if(!confirm(`Se revocará el acceso de ${ids.length} cuenta(s). Las fichas y los registros académicos se conservarán. ¿Continuar?`))return;await runAction(async()=>{const result=await server('revokeFamilyAccessBatch',ids);state.directory=await server('getDirectoryAdminData');state.directoryLoadedAt=Date.now();renderFamilyAccess();toast(result.message)})}
+async function revokeSelectedFamilyAccess(){const ids=selectedFamilyAccessIds();if(!ids.length)return toast('Selecciona por lo menos un alumno.',true);if(!confirm(`Se revocará el acceso de ${ids.length} cuenta(s). Las fichas y los registros académicos se conservarán. ¿Continuar?`))return;await runAction(async()=>{const result=await server('revokeFamilyAccessBatch',ids);await fetchDirectoryAdminDataShared({force:true,invalidate:true});state.directoryLoadedAt=Date.now();renderFamilyAccess();toast(result.message)})}
 async function deleteSelectedStudents(){const rows=selectedFamilyAccessRows(),ids=rows.map(row=>String(row.student.id));if(!ids.length)return toast('Selecciona por lo menos un alumno.',true);const names=rows.slice(0,5).map(row=>'• '+row.student.name).join('\n')+(rows.length>5?`\n• y ${rows.length-5} más…`:'');if(!confirm(`Vas a eliminar definitivamente ${ids.length===1?'este alumno':'estos '+ids.length+' alumnos'}:\n\n${names}\n\nTambién se eliminarán sus asistencias, evaluaciones, calificaciones, directorio y accesos familiares. Esta acción no se puede deshacer. ¿Deseas continuar?`))return;const confirmation=prompt('Para confirmar la eliminación definitiva, escribe ELIMINAR:','');if(String(confirmation||'').trim().toUpperCase()!=='ELIMINAR')return toast('Eliminación cancelada. No se borró ningún alumno.',true);await runAction(async()=>{let result;try{result=await server('deleteStudentsBatch',ids)}catch(error){if(!/acción solicitada no está permitida/i.test(String(error.message||'')))throw error;for(const id of ids)await server('deleteStudent',id);result={message:ids.length===1?'El alumno y sus registros relacionados fueron eliminados definitivamente.':ids.length+' alumnos y sus registros relacionados fueron eliminados definitivamente.'}}const removed=new Set(ids);ids.forEach(id=>familyAccessSelection.delete(id));state.students=state.students.filter(student=>!removed.has(String(student.id)));if(state.directory)state.directory.rows=state.directory.rows.filter(row=>!removed.has(String(row.student.id)));state.stats.students=state.students.length;renderAll();renderFamilyAccess();toast(result.message)})}
 
 function toggleFamilyAccessPassword(button){const target=$(`[data-family-password="${CSS.escape(String(button.dataset.id))}"]`);if(!target)return;const hidden=target.textContent.includes('•');target.textContent=hidden?button.dataset.password:'••••••••••';button.textContent=hidden?'Ocultar':'Ver'}
@@ -712,7 +801,7 @@ async function prepareFamilyWhatsAppReset(studentId) {
     toast(`⚠️ No fue posible generar el enlace: ${err.message || 'Error de conexión'}`, true);
   }
 }
-async function saveFamilyAccessRecovery(e){e.preventDefault();const form=e.currentTarget;if(!form.elements.studentId.value)return;await runAction(async()=>{const result=await server('saveFamilyRecoveryAdmin',form.elements.studentId.value,{email:form.elements.email.value,phone:form.elements.phone.value});state.directory=await server('getDirectoryAdminData');state.directoryLoadedAt=Date.now();renderFamilyAccess();openFamilyAccessAdmin(form.elements.studentId.value);toast(result.message)})}
+async function saveFamilyAccessRecovery(e){e.preventDefault();const form=e.currentTarget;if(!form.elements.studentId.value)return;await runAction(async()=>{const result=await server('saveFamilyRecoveryAdmin',form.elements.studentId.value,{email:form.elements.email.value,phone:form.elements.phone.value});await fetchDirectoryAdminDataShared({force:true,invalidate:true});state.directoryLoadedAt=Date.now();renderFamilyAccess();openFamilyAccessAdmin(form.elements.studentId.value);toast(result.message)})}
 
 async function regenerateCurrentFamilyAccess(){
   if(!currentFamilyAccessStudentId || _isFamilyCredentialsOperationBusy) return;
@@ -738,7 +827,7 @@ async function regenerateCurrentFamilyAccess(){
   }
 }
 
-async function revokeCurrentFamilyAccess(){if(!currentFamilyAccessStudentId)return;if(!confirm('Se quitará la contraseña y se impedirá el acceso. Los datos del alumno se conservarán. ¿Continuar?'))return;await runAction(async()=>{const result=await server('revokeFamilyAccessBatch',[currentFamilyAccessStudentId]);state.directory=await server('getDirectoryAdminData');state.directoryLoadedAt=Date.now();renderFamilyAccess();openFamilyAccessAdmin(currentFamilyAccessStudentId);toast(result.message)})}
+async function revokeCurrentFamilyAccess(){if(!currentFamilyAccessStudentId)return;if(!confirm('Se quitará la contraseña y se impedirá el acceso. Los datos del alumno se conservarán. ¿Continuar?'))return;await runAction(async()=>{const result=await server('revokeFamilyAccessBatch',[currentFamilyAccessStudentId]);await fetchDirectoryAdminDataShared({force:true,invalidate:true});state.directoryLoadedAt=Date.now();renderFamilyAccess();openFamilyAccessAdmin(currentFamilyAccessStudentId);toast(result.message)})}
 function printCurrentManagedFamilyAccess(){const row=(state.directory?.rows||[]).find(item=>String(item.student.id)===String(currentFamilyAccessStudentId));const credential=familyCredentialFromRow(row);if(!credential)return toast('No existe una contraseña visible para imprimir.',true);_officialFamilyPrint([credential])}
 
 function directoryRowMatches(row,query,status){
@@ -774,10 +863,10 @@ function directoryFieldsHtml(data,family=false){
 function directoryPayloadFromForm(form){const data=formData(form);data.contacts=[0,1,2].map(index=>({id:data[`contact${index}Id`]||'',apellidoPaterno:data[`contact${index}ApellidoPaterno`]||'',apellidoMaterno:data[`contact${index}ApellidoMaterno`]||'',nombres:data[`contact${index}Nombres`]||'',parentesco:data[`contact${index}Parentesco`]||'',telefono:data[`contact${index}Telefono`]||''}));return data}
 function openDirectoryForm(studentId){const row=state.directory?.rows.find(item=>String(item.student.id)===String(studentId));if(!row)return;const viewDialog=$('#directoryViewDialog');if(viewDialog?.open)viewDialog.close();const form=$('#directoryForm');form.elements.studentId.value=row.student.id;$('#directoryDialogTitle').textContent=row.student.name;$('#directoryFormFields').innerHTML=directoryFieldsHtml(row);$('#directoryDialog').showModal()}
 function viewDirectoryProfile(studentId){const row=state.directory?.rows.find(item=>String(item.student.id)===String(studentId));if(!row)return;$('#directoryViewContent').innerHTML=directoryProfileViewHtml(row);$('#directoryViewPrint').dataset.id=row.student.id;$('#directoryViewEdit').dataset.id=row.student.id;$('#directoryViewDialog').showModal()}
-async function saveDirectoryForm(e){e.preventDefault();const payload=directoryPayloadFromForm(e.currentTarget);await runAction(async()=>{const result=await server('saveDirectoryProfile',payload);$('#directoryDialog').close();const index=state.directory.rows.findIndex(row=>String(row.student.id)===String(payload.studentId));if(index>=0){const old=state.directory.rows[index],data=result.data;state.directory.rows[index]=Object.assign({},old,{student:{id:old.student.id,name:[data.profile.alumnoApellidoPaterno,data.profile.alumnoApellidoMaterno,data.profile.alumnoNombres].filter(Boolean).join(' '),apellidoPaterno:data.profile.alumnoApellidoPaterno,apellidoMaterno:data.profile.alumnoApellidoMaterno,nombres:data.profile.alumnoNombres},profile:data.profile,contacts:data.contacts,complete:data.complete})}renderDirectory();renderDirectoryBuilder();toast(result.message)})}
+async function saveDirectoryForm(e){e.preventDefault();const payload=directoryPayloadFromForm(e.currentTarget);await runAction(async()=>{const result=await server('saveDirectoryProfile',payload);invalidateDirectoryAdminCache();$('#directoryDialog').close();const index=state.directory.rows.findIndex(row=>String(row.student.id)===String(payload.studentId));if(index>=0){const old=state.directory.rows[index],data=result.data;state.directory.rows[index]=Object.assign({},old,{student:{id:old.student.id,name:[data.profile.alumnoApellidoPaterno,data.profile.alumnoApellidoMaterno,data.profile.alumnoNombres].filter(Boolean).join(' '),apellidoPaterno:data.profile.alumnoApellidoPaterno,apellidoMaterno:data.profile.alumnoApellidoMaterno,nombres:data.profile.alumnoNombres},profile:data.profile,contacts:data.contacts,complete:data.complete})}renderDirectory();renderDirectoryBuilder();toast(result.message)})}
 async function generateGroupFamilyInvitation(){await runAction(async()=>{const result=await server('generateGroupInvitation');showDirectoryLink('Invitación grupal','Un solo enlace para las familias. Vence en 36 horas; cada familia debe confirmar los últimos cuatro dígitos del teléfono.',siteBaseUrl()+'?grupo='+encodeURIComponent(result.token));if(state.directory)state.directory.groupInvitation={expiresAt:result.expiresAt}})}
-async function generateFamilyInvitation(studentId){await runAction(async()=>{const result=await server('generateFamilyInvitation',studentId);const link=siteBaseUrl()+'?familia='+encodeURIComponent(result.token);showDirectoryLink('Invitación familiar',result.studentName+' · El enlace vence en 36 horas y solo puede utilizarse una vez.',link);state.directory=await server('getDirectoryAdminData');renderDirectory()})}
-async function revokeFamilyInvitation(studentId){if(!confirm('¿Cancelar la invitación vigente?'))return;await runAction(async()=>{const result=await server('revokeFamilyInvitation',studentId);state.directory=await server('getDirectoryAdminData');renderDirectory();toast(result.message)})}
+async function generateFamilyInvitation(studentId){await runAction(async()=>{const result=await server('generateFamilyInvitation',studentId);const link=siteBaseUrl()+'?familia='+encodeURIComponent(result.token);showDirectoryLink('Invitación familiar',result.studentName+' · El enlace vence en 36 horas y solo puede utilizarse una vez.',link);await fetchDirectoryAdminDataShared({force:true,invalidate:true});renderDirectory()})}
+async function revokeFamilyInvitation(studentId){if(!confirm('¿Cancelar la invitación vigente?'))return;await runAction(async()=>{const result=await server('revokeFamilyInvitation',studentId);await fetchDirectoryAdminDataShared({force:true,invalidate:true});renderDirectory();toast(result.message)})}
 async function generateFamilyReset(studentId){await runAction(async()=>{const result=await server('generateFamilyReset',studentId);showDirectoryLink('Restablecer contraseña','El enlace vence en 30 minutos y solo puede utilizarse una vez.',siteBaseUrl()+'?recuperar='+encodeURIComponent(result.token))})}
 
 async function generateFamilyCredentials(studentId){
@@ -813,8 +902,8 @@ async function generateFamilyCredentials(studentId){
 
 function showDirectoryLink(title,description,link,printable=false){$('#directoryLinkTitle').textContent=title;$('#directoryLinkDescription').textContent=description;$('#directoryLinkValue').value=link;$('#directoryCredentialPrint').classList.toggle('hidden-control',!printable);$('#directoryLinkDialog').showModal()}
 async function copyDirectoryLink(){const input=$('#directoryLinkValue');try{await navigator.clipboard.writeText(input.value);toast('Enlace copiado.')}catch(e){input.select();document.execCommand('copy');toast('Enlace copiado.')}}
-async function setFamilyAccountActive(studentId,active){if(!confirm(active?'¿Desbloquear esta cuenta familiar?':'¿Bloquear esta cuenta familiar?'))return;await runAction(async()=>{const result=await server('setFamilyAccountActive',studentId,active);state.directory=await server('getDirectoryAdminData');state.directoryLoadedAt=Date.now();renderDirectory();renderFamilyAccess();toast(result.message)})}
-async function deleteFamilyAccess(studentId){if(!confirm('¿Borrar la cuenta y toda la ficha familiar? El alumno permanecerá en el grupo.'))return;await runAction(async()=>{const result=await server('deleteFamilyAccess',studentId);state.directory=await server('getDirectoryAdminData');renderDirectory();renderDirectoryBuilder();toast(result.message)})}
+async function setFamilyAccountActive(studentId,active){if(!confirm(active?'¿Desbloquear esta cuenta familiar?':'¿Bloquear esta cuenta familiar?'))return;await runAction(async()=>{const result=await server('setFamilyAccountActive',studentId,active);await fetchDirectoryAdminDataShared({force:true,invalidate:true});state.directoryLoadedAt=Date.now();renderDirectory();renderFamilyAccess();toast(result.message)})}
+async function deleteFamilyAccess(studentId){if(!confirm('¿Borrar la cuenta y toda la ficha familiar? El alumno permanecerá en el grupo.'))return;await runAction(async()=>{const result=await server('deleteFamilyAccess',studentId);await fetchDirectoryAdminDataShared({force:true,invalidate:true});renderDirectory();renderDirectoryBuilder();toast(result.message)})}
 async function deleteDirectoryStudent(studentId){if(!confirm('¿Eliminar definitivamente al alumno, su directorio, asistencia y evaluaciones? Esta acción no se puede deshacer.'))return;await runAction(async()=>{const id=String(studentId),result=await server('deleteStudent',id);state.students=state.students.filter(student=>String(student.id)!==id);if(state.directory)state.directory.rows=state.directory.rows.filter(row=>String(row.student.id)!==id);state.stats.students=state.students.length;renderAll();renderDirectory();renderDirectoryBuilder();showView('directory');toast(result.message)})}
 function toggleDirectoryReport(){$('#directoryReportBuilder').classList.toggle('hidden-control')}
 function renderDirectoryBuilder(){if(!state.directory)return;$('#directoryStudentChecks').innerHTML=state.directory.rows.map(row=>`<label><input type="checkbox" data-directory-student value="${row.student.id}" checked> ${escapeHtml(row.student.name)}</label>`).join('')}
