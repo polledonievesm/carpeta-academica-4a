@@ -1365,7 +1365,7 @@
     publicado: 180000,    // 3 min: publicado sin cambios posteriores ni alumnos en corrección
     cerrado: 120000,      // 2 min: cerrado institucionalmente sin alumnos en corrección
     en_correccion: 45000, // 45 s: trimestre con uno o más alumnos reabiertos EN_CORRECCION
-    abierto: 45000,       // 45 s: en captura/edición activa o con cambios posteriores
+    abierto: 180000,      // 180 s: en captura/edición activa (invalidado inmediatamente al guardar)
     vacio: 30000          // 30 s: sin lote consolidado todavía
   });
 
@@ -2505,20 +2505,41 @@
     const promise = (async () => {
       try {
         let anyMonthFailed = false;
-        await Promise.allSettled(missingMonths.map(async (month) => {
-          try {
-            const resp = await window.server('getMonthAttendanceGrid', { month });
-            if (getAuthenticatedUser() !== requestUser || getActiveSessionGeneration() !== requestGen) return;
-            if (resp && resp.ok === true && Array.isArray(resp.days) && resp.records && typeof resp.records === 'object') {
-              evalState.attendanceMonthlyCache[month] = resp;
-            } else {
-              anyMonthFailed = true;
-            }
-          } catch (monthErr) {
-            anyMonthFailed = true;
-            console.warn(`[EvaluacionesTrimestrales] Aviso al consultar asistencia de ${month}:`, monthErr?.message || monthErr);
+        let usedTrimesterEndpoint = false;
+        try {
+          const trimResp = await window.server('getTrimesterAttendanceGrid', { trimester: t, months: missingMonths });
+          if (getAuthenticatedUser() !== requestUser || getActiveSessionGeneration() !== requestGen) return false;
+          if (trimResp && trimResp.ok === true && trimResp.months && typeof trimResp.months === 'object') {
+            usedTrimesterEndpoint = true;
+            missingMonths.forEach((mk) => {
+              const mGrid = trimResp.months[mk];
+              if (mGrid && mGrid.ok === true && Array.isArray(mGrid.days) && mGrid.records && typeof mGrid.records === 'object') {
+                evalState.attendanceMonthlyCache[mk] = mGrid;
+              } else {
+                anyMonthFailed = true;
+              }
+            });
           }
-        }));
+        } catch (trimErr) {
+          console.warn('[EvaluacionesTrimestrales] Fallback a getMonthAttendanceGrid:', trimErr?.message || trimErr);
+        }
+
+        if (!usedTrimesterEndpoint) {
+          await Promise.allSettled(missingMonths.map(async (month) => {
+            try {
+              const resp = await window.server('getMonthAttendanceGrid', { month });
+              if (getAuthenticatedUser() !== requestUser || getActiveSessionGeneration() !== requestGen) return;
+              if (resp && resp.ok === true && Array.isArray(resp.days) && resp.records && typeof resp.records === 'object') {
+                evalState.attendanceMonthlyCache[month] = resp;
+              } else {
+                anyMonthFailed = true;
+              }
+            } catch (monthErr) {
+              anyMonthFailed = true;
+              console.warn(`[EvaluacionesTrimestrales] Aviso al consultar asistencia de ${month}:`, monthErr?.message || monthErr);
+            }
+          }));
+        }
         if (getAuthenticatedUser() !== requestUser || getActiveSessionGeneration() !== requestGen) return false;
         evalState.attendanceLoadState[t] = anyMonthFailed ? 'partial' : 'loaded';
         if (evalState.trimester === t) {

@@ -1204,8 +1204,13 @@ function server(name, ...args) {
   const request = apiRequest(name, args).finally(() => {
     inFlightServerCalls.delete(key);
     if (reqGen === sessionGeneration && inFlightServerCalls.size === 0) {
-      setGasSyncStatus('synced', '✓ Listo');
-      gasSyncFadeTimer = setTimeout(() => setGasSyncStatus('hidden'), 1800);
+      clearTimeout(gasSyncFadeTimer);
+      gasSyncFadeTimer = setTimeout(() => {
+        if (reqGen === sessionGeneration && inFlightServerCalls.size === 0) {
+          setGasSyncStatus('synced', '✓ Listo');
+          gasSyncFadeTimer = setTimeout(() => setGasSyncStatus('hidden'), 1800);
+        }
+      }, 150);
     }
   });
   inFlightServerCalls.set(key, request);
