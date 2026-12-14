@@ -1,8 +1,8 @@
 # Estado del Proyecto y Registro Maestro de Mejoras — Carpeta Académica
 
 **Última actualización:** 13/12/2026 · **Rama de desarrollo:** `desarrollo-7b2` · **Rama pública:** `main` (`5ae6412`)  
-**Apps Script:** `v49` en producción / `v50` candidata validada en `scratch/v50_entregables/` (`CARPETA_PERF_TRACE = 0`)  
-**Service Worker:** `v3.5` publicado en `main` / `v3.9` local en `desarrollo-7b2`
+**Apps Script:** `v50` (despliegue confirmado por el propietario; verificación técnica independiente pendiente) (`CARPETA_PERF_TRACE = 0`)  
+**Service Worker:** `v3.5` publicado en `main` / `v3.10` local en `desarrollo-7b2`
 
 ## Registro Maestro de Mejoras y Pendientes
 
