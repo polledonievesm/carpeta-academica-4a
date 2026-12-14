@@ -17115,9 +17115,10 @@
       if(version!==undefined && version!==stamp)throw Error('Conflicto');
       version=stamp;
       const srv=inst.calendarConfigured ? inst.periods?.[trimestre] : null;
-      if(inst.calendarConfigured && (!srv?.fechaInicio||!srv?.fechaFin))throw Error('Periodo incompleto');
+      // 14/12/2026 · Mostrar referencia para un trimestre vacío. No mezclar fechas incompletas.
+      if(inst.calendarConfigured && (!srv || srv.periodStatus==='inconsistente' || Boolean(srv.fechaInicio)!==Boolean(srv.fechaFin)))throw Error('Periodo incompleto');
       const ref=window.CarpetaCalendarConfig.getDefaults().trimesters[trimestre];
-      source[trimestre]={inicio:srv?normalizeIsoDate(srv.fechaInicio):ref.start,fin:srv?normalizeIsoDate(srv.fechaFin):ref.end};
+      source[trimestre]={inicio:srv?.fechaInicio?normalizeIsoDate(srv.fechaInicio):ref.start,fin:srv?.fechaFin?normalizeIsoDate(srv.fechaFin):ref.end};
       if(b.publicacionVigente?.publicada || ['cerrado','publicado'].includes(b.config?.estadoPeriodo) ||
           b.calificaciones.some(row=>['CERRADA','PUBLICADA','EN_CORRECCION'].includes(row.status)))blocked.push(trimestre);
     }
