@@ -588,3 +588,23 @@ Ante cualquier detección, bloqueo o advertencia de Windows Defender u otro sist
 7. Conservar evidencia del incidente sin incluir datos sensibles.
 8. Esperar autorización expresa antes de continuar con la operación afectada, una vez esclarecida la alerta.
 9. Registrar en los informes tanto los intentos fallidos como los posteriores, aunque finalmente las pruebas resulten exitosas.
+
+---
+
+## 11. POLÍTICA PERMANENTE DE DESARROLLO AUTÓNOMO POR BLOQUES
+
+Cada bloque expresamente autorizado por el propietario comprenderá de forma integral: diagnóstico, diseño técnico, planificación interna, implementación local, pruebas funcionales y de regresión, diagnóstico posterior, corrección de errores encontrados, repetición de pruebas afectadas, auditoría final, documentación, commits locales independientes e informe final consolidado.
+
+Las subetapas serán mecanismos internos de organización y no requerirán autorizaciones adicionales cuando estén comprendidas dentro del bloque autorizado.
+
+### 11.1. Reglas de autonomía
+- Continuar automáticamente mientras el trabajo se encuentre dentro del alcance autorizado.
+- Resolver obstáculos técnicos mediante alternativas legítimas y seguras.
+- No solicitar confirmaciones intermedias innecesarias ni entregar informes parciales como resultado final.
+- No dejar pendientes tareas que puedan completarse autónomamente.
+- Corregir los errores detectados dentro del alcance y repetir las pruebas afectadas después de corregir.
+- No declarar `PASS` sin evidencia.
+- Evitar ciclos indefinidos de autocorrección; si un problema persiste tras intentos razonables, documentarlo y continuar las tareas independientes.
+
+### 11.2. Límites de autorización
+Continuará siendo necesaria autorización expresa para: `git push`, publicaciones en producción, despliegues en Apps Script, modificaciones de bases de datos reales, creación o eliminación de hojas de Google Sheets, eliminaciones irreversibles, cambios de arquitectura fuera del alcance, nuevos servicios externos o gastos económicos, cambios de autenticación o permisos, y acciones posteriores a bloqueos de seguridad conforme a la Sección 10.
