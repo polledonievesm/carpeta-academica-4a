@@ -2521,7 +2521,20 @@
             });
           }
         } catch (trimErr) {
-          console.warn('[EvaluacionesTrimestrales] Fallback a getMonthAttendanceGrid:', trimErr?.message || trimErr);
+          const errMsg = String(trimErr?.message || trimErr || '');
+          const isUnsupportedAction = /acción.*no.*(reconocida|soportada|válida|disponible)|unknown action|unsupported action|no existe/i.test(errMsg);
+          if (!isUnsupportedAction) {
+            anyMonthFailed = true;
+            console.warn('[EvaluacionesTrimestrales] Error en getTrimesterAttendanceGrid (sin fallback):', errMsg);
+          } else {
+            console.warn('[EvaluacionesTrimestrales] Fallback a getMonthAttendanceGrid (v49):', errMsg);
+          }
+          if (isUnsupportedAction) {
+            // Solo activar fallback mensual ante ausencia confirmada de la ruta en v49
+            usedTrimesterEndpoint = false;
+          } else {
+            usedTrimesterEndpoint = true;
+          }
         }
 
         if (!usedTrimesterEndpoint) {

@@ -2,7 +2,7 @@
    SERVICE WORKER - CARPETA ACADÉMICA (MODO OFFLINE Y CACHÉ)
    ========================================================================== */
 const CACHE_PREFIX = 'carpeta-academica-';
-const CACHE_NAME = 'carpeta-academica-v3.7';
+const CACHE_NAME = 'carpeta-academica-v3.8';
 const STATIC_ASSETS = [
   './',
   './index.html',
