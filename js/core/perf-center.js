@@ -125,6 +125,33 @@
     return pcState.modules[key];
   }
 
+  const VIEW_TO_MODULE = {
+    'dashboard': 'Inicio',
+    'directory': 'Directorio',
+    'family-access': 'Accesos',
+    'projects': 'Proyectos',
+    'daily-record': 'Registro diario',
+    'observations': 'Observaciones',
+    'attendance': 'Asistencia diaria',
+    'attendance-monthly': 'Asistencia mensual',
+    'evaluaciones-trimestrales': 'Evaluaciones trimestrales',
+    'grades': 'Calificaciones',
+    'instruments': 'Instrumentos',
+    'payments': 'Pagos',
+    'reports': 'Reportes',
+    'settings': 'Administración',
+    'perf-center': 'Administración'
+  };
+
+  function getActiveOriginModule() {
+    try {
+      const activeEl = typeof document !== 'undefined' ? document.querySelector('.view.active') : null;
+      const id = activeEl ? activeEl.id : '';
+      if (id && VIEW_TO_MODULE[id]) return VIEW_TO_MODULE[id];
+    } catch (_) {}
+    return null;
+  }
+
   function inferModuleFromAction(action, originModule) {
     if (originModule) return originModule;
     const a = String(action || '');
@@ -140,7 +167,7 @@
     if (a.includes('Instrument')) return 'Instrumentos';
     if (a.includes('Payment')) return 'Pagos';
     if (a.includes('Report')) return 'Reportes';
-    return pcState.activeModule || 'Administración';
+    return 'Administración';
   }
 
   function recordRpc(action, durationMs, ok, recovered, originModule) {
@@ -171,13 +198,22 @@
     return msg.includes('timeout') || msg.includes('network') || msg.includes('fetch') || msg.includes('temporal');
   }
 
+  function classifyErrorSafe(err) {
+    const msg = String(err?.message || err || '').toLowerCase();
+    if (msg.includes('session')) return 'SESSION_ERROR';
+    if (msg.includes('permiso') || msg.includes('auth')) return 'AUTH_ERROR';
+    if (msg.includes('mes') || msg.includes('trimestre') || msg.includes('ciclo') || msg.includes('valid')) return 'VALIDATION_ERROR';
+    if (msg.includes('timeout') || msg.includes('network') || msg.includes('fetch')) return 'NETWORK_TRANSIENT';
+    return 'SERVER_ERROR';
+  }
+
   function installHook() {
     if (pcState.origServer || typeof window.server !== 'function') return;
     pcState.origServer = window.server;
     window.server = async function (action, ...args) {
       const act = String(action || '');
       const reqGen = currentSessionGen();
-      const originMod = pcState.activeModule;
+      const originMod = getActiveOriginModule();
       const t0 = performance.now();
       let attempts = 0;
       const canRetry = pcState.autoRecovery && READ_ONLY_RETRY_ALLOWLIST.has(act);
@@ -194,13 +230,16 @@
         } catch (err) {
           if (reqGen === currentSessionGen() && attempts < maxAttempts && pcState.autoRecovery && isTransientError(err)) {
             if (pcState.status === 'ejecutando' && pcState.incidents.length < MAX_EVENTS) {
-              pcState.incidents.push({ action: act, originModule: originMod, attempt: attempts, type: 'reintento_transitorio', tMs: +(performance.now() - pcState.startedAt).toFixed(1) });
+              pcState.incidents.push({ action: act, originModule: inferModuleFromAction(act, originMod), code: 'NETWORK_TRANSIENT', attempt: attempts, type: 'reintento_transitorio', tMs: +(performance.now() - pcState.startedAt).toFixed(1) });
             }
             await new Promise(r => setTimeout(r, 300 * attempts));
             if (reqGen !== currentSessionGen()) throw err;
             continue;
           }
           if (reqGen === currentSessionGen()) {
+            if (pcState.status === 'ejecutando' && pcState.incidents.length < MAX_EVENTS) {
+              pcState.incidents.push({ action: act, originModule: inferModuleFromAction(act, originMod), code: classifyErrorSafe(err), attempt: attempts, type: 'error_registrado', tMs: +(performance.now() - pcState.startedAt).toFixed(1) });
+            }
             recordRpc(act, performance.now() - t0, false, false, originMod);
           }
           throw err;
@@ -370,12 +409,12 @@
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-bottom:14px;font-size:13px;">
           <div style="background:#f8fafc;padding:10px;border-radius:8px;"><strong>Diagnóstico:</strong> ${r.status}</div>
           <div style="background:#f8fafc;padding:10px;border-radius:8px;"><strong>Promedio:</strong> ${fmtVal(r.summary.avgLoadMs, ' ms')}</div>
-          <div style="background:#f8fafc;padding:10px;border-radius:8px;"><strong>RPCs:</strong> ${r.summary.totalRpcs}</div>
+          <div style="background:#f8fafc;padding:10px;border-radius:8px;"><strong>Consultas a Google:</strong> ${r.summary.totalRpcs}</div>
           <div style="background:#f8fafc;padding:10px;border-radius:8px;"><strong>Errores / Recup.:</strong> ${r.summary.errors} / ${r.summary.recoveries}</div>
         </div>
         <div style="overflow-x:auto;">
           <table style="width:100%;border-collapse:collapse;font-size:13px;">
-            <thead><tr style="text-align:left;border-bottom:1px solid #cbd5e1;"><th>Módulo</th><th>Apertura</th><th>Render</th><th>RPCs</th><th>Errores</th><th>Semáforo</th></tr></thead>
+            <thead><tr style="text-align:left;border-bottom:1px solid #cbd5e1;"><th>Módulo</th><th>Apertura</th><th>Preparación de pantalla</th><th>Consultas a Google</th><th>Errores</th><th>Semáforo</th></tr></thead>
             <tbody>${mods}</tbody>
           </table>
         </div>
