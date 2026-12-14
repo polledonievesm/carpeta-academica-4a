@@ -2323,49 +2323,63 @@
       try {
         const gs = (typeof state !== 'undefined' && state) ? state : (window.state || {});
 
+        const tasks = [];
+
         if (needStudents) {
-          const bootData = await window.server('getBootstrapDataLite');
-          if (getAuthenticatedUser() !== requestUser || getActiveSessionGeneration() !== requestGen) return false;
-          if (bootData && Array.isArray(bootData.students)) {
-            gs.students = bootData.students;
-            if (bootData.config && typeof bootData.config === 'object') {
-              gs.config = Object.assign({}, gs.config || {}, bootData.config);
+          tasks.push((async () => {
+            const bootData = await window.server('getBootstrapDataLite');
+            if (getAuthenticatedUser() !== requestUser || getActiveSessionGeneration() !== requestGen) return;
+            if (bootData && Array.isArray(bootData.students)) {
+              gs.students = bootData.students;
+              if (bootData.config && typeof bootData.config === 'object') {
+                gs.config = Object.assign({}, gs.config || {}, bootData.config);
+              }
+              if (Array.isArray(bootData.subjects)) gs.subjects = bootData.subjects;
+              if (Array.isArray(bootData.projects)) gs.projects = bootData.projects;
             }
-            if (Array.isArray(bootData.subjects)) gs.subjects = bootData.subjects;
-            if (Array.isArray(bootData.projects)) gs.projects = bootData.projects;
-          }
-          evalState.sourcesState.students = 'loaded';
+            evalState.sourcesState.students = 'loaded';
+          })());
         } else {
           evalState.sourcesState.students = 'loaded';
         }
 
         if (needActivities) {
-          const dailyResp = await window.server('getDailyActivities');
-          if (getAuthenticatedUser() !== requestUser || getActiveSessionGeneration() !== requestGen) return false;
-          if (dailyResp && Array.isArray(dailyResp.classes)) {
-            gs.classes = dailyResp.classes;
-            gs.activities = dailyResp.classes;
-            gs.evaluations = Array.isArray(dailyResp.evaluations) ? dailyResp.evaluations : [];
-            if (window.dailyState && typeof window.dailyState === 'object') {
-              window.dailyState.activities = gs.classes;
-              window.dailyState.evaluations = gs.evaluations;
+          tasks.push((async () => {
+            const dailyResp = await window.server('getDailyActivities');
+            if (getAuthenticatedUser() !== requestUser || getActiveSessionGeneration() !== requestGen) return;
+            if (dailyResp && Array.isArray(dailyResp.classes)) {
+              gs.classes = dailyResp.classes;
+              gs.activities = dailyResp.classes;
+              gs.evaluations = Array.isArray(dailyResp.evaluations) ? dailyResp.evaluations : [];
+              if (window.dailyState && typeof window.dailyState === 'object') {
+                window.dailyState.activities = gs.classes;
+                window.dailyState.evaluations = gs.evaluations;
+              }
+              evalState.sourcesState.activities = 'loaded';
+            } else {
+              throw new Error('La respuesta de actividades del servidor no es válida.');
             }
-            evalState.sourcesState.activities = 'loaded';
-          } else {
-            throw new Error('La respuesta de actividades del servidor no es válida.');
-          }
+          })());
         } else {
           evalState.sourcesState.activities = 'loaded';
         }
 
         if (needAttendance) {
-          try {
-            const attResp = await window.server('getInitialData');
-            if (getAuthenticatedUser() !== requestUser || getActiveSessionGeneration() !== requestGen) return false;
-            if (attResp && typeof attResp === 'object') gs.attendance = attResp;
-          } catch (attErr) {
-            console.warn('[EvaluacionesTrimestrales] Aviso al cargar asistencia:', attErr?.message || attErr);
-          }
+          tasks.push((async () => {
+            try {
+              const attResp = await window.server('getInitialData');
+              if (getAuthenticatedUser() !== requestUser || getActiveSessionGeneration() !== requestGen) return;
+              if (attResp && typeof attResp === 'object') gs.attendance = attResp;
+            } catch (attErr) {
+              console.warn('[EvaluacionesTrimestrales] Aviso al cargar asistencia:', attErr?.message || attErr);
+            }
+          })());
+        }
+
+        if (tasks.length) {
+          const settled = await Promise.allSettled(tasks);
+          const firstRej = settled.find(r => r.status === 'rejected');
+          if (firstRej) throw firstRej.reason;
         }
 
         if (getAuthenticatedUser() !== requestUser || getActiveSessionGeneration() !== requestGen) return false;
@@ -2490,19 +2504,23 @@
     evalState.attendanceLoadState[t] = 'loading';
     const promise = (async () => {
       try {
-        for (const month of missingMonths) {
+        let anyMonthFailed = false;
+        await Promise.allSettled(missingMonths.map(async (month) => {
           try {
             const resp = await window.server('getMonthAttendanceGrid', { month });
-            if (getAuthenticatedUser() !== requestUser || getActiveSessionGeneration() !== requestGen) return false;
+            if (getAuthenticatedUser() !== requestUser || getActiveSessionGeneration() !== requestGen) return;
             if (resp && resp.ok === true && Array.isArray(resp.days) && resp.records && typeof resp.records === 'object') {
               evalState.attendanceMonthlyCache[month] = resp;
+            } else {
+              anyMonthFailed = true;
             }
           } catch (monthErr) {
+            anyMonthFailed = true;
             console.warn(`[EvaluacionesTrimestrales] Aviso al consultar asistencia de ${month}:`, monthErr?.message || monthErr);
           }
-        }
+        }));
         if (getAuthenticatedUser() !== requestUser || getActiveSessionGeneration() !== requestGen) return false;
-        evalState.attendanceLoadState[t] = 'loaded';
+        evalState.attendanceLoadState[t] = anyMonthFailed ? 'partial' : 'loaded';
         if (evalState.trimester === t) {
           if (evalState.activeTab === 'seguimiento') renderTrackingPanel();
           if (evalState.activeTab === 'captura-grupal') renderCapturaGrupal();
