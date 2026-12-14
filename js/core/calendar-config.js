@@ -56,7 +56,10 @@
       { name: 'Vacaciones de Invierno', start: '2026-12-21', end: '2027-01-05' },
       { name: 'Vacaciones de Semana Santa', start: '2027-03-22', end: '2027-04-02' }
     ],
+    // 14/12/2026 · SEQ Quintana Roo · Suspensiones y ajustes estatales faltantes.
     suspensions: [
+      ...['2026-11-02','2027-01-06','2027-02-08','2027-02-09','2027-05-14']
+        .map(date => ({date, reason:date < '2027-02' ? 'Suspensión oficial' : 'Ajuste estatal'})),
       { date: '2026-09-16', reason: 'Independencia de México' },
       { date: '2026-11-16', reason: 'Revolución Mexicana' },
       { date: '2027-02-01', reason: 'Constitución Mexicana' },
@@ -98,6 +101,9 @@
     if (t1.end >= t2.start || t2.end >= t3.start) {
       errors.push('Los trimestres no deben superponerse.');
     }
+    if (!errors.length && (t1.start !== cfg.cycleStart || t3.end !== cfg.cycleEnd ||
+        Date.parse(t2.start)-Date.parse(t1.end)!==86400000 || Date.parse(t3.start)-Date.parse(t2.end)!==86400000))
+      errors.push('Revisa los días sin trimestre. Los tres periodos deben cubrir el ciclo completo.');
     return { ok: errors.length === 0, errors };
   }
 
@@ -110,17 +116,31 @@
     return 0;
   }
 
+  /** 14/12/2026 · Contar días de referencia sin duplicar fines de semana ni suspensiones. */
+  function schoolDays(cfg) {
+    const counts=[0,0,0,0];
+    for(let d=Date.parse(cfg.cycleStart);d<=Date.parse(cfg.cycleEnd);d+=86400000){
+      const dt=new Date(d), iso=dt.toISOString().slice(0,10);
+      if(dt.getUTCDay()%6===0 || cfg.cte.includes(iso) || cfg.suspensions.some(x=>x.date===iso)
+          || cfg.vacations.some(x=>x.start<=iso && iso<=x.end)) continue;
+      const n=[1,2,3].find(i=>cfg.trimesters[i].start<=iso && iso<=cfg.trimesters[i].end);
+      if(n)counts[n]++;
+    }
+    return counts.slice(1);
+  }
+  /** 14/12/2026 · Abrir el calendario del docente sin sustituir borradores de evaluación. */
   function renderCalendarSettingsUI() {
     const root = document.getElementById('calendarSettingsRoot');
     if (!root) return;
     const cfg = currentConfig;
+    const counts=schoolDays(cfg);
     root.innerHTML = `
       <div class="panel" style="margin-top:16px;">
         <h2 style="margin-top:0;">📅 Calendario Escolar y Periodos de Evaluación (${cfg.cycle})</h2>
-        <p class="muted">Entidad: ${cfg.entity} · Días oficiales: ${cfg.officialDays} · Zona horaria: ${cfg.timeZone}</p>
+        <p class="muted">Entidad: ${cfg.entity} · Días lectivos de referencia: ${counts.reduce((a,b)=>a+b,0)} · T1, T2 y T3: ${counts.join(" / ")} · Zona horaria: ${cfg.timeZone}</p>
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin:12px 0;">
-          <div><label>Inicio Ciclo<input type="date" id="calCycleStart" class="input" value="${cfg.cycleStart}"></label></div>
-          <div><label>Fin Ciclo<input type="date" id="calCycleEnd" class="input" value="${cfg.cycleEnd}"></label></div>
+          <div><label>Inicio Ciclo<input type="date" readonly id="calCycleStart" class="input" value="${cfg.cycleStart}"></label></div>
+          <div><label>Fin Ciclo<input type="date" readonly id="calCycleEnd" class="input" value="${cfg.cycleEnd}"></label></div>
           <div><label>T1 Inicio<input type="date" id="calT1Start" class="input" value="${cfg.trimesters[1].start}"></label></div>
           <div><label>T1 Fin<input type="date" id="calT1End" class="input" value="${cfg.trimesters[1].end}"></label></div>
           <div><label>T2 Inicio<input type="date" id="calT2Start" class="input" value="${cfg.trimesters[2].start}"></label></div>
@@ -128,13 +148,38 @@
           <div><label>T3 Inicio<input type="date" id="calT3Start" class="input" value="${cfg.trimesters[3].start}"></label></div>
           <div><label>T3 Fin<input type="date" id="calT3End" class="input" value="${cfg.trimesters[3].end}"></label></div>
         </div>
-        <div id="calValidationMsg" style="margin:8px 0;font-size:13px;"></div>
+        <details><summary>Fechas de referencia SEQ y días sin clase</summary>
+          ${Object.values(cfg.trimesters).map(t=>`<p>${t.name} · Captura desde ${t.captureStart} · Registro ${t.resultsStart} a ${t.resultsEnd} · Comunicación ${t.commStart} a ${t.commEnd}</p>`).join('')}
+          <p>Vacaciones · ${cfg.vacations.map(x=>x.start+' a '+x.end).join(' / ')}</p>
+          <p>CTE · ${cfg.cte.join(' · ')}</p><p>Suspensiones fuera de vacaciones · ${cfg.suspensions.map(x=>x.date).sort().join(' · ')}</p>
+        </details>
+        <p>El ciclo es fijo en esta revisión. Carga tus periodos antes de editar. Para aplicarlos, revisa el borrador en Evaluaciones → Criterios y periodos, guarda y sincroniza allí.</p>
+        <button type="button" id="calRead" class="btn">Cargar periodos de Evaluaciones</button>
+        <div role="status" id="calValidationMsg"  style="margin:8px 0;font-size:13px;"></div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
-          <button type="button" id="calSaveBtn" class="btn primary">Guardar cambios</button>
-          <button type="button" id="calResetBtn" class="btn">Restablecer 2026-2027</button>
+          <button type="button" id="calSaveBtn" class="btn primary">Preparar borrador en Evaluaciones</button>
+          <button type="button" id="calResetBtn" class="btn">Ver fechas originales</button>
         </div>
       </div>`;
 
+    const msg=root.querySelector('#calValidationMsg');
+    const prepare=root.querySelector('#calSaveBtn');
+    prepare.disabled=true;
+    let base='';
+    root.querySelector('#calRead').onclick=async()=>{
+      prepare.disabled=true;
+      msg.textContent='Consultando periodos…';
+      try {
+        const source=await window.readCalendarPeriodsJ();
+        base=JSON.stringify(source);
+        for(const i of [1,2,3]){
+          root.querySelector('#calT'+i+'Start').value=source[i].inicio;
+          root.querySelector('#calT'+i+'End').value=source[i].fin;
+        }
+        prepare.disabled=false;
+        msg.textContent='Periodos cargados. Revisa los límites antes de preparar cambios.';
+      } catch(_){msg.textContent='No fue posible cargar los periodos. Revisa la conexión y los borradores pendientes en Evaluaciones.';}
+    };
     root.querySelector('#calSaveBtn').onclick = () => {
       const draft = JSON.parse(JSON.stringify(currentConfig));
       draft.cycleStart = root.querySelector('#calCycleStart').value;
@@ -152,28 +197,34 @@
         msgEl.textContent = v.errors.join(' | ');
         return false;
       }
-      draft.history.unshift({ at: new Date().toISOString(), action: 'actualizacion_manual' });
-      currentConfig = draft;
-      msgEl.style.color = '#16a34a';
-      msgEl.textContent = '✓ Configuración guardada en memoria del ciclo.';
-      return true;
+      const totals=schoolDays(draft);
+      if(!base || !window.confirm('Días de referencia por trimestre: '+totals.join(' / ')+'. Cambiar fechas puede modificar los cálculos. ¿Preparar un borrador sin enviar datos a Google?')) return false;
+      try {
+        window.prepareCalendarPeriodsJ(draft,base);
+        currentConfig=draft;
+        prepare.disabled=true;
+        msgEl.style.color='#166534';
+        msgEl.textContent='Borrador local. Revisa, guarda y sincroniza desde Criterios y periodos.';
+      } catch(_){msgEl.textContent='No se aplicó el cambio. Revisa el estado de los periodos, el almacenamiento y los borradores existentes.';}
     };
-
-    root.querySelector('#calResetBtn').onclick = () => {
-      currentConfig = JSON.parse(JSON.stringify(DEFAULT_CALENDAR_2026_2027));
-      renderCalendarSettingsUI();
+    root.querySelector('#calResetBtn').onclick=()=>{
+      for(const i of [1,2,3]){
+        root.querySelector('#calT'+i+'Start').value=DEFAULT_CALENDAR_2026_2027.trimesters[i].start;
+        root.querySelector('#calT'+i+'End').value=DEFAULT_CALENDAR_2026_2027.trimesters[i].end;
+      }
+      msg.textContent='Solo vista previa. Ningún registro modificado.';
     };
   }
-
-  if (typeof document !== 'undefined') {
-    if (document.readyState === 'loading') {
-      document.addEventListener('DOMContentLoaded', renderCalendarSettingsUI);
-    } else {
-      renderCalendarSettingsUI();
-    }
+  if(typeof document!=='undefined'){
+    if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',renderCalendarSettingsUI);
+    else renderCalendarSettingsUI();
+    for(const event of ['carpeta-session-ended','carpeta-session-changed'])window.addEventListener(event,()=>{
+      currentConfig=JSON.parse(JSON.stringify(DEFAULT_CALENDAR_2026_2027));renderCalendarSettingsUI();
+    });
   }
 
   window.CarpetaCalendarConfig = {
+    schoolDays,
     getDefaults: () => JSON.parse(JSON.stringify(DEFAULT_CALENDAR_2026_2027)),
     getConfig: () => JSON.parse(JSON.stringify(currentConfig)),
     validate: validateCalendarConfig,

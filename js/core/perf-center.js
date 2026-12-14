@@ -130,6 +130,9 @@
     'directory': 'Directorio',
     'family-access': 'Accesos',
     'projects': 'Proyectos',
+    'students':'Alumnos','drafts':'Borradores','enrollment-admin':'Inscripción',
+    'student-record':'Expedientes','styles':'Estilos de aprendizaje','pda-observations':'Observaciones PDA',
+    'daily':'Registro diario','attendance-reports':'Asistencia mensual',
     'daily-record': 'Registro diario',
     'observations': 'Observaciones',
     'attendance': 'Asistencia diaria',
@@ -167,7 +170,7 @@
     if (a.includes('Instrument')) return 'Instrumentos';
     if (a.includes('Payment')) return 'Pagos';
     if (a.includes('Report')) return 'Reportes';
-    return 'Administración';
+    return 'Origen sin identificar';
   }
 
   function recordRpc(action, durationMs, ok, recovered, originModule) {
@@ -187,7 +190,7 @@
     mod.rpcs += 1;
     if (!ok) mod.errors += 1;
     if (recovered) mod.recoveries += 1;
-    mod.openMs = mod.openMs === null ? dur : Math.max(mod.openMs, dur);
+    // Una consulta aislada no determina el tiempo de apertura.
     mod.lastAt = Date.now();
     renderPanel();
   }
@@ -214,16 +217,19 @@
       const act = String(action || '');
       const reqGen = currentSessionGen();
       const originMod = getActiveOriginModule();
+      const scopeJ=pcState.modules;
+      const sharedJ=typeof inFlightServerCalls!=='undefined' && inFlightServerCalls.has(reqGen+'|'+action+'|'+JSON.stringify(args));
+      if(sharedJ)return pcState.origServer.apply(this,[action,...args]);
       const t0 = performance.now();
       let attempts = 0;
-      const canRetry = pcState.autoRecovery && READ_ONLY_RETRY_ALLOWLIST.has(act);
+      const canRetry = hasValidTeacherSession() && pcState.autoRecovery && READ_ONLY_RETRY_ALLOWLIST.has(act);
       const maxAttempts = canRetry ? 2 : 1;
 
       while (attempts < maxAttempts) {
         attempts += 1;
         try {
           const res = await pcState.origServer.apply(this, [action, ...args]);
-          if (reqGen === currentSessionGen()) {
+          if (scopeJ===pcState.modules && reqGen === currentSessionGen() && hasValidTeacherSession()) {
             recordRpc(act, performance.now() - t0, true, attempts > 1, originMod);
           }
           return res;
@@ -236,7 +242,7 @@
             if (reqGen !== currentSessionGen()) throw err;
             continue;
           }
-          if (reqGen === currentSessionGen()) {
+          if (scopeJ===pcState.modules && reqGen === currentSessionGen() && hasValidTeacherSession()) {
             if (pcState.status === 'ejecutando' && pcState.incidents.length < MAX_EVENTS) {
               pcState.incidents.push({ action: act, originModule: inferModuleFromAction(act, originMod), code: classifyErrorSafe(err), attempt: attempts, type: 'error_registrado', tMs: +(performance.now() - pcState.startedAt).toFixed(1) });
             }
@@ -259,7 +265,7 @@
 
   function pauseDiagnosis() {
     if (!syncSessionBoundary()) return false;
-    if (pcState.status === 'ejecutando') pcState.status = 'pausado';
+    ++serialJ; if (pcState.status === 'ejecutando') pcState.status = 'pausado';
     renderPanel();
     return true;
   }
@@ -273,7 +279,7 @@
 
   function stopDiagnosis() {
     if (!syncSessionBoundary()) return false;
-    pcState.status = 'finalizado';
+    ++serialJ; pcState.status = 'finalizado';
     renderPanel();
     return true;
   }
@@ -304,6 +310,32 @@
     return pcState.autoOpt;
   }
 
+  /** 14/12/2026 · Tiempos de Evaluaciones, separados de cada consulta. Ignorar vistas abandonadas. */
+  let serialJ=0;
+  function countJ(key,n=1){
+    if(pcState.status!=='ejecutando'||!syncSessionBoundary()||!['deduped','cacheHits','cacheMisses','reusedCalculations'].includes(key))return;
+    const m=ensureModule(key==='deduped'?(getActiveOriginModule()||'Origen sin identificar'):'Evaluaciones trimestrales');
+    m[key]=(m[key]||0)+n;
+  }
+  function measureJ(kind,t,tab,start){
+    if(pcState.status!=='ejecutando'||!syncSessionBoundary())return;
+    const id=++serialJ, gen=currentSessionGen(), bucket=pcState.modules;
+    const renderMs=+(performance.now()-start).toFixed(1);
+    return ok=>requestAnimationFrame(()=>requestAnimationFrame(()=>{
+      if(id!==serialJ||bucket!==pcState.modules||gen!==currentSessionGen()||pcState.status!=='ejecutando'||
+         !syncSessionBoundary()||getActiveOriginModule()!=='Evaluaciones trimestrales')return;
+      const m=ensureModule('Evaluaciones trimestrales');
+      const elapsed=+(performance.now()-start).toFixed(1);
+      if(kind==='entrada'&&ok)m.openMs=elapsed;
+      m.renderMs=renderMs;
+      m.samples=m.samples||[];
+      if(m.samples.length>=MAX_EVENTS)m.samples.shift();
+      m.samples.push({kind:['entrada','trimestre','pestaña'].includes(kind)?kind:'otra',
+        trimester:[1,2,3].includes(t)?t:null,
+        tab:['seguimiento','seleccion-actividades','captura-grupal','captura-individual','resumen-general','criterios'].includes(tab)?tab:null,
+        elapsedMs:elapsed,renderMs,ok:!!ok});
+    }));
+  }
   function buildReport() {
     if (!syncSessionBoundary()) return null;
     const totalRpcs = pcState.rpcs.length;
@@ -311,7 +343,7 @@
     const errors = pcState.rpcs.filter(r => !r.ok).length;
     const recoveries = pcState.rpcs.filter(r => r.recovered).length;
     return {
-      stage: '9.2.H',
+      stage: '9.2.J', schema: 2,
       status: pcState.status,
       autoRecovery: pcState.autoRecovery,
       autoOpt: pcState.autoOpt,
@@ -335,7 +367,7 @@
     const blob = new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = 'centro_rendimiento_92h.json';
+    a.download = 'centro_rendimiento_92j.json';
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -382,6 +414,7 @@
       root.innerHTML = '<div class="panel"><p class="muted">Inicie sesión docente para acceder al Centro de Rendimiento y Mantenimiento.</p></div>';
       return;
     }
+    const detail=r.modules.find(m=>m.name==='Evaluaciones trimestrales');
     const mods = r.modules.map(m => {
       const light = getTrafficLight(m.openMs, 'initialLoad');
       const color = light === 'verde' ? '#16a34a' : light === 'amarillo' ? '#d97706' : light === 'rojo' ? '#dc2626' : '#64748b';
@@ -412,6 +445,9 @@
           <div style="background:#f8fafc;padding:10px;border-radius:8px;"><strong>Consultas a Google:</strong> ${r.summary.totalRpcs}</div>
           <div style="background:#f8fafc;padding:10px;border-radius:8px;"><strong>Errores / Recup.:</strong> ${r.summary.errors} / ${r.summary.recoveries}</div>
         </div>
+        ${detail?`<p>Evaluaciones · Meses y paquetes reutilizados: ${detail.cacheHits??'—'} · Sin caché: ${detail.cacheMisses??'—'} · Solicitudes compartidas: ${detail.deduped} · Cálculos reutilizados: ${detail.reusedCalculations||0}</p>
+        <details><summary>Últimos cambios de pantalla en Evaluaciones</summary>${(detail.samples||[]).slice(-15).reverse().map(x=>`<p>T${x.trimester} · ${x.kind} · ${x.tab||''} · ${x.elapsedMs} ms ${x.ok?'':'(incompleto)'}</p>`).join('')}</details>`:''}
+        <p>Preparación mide trabajo inicial. Apertura incluye las consultas de entrada de Evaluaciones. Promedio por consulta.</p>
         <div style="overflow-x:auto;">
           <table style="width:100%;border-collapse:collapse;font-size:13px;">
             <thead><tr style="text-align:left;border-bottom:1px solid #cbd5e1;"><th>Módulo</th><th>Apertura</th><th>Preparación de pantalla</th><th>Consultas a Google</th><th>Errores</th><th>Semáforo</th></tr></thead>
@@ -461,6 +497,7 @@
   window.actions = window.actions || {};
   window.actions['open-perf-center'] = openPerfCenter;
   window.CarpetaPerfCenter = {
+    measureJ, countJ, optJ:()=>pcState.autoOpt && hasValidTeacherSession(),
     KNOWN_MODULES,
     start: startDiagnosis,
     pause: pauseDiagnosis,
