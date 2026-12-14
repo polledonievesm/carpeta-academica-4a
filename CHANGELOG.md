@@ -5,6 +5,11 @@ Registro cronológico y acumulativo de etapas, mejoras funcionales, correcciones
 
 ---
 
+## [Etapa 9.2.D.R2 / 9.2.D.R3 — Paralelización Segura de Carga en Evaluaciones Trimestrales y SW v3.6 (pendiente de validación física)] — 13/12/2026 (`desarrollo-7b2`)
+- **Tipo:** Optimización frontend en [js/vistas/evaluaciones-trimestrales.js](file:///c:/Users/Polledo/Documents/GitHub/carpeta-academica-4a/js/vistas/evaluaciones-trimestrales.js) + actualización de Service Worker [sw.js](file:///c:/Users/Polledo/Documents/GitHub/carpeta-academica-4a/sw.js) a `carpeta-academica-v3.6`. **Pendiente de validación física en `localhost` y publicación en `main` / GitHub Pages.** Apps Script `v49` y `CARPETA_PERF_TRACE = 0` intactos.
+- **Cambios:** Paralelización con `Promise.allSettled` de fuentes académicas faltantes en `ensureAcademicSourcesLoaded()` (máx. 3 RPC simultáneos) y de meses faltantes en `ensureAttendanceForTrimester()` (máx. 3–4 meses del trimestre, marcando `'partial'` ante fallos para reintento exclusivo del mes fallido).
+- **Validación local:** `node --check` `OK` (`evaluaciones-trimestrales.js` y `sw.js`), simulación sintética comparativa (`786.7 ms → 260.7 ms`).
+
 ## [Etapa 9.2.E.4C — Cierre Oficial de E-03 (Directorio Docente y Accesos Familiares)] — 13/12/2026 (`main` `5ae6412` / `desarrollo-7b2`)
 - **Tipo:** Cierre oficial de E-03 tras validación física satisfactoria del propietario en producción (GitHub Pages en computadora y celular) sobre `5ae6412` y Service Worker `carpeta-academica-v3.5` (ejecución `#72` `49191011552`), compatible con Apps Script `v49` (`CARPETA_PERF_TRACE = 0`).
 - **Decisiones de etapa:** E-03 cerrada oficialmente; E-02A diferida hasta requerir escalabilidad multi-grupo; E-02B mantenida descartada.
