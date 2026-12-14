@@ -186,6 +186,10 @@
               <svg class="nav-sub-icon icon-sky" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" x2="4" y1="21" y2="14"/><line x1="4" x2="4" y1="10" y2="3"/><line x1="12" x2="12" y1="21" y2="12"/><line x1="12" x2="12" y1="8" y2="3"/><line x1="20" x2="20" y1="21" y2="16"/><line x1="20" x2="20" y1="12" y2="3"/><line x1="2" x2="6" y1="14" y2="14"/><line x1="10" x2="14" y1="8" y2="8"/><line x1="18" x2="22" y1="16" y2="16"/></svg>
               <span>Configuración</span>
             </button>
+            <button class="nav-item" data-view="perf-center" data-tooltip="Rendimiento y mantenimiento">
+              <svg class="nav-sub-icon icon-teal" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg>
+              <span>Rendimiento y mantenimiento</span>
+            </button>
           </div>
         </details>
       </nav>
@@ -2685,9 +2689,6 @@
               <button type="button" class="btn primary" data-action="download-backup" style="display:inline-flex;align-items:center;gap:8px;padding:12px 18px;font-size:14px;">
                 <span>📥</span> Descargar Copia de Seguridad (.json)
               </button>
-              <button type="button" class="btn" data-action="open-perf-center" style="display:inline-flex;align-items:center;gap:8px;padding:12px 18px;font-size:14px;">
-                <span>⚡</span> Centro de Rendimiento y Mantenimiento
-              </button>
               <label class="btn" style="display:inline-flex;align-items:center;gap:8px;padding:12px 18px;font-size:14px;cursor:pointer;">
                 <span>📤</span> Restaurar desde Respaldo
                 <input type="file" id="backupFileInput" accept=".json" style="display:none;" data-action="restore-backup-file">
@@ -3138,6 +3139,9 @@
         <div id="familyGrades" class="family-view"></div>
         <div id="familyProfile" class="family-view"><article class="family-card family-profile-card"><div class="section-head"><div><p class="eyebrow">DIRECTORIO</p><h2>Datos familiares</h2><p class="muted">Entra aquí solamente cuando necesites consultar o corregir información.</p></div></div><form id="familyProfileForm"><p class="muted">Los datos se cargarán al abrir esta pestaña.</p></form></article></div>
         <div id="familyAccount" class="family-view"><article class="family-card family-profile-card family-account-card"><div class="section-head"><div><p class="eyebrow">SEGURIDAD Y RECUPERACIÓN</p><h2>Mi cuenta</h2><p class="muted">Puedes actualizar usuario, correo o teléfono. Para conservar tu contraseña actual, deja vacíos los campos de contraseña.</p></div></div><form id="familyAccountForm"><div class="form-grid two"><label>Usuario<input name="username" minlength="4" maxlength="40" required></label><label>Correo de recuperación<input type="email" name="email"><small>Se utiliza para recuperar el acceso.</small></label><label>Teléfono de recuperación<input name="phone" inputmode="tel"><small>Incluye la lada.</small></label></div><h3>Cambiar contraseña (opcional)</h3><div class="form-grid two"><label>Nueva contraseña<input type="password" name="password" minlength="10" autocomplete="new-password"></label><label>Confirmar nueva contraseña<input type="password" name="passwordConfirmation" minlength="10" autocomplete="new-password"></label></div><p class="family-security-note">Si no deseas cambiarla, deja ambos campos vacíos. Una nueva contraseña debe tener al menos 10 caracteres, letras y números.</p><div class="family-save"><button class="btn primary" type="submit">Guardar cambios</button></div></form></article></div>
+      </section>
+      <section id="perf-center" class="view">
+        <div id="perfCenterRoot"></div>
       </section>
     </main>
   </div>

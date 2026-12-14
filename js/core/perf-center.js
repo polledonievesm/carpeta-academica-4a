@@ -66,6 +66,9 @@
   function hasValidTeacherSession() {
     if (isFamilyContext()) return false;
     try {
+      if (typeof sessionToken === 'string' && sessionToken.trim().length > 0) return true;
+    } catch (_) {}
+    try {
       if (typeof getSessionToken === 'function' && Boolean(getSessionToken())) return true;
     } catch (_) {}
     try {
@@ -314,11 +317,32 @@
     return (v === null || v === undefined) ? 'Sin datos disponibles' : `${v}${suffix}`;
   }
 
+  function updateActiveBadge() {
+    let badge = document.getElementById('perfCenterActiveBadge');
+    if (pcState.status === 'ejecutando' && hasValidTeacherSession()) {
+      if (!badge) {
+        badge = document.createElement('div');
+        badge.id = 'perfCenterActiveBadge';
+        badge.style.cssText = 'position:fixed;bottom:14px;right:14px;z-index:9990;background:#0f172a;color:#fff;padding:6px 12px;border-radius:99px;font-size:12px;font-weight:700;box-shadow:0 4px 14px rgba(0,0,0,.25);cursor:pointer;';
+        badge.textContent = '⚡ Diagnóstico activo';
+        badge.onclick = () => { if (typeof showView === 'function') showView('perf-center'); openPerfCenter(); };
+        document.body.appendChild(badge);
+      }
+      badge.style.display = 'block';
+    } else if (badge) {
+      badge.style.display = 'none';
+    }
+  }
+
   function renderPanel() {
-    const dlg = document.getElementById('perfCenterDialog');
-    if (!dlg || !dlg.open) return;
+    updateActiveBadge();
+    const root = document.getElementById('perfCenterRoot');
+    if (!root) return;
     const r = buildReport();
-    if (!r) return;
+    if (!r) {
+      root.innerHTML = '<div class="panel"><p class="muted">Inicie sesión docente para acceder al Centro de Rendimiento y Mantenimiento.</p></div>';
+      return;
+    }
     const mods = r.modules.map(m => {
       const light = getTrafficLight(m.openMs, 'initialLoad');
       const color = light === 'verde' ? '#16a34a' : light === 'amarillo' ? '#d97706' : light === 'rojo' ? '#dc2626' : '#64748b';
@@ -328,50 +352,56 @@
       </tr>`;
     }).join('') || '<tr><td colspan="6" style="text-align:center;color:#64748b;">Sin datos disponibles (pulse Iniciar).</td></tr>';
 
-    dlg.innerHTML = `
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
-        <h3 style="margin:0;color:#0f172a;">Centro de Rendimiento y Mantenimiento</h3>
-        <button type="button" id="pcCloseBtn" style="border:none;background:#e2e8f0;border-radius:8px;padding:6px 12px;cursor:pointer;">Cerrar</button>
+    root.innerHTML = `
+      <div class="page-head">
+        <div><p class="eyebrow">ADMINISTRACIÓN</p><h1>Centro de Rendimiento y Mantenimiento</h1><p class="muted">Diagnóstico local, recuperación automática y semáforo por módulo.</p></div>
       </div>
-      <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px;">
-        <button type="button" id="pcStartBtn" class="btn primary">Iniciar</button>
-        <button type="button" id="pcPauseBtn" class="btn">Pausar</button>
-        <button type="button" id="pcResumeBtn" class="btn">Reanudar</button>
-        <button type="button" id="pcStopBtn" class="btn">Finalizar</button>
-        <button type="button" id="pcExportBtn" class="btn">Exportar JSON</button>
-        <button type="button" id="pcClearBtn" class="btn">Limpiar</button>
-        <button type="button" id="pcRecToggleBtn" class="btn">Recuperación: ${r.autoRecovery ? 'Activa' : 'Inactiva'}</button>
-        <button type="button" id="pcOptToggleBtn" class="btn">Optimización: ${r.autoOpt ? 'Activa' : 'Inactiva'}</button>
-      </div>
-      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-bottom:14px;font-size:13px;">
-        <div style="background:#f8fafc;padding:10px;border-radius:8px;"><strong>Diagnóstico:</strong> ${r.status}</div>
-        <div style="background:#f8fafc;padding:10px;border-radius:8px;"><strong>Promedio:</strong> ${fmtVal(r.summary.avgLoadMs, ' ms')}</div>
-        <div style="background:#f8fafc;padding:10px;border-radius:8px;"><strong>RPCs:</strong> ${r.summary.totalRpcs}</div>
-        <div style="background:#f8fafc;padding:10px;border-radius:8px;"><strong>Errores / Recup.:</strong> ${r.summary.errors} / ${r.summary.recoveries}</div>
-      </div>
-      <div style="overflow-x:auto;">
-        <table style="width:100%;border-collapse:collapse;font-size:13px;">
-          <thead><tr style="text-align:left;border-bottom:1px solid #cbd5e1;"><th>Módulo</th><th>Apertura</th><th>Render</th><th>RPCs</th><th>Errores</th><th>Semáforo</th></tr></thead>
-          <tbody>${mods}</tbody>
-        </table>
+      <div class="panel" style="margin-bottom:16px;">
+        <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px;">
+          <button type="button" id="pcStartBtn" class="btn primary">Iniciar</button>
+          <button type="button" id="pcPauseBtn" class="btn">Pausar</button>
+          <button type="button" id="pcResumeBtn" class="btn">Reanudar</button>
+          <button type="button" id="pcStopBtn" class="btn">Finalizar</button>
+          <button type="button" id="pcExportBtn" class="btn">Exportar JSON</button>
+          <button type="button" id="pcClearBtn" class="btn">Limpiar</button>
+          <button type="button" id="pcRecToggleBtn" class="btn">Recuperación: ${r.autoRecovery ? 'Activa' : 'Inactiva'}</button>
+          <button type="button" id="pcOptToggleBtn" class="btn">Optimización: ${r.autoOpt ? 'Activa' : 'Inactiva'}</button>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-bottom:14px;font-size:13px;">
+          <div style="background:#f8fafc;padding:10px;border-radius:8px;"><strong>Diagnóstico:</strong> ${r.status}</div>
+          <div style="background:#f8fafc;padding:10px;border-radius:8px;"><strong>Promedio:</strong> ${fmtVal(r.summary.avgLoadMs, ' ms')}</div>
+          <div style="background:#f8fafc;padding:10px;border-radius:8px;"><strong>RPCs:</strong> ${r.summary.totalRpcs}</div>
+          <div style="background:#f8fafc;padding:10px;border-radius:8px;"><strong>Errores / Recup.:</strong> ${r.summary.errors} / ${r.summary.recoveries}</div>
+        </div>
+        <div style="overflow-x:auto;">
+          <table style="width:100%;border-collapse:collapse;font-size:13px;">
+            <thead><tr style="text-align:left;border-bottom:1px solid #cbd5e1;"><th>Módulo</th><th>Apertura</th><th>Render</th><th>RPCs</th><th>Errores</th><th>Semáforo</th></tr></thead>
+            <tbody>${mods}</tbody>
+          </table>
+        </div>
       </div>`;
-    dlg.querySelector('#pcCloseBtn').onclick = () => dlg.close();
-    dlg.querySelector('#pcStartBtn').onclick = startDiagnosis;
-    dlg.querySelector('#pcPauseBtn').onclick = pauseDiagnosis;
-    dlg.querySelector('#pcResumeBtn').onclick = resumeDiagnosis;
-    dlg.querySelector('#pcStopBtn').onclick = stopDiagnosis;
-    dlg.querySelector('#pcExportBtn').onclick = exportReportJson;
-    dlg.querySelector('#pcClearBtn').onclick = clearMeasurements;
-    dlg.querySelector('#pcRecToggleBtn').onclick = () => setAutoRecovery(!pcState.autoRecovery);
-    dlg.querySelector('#pcOptToggleBtn').onclick = () => setAutoOpt(!pcState.autoOpt);
+    root.querySelector('#pcStartBtn').onclick = startDiagnosis;
+    root.querySelector('#pcPauseBtn').onclick = pauseDiagnosis;
+    root.querySelector('#pcResumeBtn').onclick = resumeDiagnosis;
+    root.querySelector('#pcStopBtn').onclick = stopDiagnosis;
+    root.querySelector('#pcExportBtn').onclick = exportReportJson;
+    root.querySelector('#pcClearBtn').onclick = clearMeasurements;
+    root.querySelector('#pcRecToggleBtn').onclick = () => setAutoRecovery(!pcState.autoRecovery);
+    root.querySelector('#pcOptToggleBtn').onclick = () => setAutoOpt(!pcState.autoOpt);
   }
 
   function openPerfCenter() {
     if (!syncSessionBoundary()) return false;
-    const dlg = ensureDialog();
-    dlg.showModal();
+    if (typeof showView === 'function') showView('perf-center');
     renderPanel();
     return true;
+  }
+
+  if (typeof document !== 'undefined') {
+    document.addEventListener('click', (ev) => {
+      const nav = ev.target && ev.target.closest ? ev.target.closest('[data-view="perf-center"]') : null;
+      if (nav) setTimeout(renderPanel, 20);
+    });
   }
 
   window.actions = window.actions || {};
