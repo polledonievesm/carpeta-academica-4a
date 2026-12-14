@@ -572,3 +572,19 @@ Toda mejora funcional terminada, validada y aprobada deberá quedar preparada pa
 - No crear respaldos físicos innecesarios ni duplicar repositorios; utilizar el historial de Git como mecanismo de recuperación del código versionado.
 - Los cambios exclusivamente documentales podrán agruparse cuando no exista una necesidad funcional de publicación inmediata.
 - Mantener la autorización explícita del propietario para realizar `git push`, despliegues de Apps Script y modificaciones de bases de datos.
+
+---
+
+## 10. REGLA PERMANENTE DE SEGURIDAD ANTE DETECCIONES DE SISTEMAS DE PROTECCIÓN
+
+Ante cualquier detección, bloqueo o advertencia de Windows Defender u otro sistema de seguridad durante el desarrollo o las pruebas:
+
+1. Detener inmediatamente la operación afectada.
+2. Informar al propietario sobre la detección.
+3. Explicar el comando ejecutado, su finalidad y los riesgos asociados.
+4. No intentar ejecutar el mismo código mediante métodos alternativos para superar el bloqueo.
+5. No desactivar protecciones ni solicitar exclusiones de seguridad.
+6. No modificar políticas de seguridad del sistema.
+7. Conservar evidencia del incidente sin incluir datos sensibles.
+8. Esperar autorización expresa antes de continuar con la operación afectada, una vez esclarecida la alerta.
+9. Registrar en los informes tanto los intentos fallidos como los posteriores, aunque finalmente las pruebas resulten exitosas.
