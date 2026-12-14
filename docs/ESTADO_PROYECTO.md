@@ -24,4 +24,4 @@
 | **M-14** | Retiro de `InstalacionNumeroLista4a.gs` e `Index.html`/`Scripts.html`/`styles.html` (`9.2.G`) | Backend | Baja | **PROPUESTA** | `docs/INVENTARIO_TECNICO.md` |
 | **M-15** | Número oficial de lista, búsqueda por número, cierre de actividades y entregas posteriores | Académico / Listas | Media | **PROPUESTA** | Seguimiento histórico |
 | **M-16** | Disponibilidad futura multi-escuela | Arquitectura | Estratégica | **PROPUESTA** (sin iniciar) | Objetivo estratégico |
-| **M-17** | **9.2.K — Gestión Multiciclo Escolar, Transición Anual y Archivo Histórico** (creación de ciclos, importación asistida PDF, cierre/archivo anual, promoción/reinscripción, protección histórica, multi-grupo/escuela) | Arquitectura / Calendario | Alta | **AUTORIZADA** (sin iniciar) | Aprobada en cierre 9.2.J (14/12/2026) |
+| **M-17** | **9.2.K — Gestión Multiciclo Escolar, Transición Anual y Archivo Histórico** (panel, asistente 5 pasos, respaldo JSON+manifiesto, archivo solo lectura, `v52` candidata, SW `v3.16`) | Arquitectura / Administración | Alta | **IMPLEMENTADA LOCALMENTE** | `js/vistas/ciclos-escolares.js`, `scratch/v52_entregables/` (14/12/2026) |

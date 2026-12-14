@@ -5,6 +5,10 @@ Registro cronológico y acumulativo de etapas, mejoras funcionales, correcciones
 
 ---
 
+## [Bloque 9.2.K — Gestión Multiciclo Escolar, Transición Anual y Archivo Histórico (local, SW v3.16)] — 14/12/2026 (`desarrollo-7b2`)
+- **Implementación:** Creado [js/vistas/ciclos-escolares.js](file:///c:/Users/Polledo/Documents/GitHub/carpeta-academica-4a/js/vistas/ciclos-escolares.js) (panel principal, asistente de 5 pasos, respaldo JSON + manifiesto, archivo histórico en solo lectura, bloqueo de Portal Familiar), integrado en [index.html](file:///c:/Users/Polledo/Documents/GitHub/carpeta-academica-4a/index.html) (`data-view="school-cycles"`), `VIEW_TITLES` ([js/core/state-api.js](file:///c:/Users/Polledo/Documents/GitHub/carpeta-academica-4a/js/core/state-api.js)), [sw.js](file:///c:/Users/Polledo/Documents/GitHub/carpeta-academica-4a/sw.js) `carpeta-academica-v3.16`, y candidata backend `v52` en `scratch/v52_entregables/Multiciclo.gs`.
+- **Validación:** `node --check` `OK`, `multiciclo_92k_tests: PASS` (`35` alumnos sintéticos, confirmación `CERRAR 2026-2027`, solo lectura en archivados, aislamiento familiar), Chrome Headless CDP (`hasNavBtn: true`, `hasSection: true`, `hasModule: true`, `EXCEPTIONS: 0`). **Pendiente de validación física en `https://127.0.0.1:5500/` y despliegue de `v52`.**
+
 ## [Bloque 9.2.J — Cierre y Publicación Oficial (main `77fbc5e`, SW `v3.15`, Apps Script `v51`)] — 14/12/2026 (`main` `77fbc5e` / `desarrollo-7b2`)
 - **Publicación:** Integrados en `main` (`77fbc5e`) `index.html`, `js/core/state-api.js`, `js/core/perf-center.js`, `js/core/calendar-config.js`, `js/vistas/evaluaciones-trimestrales.js` y `sw.js` (`carpeta-academica-v3.15`), alineados con Apps Script **`v51`** (`CARPETA_PERF_TRACE = 0`).
 - **Mediciones reales confirmadas en `localhost`:** `12` consultas exitosas, `0` errores, `0` incidentes, `36` cambios de pestaña `< 1 s`, `3 204` reutilizaciones de cálculos, `34` reutilizaciones de información, `2` solicitudes compartidas; calendario 185 días (`60/60/65`).
