@@ -57,7 +57,8 @@ Distinguir una acción de una vista navegable. Verificar registro, carga de scri
 ## 04. Verificación funcional obligatoria
 Todo elemento interactivo nuevo o modificado (botones, pestañas, menús, formularios, modales, selectores, buscadores, filtros, interruptores, exportaciones) debe comprobarse mediante Chrome Headless CDP o herramienta equivalente ejecutando la secuencia completa: **Interacción → Ejecución → Resultado → Interfaz actualizada** (`0` excepciones `exceptionThrown`).
 - **Prohibición de funcionalidades incompletas:** Queda prohibido declarar terminadas funcionalidades con botones sin conexión, controles decorativos, pestañas vacías o contadores ficticios.
-- No son evidencia suficiente por sí solos: existencia del archivo/botón, sintaxis correcta, `DOM_OK`, `0` excepciones o invocar funciones directamente sin probar su control de interfaz.
+- **Verificación visual obligatoria:** En toda nueva pantalla o modificación visual relevante comprobar contenido visible, dimensiones reales, título y elementos principales, captura con datos sintéticos y acceso desde la navegación habitual (prohibido aprobar pantallas vacías o basarse solo en booleanos/selectores/0 excepciones).
+- No son evidencia suficiente por sí solos: existencia del archivo/botón, sintaxis correcta, `DOM_OK`, `0` excepciones, sesión simulada o invocar funciones directamente sin probar su control de interfaz.
 
 Probar cada control con el perfil autorizado desde su acceso visible. Probar repetición, salida y regreso, permisos, estados deshabilitados y errores pertinentes. Para descargas abrir el resultado y verificar su contenido. Corregir y repetir antes de declarar éxito. Aplicar el [protocolo interactivo](docs/PROTOCOLOS.md#interfaz).
 
@@ -156,7 +157,10 @@ Herramienta administrativa (`js/core/perf-center.js`, menú **Administración �
 Verificar el acceso administrativo real. Si falta autorización administrativa diferenciada, limitar el Centro al entorno local. Finalizar detiene la medición. Probar exportación anónima, limpieza y cambio de cuenta. Distinguir invocaciones de consultas enviadas. Medir cada control y su efecto. Aplicar §13.10 del manual.
 
 ## 22. Auditoría, autocorrección y evidencia
-Clasificar cada verificación como: `PASS FUNCIONAL REAL`, `PASS DINÁMICO CON DATOS SINTÉTICOS`, `VERIFICACIÓN ESTÁTICA`, `FAIL`, `NO EJECUTADO`, `NO APLICA` o `PENDIENTE DE VALIDACIÓN FÍSICA`. No declarar `PASS` sin evidencia ni trasladar al propietario pruebas automatizables.
+- **Verificación previa:** Antes de comenzar cada bloque, leer `GEMINI.md` vigente, identificar reglas aplicables y criterios de aceptación, y verificar la versión correcta del repositorio.
+- **Matriz obligatoria de cumplimiento:** Antes de entregar cualquier bloque funcional, elaborar una matriz con: Sección de `GEMINI.md`, Requisito aplicable, Verificación realizada, Resultado obtenido, Evidencia disponible y Pendiente/motivo. Si alguna regla presenta incumplimiento, autocorregir dentro del alcance y repetir la comprobación.
+- **Registro permanente de regresiones:** Todo defecto funcional confirmado en pruebas del propietario debe registrarse en `docs/PROTOCOLOS.md` (ID, módulo, síntoma, causa, corrección, reproducción, resultado esperado) y re-ejecutarse antes de volver a modificar el componente.
+- Clasificar cada verificación como: `PASS FUNCIONAL REAL`, `PASS DINÁMICO CON DATOS SINTÉTICOS`, `VERIFICACIÓN ESTÁTICA`, `FAIL`, `NO EJECUTADO`, `NO APLICA` o `PENDIENTE DE VALIDACIÓN FÍSICA`. No declarar `PASS` sin evidencia ni trasladar al propietario pruebas automatizables.
 
 Para cada caso anotar acción, resultado esperado, observado, entorno y evidencia anónima. Reproducir el defecto, corregir, repetir y revisar regresiones. No presentar hipótesis como hechos. Las pruebas T01–T20 se describen en el manual.
 
@@ -172,6 +176,7 @@ Separar mejoras con estados distintos. Registrar objetivo, prioridad, fecha cono
 
 ## 25. Criterios obligatorios de entrega y cierre
 Todo informe final debe indicar brevemente: qué se solicitó, qué se implementó, problemas detectados/corregidos, pruebas y resultados, pendientes, archivos modificados, commits, versiones activas, riesgos residuales y qué debe hacer el propietario.
+- **Clasificación final del bloque:** Utilizar exclusivamente `TERMINADO Y VALIDADO`, `IMPLEMENTADO CON VALIDACIÓN PENDIENTE`, `PARCIALMENTE IMPLEMENTADO`, `BLOQUEADO` o `REQUIERE CORRECCIÓN` (prohibido usar `TERMINADO Y VALIDADO` con fallos críticos o pruebas esenciales sin ejecutar).
 
 No cerrar con fallos críticos o pruebas esenciales pendientes. Separar implementación local, validación, publicación y aceptación. Entregar un único resumen comprensible y conservar evidencia sin datos personales. Para cambios exclusivamente documentales comprobar enlaces, correspondencias, conservación y alcance del diff.
 
