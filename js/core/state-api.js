@@ -169,7 +169,7 @@ let loadingShowTimer = 0;
 let loadingSlowTimer = 0;
 let activeLoadingCount = 0;
 let lastActionRetry = null;
-let gasSyncFadeTimer = null;
+let gasSyncFadeTimer = null, syncFailureJ=false;
 
 const familyAccessSelection = new Set();
 const paymentEventCache = new Map();
@@ -194,6 +194,8 @@ const VIEW_TITLES = {
   'family-access': 'Accesos familiares',
   payments: 'Control de pagos',
   settings: 'Configuración',
+  // 13/12/2026 · REG-001 · Título y restauración de la vista docente desde el historial.
+  'perf-center': 'Rendimiento y mantenimiento',
   'enrollment-admin': 'Inscripción'
 };
 
@@ -1198,15 +1200,29 @@ function server(name, ...args) {
     if (typeof window !== 'undefined' && window.carpetaPerf && window.carpetaPerf.isEnabled && window.carpetaPerf.isEnabled()) {
       try { window.carpetaPerf.recordDeduped(name); } catch (_) {}
     }
+    window.CarpetaPerfCenter?.countJ?.('deduped');
     return inFlightServerCalls.get(key);
   }
-  setGasSyncStatus('syncing', 'Consultando Google…');
-  const request = apiRequest(name, args).finally(() => {
+  // 14/12/2026 · Un estado por grupo de solicitudes. No anunciar éxito después de un error.
+  clearTimeout(gasSyncFadeTimer);
+  if(!inFlightServerCalls.size){
+    syncFailureJ=false;
+    setGasSyncStatus('syncing','Consultando Google…');
+  }
+  const request=apiRequest(name,args).catch(error=>{
+    if(reqGen===sessionGeneration)syncFailureJ=true;
+    throw error;
+  }).finally(()=>{
+    if(reqGen!==sessionGeneration || inFlightServerCalls.get(key)!==request)return;
     inFlightServerCalls.delete(key);
-    if (reqGen === sessionGeneration && inFlightServerCalls.size === 0) {
-      setGasSyncStatus('synced', '✓ Listo');
-      gasSyncFadeTimer = setTimeout(() => setGasSyncStatus('hidden'), 1800);
+    if(inFlightServerCalls.size)return;
+    if(syncFailureJ){
+      setGasSyncStatus('error','No se completó una consulta');
+      return;
     }
+    gasSyncFadeTimer=setTimeout(()=>{
+      if(reqGen===sessionGeneration && !inFlightServerCalls.size)setGasSyncStatus('hidden');
+    },150);
   });
   inFlightServerCalls.set(key, request);
   return request;
@@ -1384,7 +1400,7 @@ async function syncBootstrapInBackground() {
   const reqGen = getSessionGeneration();
   if (!sessionToken) return;
 
-  setGasSyncStatus('syncing', 'Sincronizando con Google…');
+  // El gestor de solicitudes controla el indicador compartido.
   let slowTimer = setTimeout(() => {
     if (reqGen === getSessionGeneration()) {
       setGasSyncStatus('slow', 'Google responde con lentitud…');
@@ -1409,10 +1425,6 @@ async function syncBootstrapInBackground() {
     if (currentUser && !state.user) state.user = currentUser;
     saveBootstrapCache(data);
     renderAll();
-    setGasSyncStatus('synced', '✓ Datos actualizados');
-    gasSyncFadeTimer = setTimeout(() => {
-      if (reqGen === getSessionGeneration()) setGasSyncStatus('hidden');
-    }, 2200);
   } catch (e) {
     clearTimeout(slowTimer);
     if (reqGen !== getSessionGeneration()) return;

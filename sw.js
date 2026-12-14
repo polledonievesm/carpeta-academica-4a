@@ -2,7 +2,9 @@
    SERVICE WORKER - CARPETA ACADÉMICA (MODO OFFLINE Y CACHÉ)
    ========================================================================== */
 const CACHE_PREFIX = 'carpeta-academica-';
-const CACHE_NAME = 'carpeta-academica-v3.5';
+// 13/12/2026 · REG-001 · Renovar recursos de la vista docente corregida.
+// 14/12/2026 · Renovar calendario, diagnóstico y vistas docentes.
+const CACHE_NAME = 'carpeta-academica-v3.15';
 const STATIC_ASSETS = [
   './',
   './index.html',
@@ -23,6 +25,8 @@ const STATIC_ASSETS = [
   './css/modales.css',
   './js/core/bancos-loader.js',
   './js/core/state-api.js',
+  './js/core/perf-center.js',
+  './js/core/calendar-config.js',
   './js/core/auth-boot.js',
   './js/core/navigation.js',
   './js/core/utils.js',
