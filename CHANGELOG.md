@@ -5,6 +5,11 @@ Registro cronológico y acumulativo de etapas, mejoras funcionales, correcciones
 
 ---
 
+## [Bloque 9.2.J — Calendario Escolar Centralizado 2026-2027, v51 Candidata y SW v3.13] — 14/12/2026 (`desarrollo-7b2`)
+- **Causa de `VALIDATION_ERROR` en `getTrimesterAttendanceGrid`:** `evaluaciones-trimestrales.js` tenía fechas predeterminadas anteriores (`2026-11-30` en T2 mezclaba noviembre/T1, y `2027-07-16` en T3 incluía julio rechazado por `v50`).
+- **Implementación:** Creado [js/core/calendar-config.js](file:///c:/Users/Polledo/Documents/GitHub/carpeta-academica-4a/js/core/calendar-config.js) con el calendario oficial SEQ 2026-2027 (Quintana Roo, `185` días, `2026-08-31` a `2027-07-09`, `America/Cancun`, T1 `08-31..11-30`, T2 `12-01..03-31`, T3 `04-01..07-09`), integrado en Administración → Configuración ([index.html](file:///c:/Users/Polledo/Documents/GitHub/carpeta-academica-4a/index.html)), actualizadas las fechas en [js/vistas/evaluaciones-trimestrales.js](file:///c:/Users/Polledo/Documents/GitHub/carpeta-academica-4a/js/vistas/evaluaciones-trimestrales.js), preparada `v51` candidata en `scratch/v51_entregables/` (julio en T3 hasta el día 9), y actualizado [sw.js](file:///c:/Users/Polledo/Documents/GitHub/carpeta-academica-4a/sw.js) a `carpeta-academica-v3.13`.
+- **Validación:** `node --check` `OK`, `calendar_and_v51_t3_july_tests: PASS`. **Pendiente de despliegue de `v51` y validación física.**
+
 ## [Bloque 9.2.I — Corrección Integral del Centro de Rendimiento y SW v3.12] — 13/12/2026 (`desarrollo-7b2`)
 - **Consolidación `REG-001` (`b0a89f4`):** Conservada la corrección manual del propietario en `index.html`, `js/core/state-api.js` (`VIEW_TITLES`) y `sw.js` (`v3.11`).
 - **Mejoras en [js/core/perf-center.js](file:///c:/Users/Polledo/Documents/GitHub/carpeta-academica-4a/js/core/perf-center.js):** Identificación automática del módulo activo (`.view.active`), registro anonimizado de todos los errores con códigos seguros (`VALIDATION_ERROR`, `SESSION_ERROR`, `AUTH_ERROR`, `NETWORK_TRANSIENT`, `SERVER_ERROR`), etiquetas en español sencillo (`Consultas a Google`, `Preparación de pantalla`), y actualización de [sw.js](file:///c:/Users/Polledo/Documents/GitHub/carpeta-academica-4a/sw.js) a `carpeta-academica-v3.12`.
