@@ -5,6 +5,10 @@ Registro cronológico y acumulativo de etapas, mejoras funcionales, correcciones
 
 ---
 
+## [Bloque 9.2.H — Centro de Rendimiento y Mantenimiento (local, pendiente de validación física)] — 13/12/2026 (`desarrollo-7b2`)
+- **Tipo:** Infraestructura modular de diagnóstico, recuperación segura ante errores transitorios y panel visual administrativo ([js/core/perf-center.js](file:///c:/Users/Polledo/Documents/GitHub/carpeta-academica-4a/js/core/perf-center.js)), integrado en [index.html](file:///c:/Users/Polledo/Documents/GitHub/carpeta-academica-4a/index.html), más mejoras de Evaluaciones Trimestrales ([js/vistas/evaluaciones-trimestrales.js](file:///c:/Users/Polledo/Documents/GitHub/carpeta-academica-4a/js/vistas/evaluaciones-trimestrales.js), [js/core/state-api.js](file:///c:/Users/Polledo/Documents/GitHub/carpeta-academica-4a/js/core/state-api.js)) y Service Worker [sw.js](file:///c:/Users/Polledo/Documents/GitHub/carpeta-academica-4a/sw.js) `carpeta-academica-v3.7`.
+- **Validación:** `node --check` `OK`, `perf_center_92h_tests: PASS` (semáforo, recuperación transitoria en lecturas, rechazo en escrituras, aislamiento familiar `0` PII). **Pendiente de validación física y publicación.**
+
 ## [Etapa 9.2.D.R2 / 9.2.D.R3 — Paralelización Segura de Carga en Evaluaciones Trimestrales y SW v3.6 (pendiente de validación física)] — 13/12/2026 (`desarrollo-7b2`)
 - **Tipo:** Optimización frontend en [js/vistas/evaluaciones-trimestrales.js](file:///c:/Users/Polledo/Documents/GitHub/carpeta-academica-4a/js/vistas/evaluaciones-trimestrales.js) + actualización de Service Worker [sw.js](file:///c:/Users/Polledo/Documents/GitHub/carpeta-academica-4a/sw.js) a `carpeta-academica-v3.6`. **Pendiente de validación física en `localhost` y publicación en `main` / GitHub Pages.** Apps Script `v49` y `CARPETA_PERF_TRACE = 0` intactos.
 - **Cambios:** Paralelización con `Promise.allSettled` de fuentes académicas faltantes en `ensureAcademicSourcesLoaded()` (máx. 3 RPC simultáneos) y de meses faltantes en `ensureAttendanceForTrimester()` (máx. 3–4 meses del trimestre, marcando `'partial'` ante fallos para reintento exclusivo del mes fallido).
