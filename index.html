@@ -2667,6 +2667,10 @@
         <article class="panel"><div class="section-head"><div><h2>Fichas recibidas</h2><p class="muted">Borradores, fichas enviadas, correcciones y aprobaciones.</p></div><input id="enrollmentAdminSearch" class="input compact-input" placeholder="Buscar alumno, CURP o correo"></div><div id="enrollmentAdminList" class="enrollment-admin-list"></div></article>
       </section>
 
+      <!-- 13/12/2026 · REG-001 · Centro de rendimiento en el área docente para evitar que el Portal Familiar lo oculte. -->
+      <section id="perf-center" class="view">
+        <div id="perfCenterRoot"></div>
+      </section>
       <section id="settings" class="view">
         <div class="page-head">
           <div>
@@ -3139,9 +3143,6 @@
         <div id="familyGrades" class="family-view"></div>
         <div id="familyProfile" class="family-view"><article class="family-card family-profile-card"><div class="section-head"><div><p class="eyebrow">DIRECTORIO</p><h2>Datos familiares</h2><p class="muted">Entra aquí solamente cuando necesites consultar o corregir información.</p></div></div><form id="familyProfileForm"><p class="muted">Los datos se cargarán al abrir esta pestaña.</p></form></article></div>
         <div id="familyAccount" class="family-view"><article class="family-card family-profile-card family-account-card"><div class="section-head"><div><p class="eyebrow">SEGURIDAD Y RECUPERACIÓN</p><h2>Mi cuenta</h2><p class="muted">Puedes actualizar usuario, correo o teléfono. Para conservar tu contraseña actual, deja vacíos los campos de contraseña.</p></div></div><form id="familyAccountForm"><div class="form-grid two"><label>Usuario<input name="username" minlength="4" maxlength="40" required></label><label>Correo de recuperación<input type="email" name="email"><small>Se utiliza para recuperar el acceso.</small></label><label>Teléfono de recuperación<input name="phone" inputmode="tel"><small>Incluye la lada.</small></label></div><h3>Cambiar contraseña (opcional)</h3><div class="form-grid two"><label>Nueva contraseña<input type="password" name="password" minlength="10" autocomplete="new-password"></label><label>Confirmar nueva contraseña<input type="password" name="passwordConfirmation" minlength="10" autocomplete="new-password"></label></div><p class="family-security-note">Si no deseas cambiarla, deja ambos campos vacíos. Una nueva contraseña debe tener al menos 10 caracteres, letras y números.</p><div class="family-save"><button class="btn primary" type="submit">Guardar cambios</button></div></form></article></div>
-      </section>
-      <section id="perf-center" class="view">
-        <div id="perfCenterRoot"></div>
       </section>
     </main>
   </div>

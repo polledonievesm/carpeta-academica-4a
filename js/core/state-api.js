@@ -194,6 +194,8 @@ const VIEW_TITLES = {
   'family-access': 'Accesos familiares',
   payments: 'Control de pagos',
   settings: 'Configuración',
+  // 13/12/2026 · REG-001 · Título y restauración de la vista docente desde el historial.
+  'perf-center': 'Rendimiento y mantenimiento',
   'enrollment-admin': 'Inscripción'
 };
 
