@@ -472,3 +472,79 @@ Una mejora se considera **técnicamente terminada** únicamente cuando:
 - **Estado 9.2.D.4 — Carga diferida del historial de Evaluaciones Trimestrales (12/12/2026 — commit `a52786f`, sin desplegar):** implementado `payload.includeHistory === false` en `getTrimesterEvaluationBundle` (conservando `version`, `batchIdVigente`, `publicacionVigente`, `historialDeferred: true` y `historialCount`; contrato intacto sin la opción) y gestión bajo demanda sobre `getEvaluationHistory` en `js/vistas/evaluaciones-trimestrales.js` (estados `idle`/`loading`/`loaded`/`empty`/`error`, deduplicación de solicitudes, descarte de respuestas obsoletas e invalidación tras guardado/cierre/reapertura/publicación; retrocompatible con `v48`). Validado con `3/3` pruebas 9.2.D.4 (CDP `0` excepciones; payload inicial constante `~185 KB`, `-70.8 %` a `-74.2 %` vs `v48`).
 - **Estado 9.2.D.5 — Reutilización segura de bundles en cliente (12/12/2026 — commit `c158943`, sin desplegar):** implementada en `js/vistas/evaluaciones-trimestrales.js` caché exclusivamente en RAM (`bundleCacheByScope`) aislada por `usuario::sessionGen::ciclo::grupo::T{n}` (0 `localStorage`/`sessionStorage`/`IndexedDB`/`SW`), con TTL proporcional al estado del trimestre (`180 s` publicado, `120 s` cerrado, `45 s` abierto/en corrección, `30 s` vacío), deduplicación concurrente, actualización explícita, invalidación automática, protección de borradores `isDirty` y limpieza total en cierre de sesión.
 - **Estado 9.2.D.6 — Validación integral y preparación de `v49` candidata (12/12/2026 — sin desplegar):** aplicadas 3 correcciones focalizadas en `js/vistas/evaluaciones-trimestrales.js` (TTL `45 s` para `en_correccion` con prioridad sobre `publicado`/`cerrado`, recarga forzada `{ force: true }` + invalidación de historial en botón UI `eval-refresh`, e invalidación en `saveConfig()`). Preparados los 2 entregables `.gs` completos modificados respecto a `v48` en `scratch/v49_entregables/` (`Database.gs` y `EvaluacionesTrimestrales.gs`) junto con `js/vistas/evaluaciones-trimestrales.js`, con sintaxis `OK`, `0` PII y **`51/51`** verificaciones acumuladas `PASS` (incluyendo compatibilidad bidireccional `v48`/`v49` y validación autoritativa de permisos/versión/cierres en servidor). `CARPETA_PERF_TRACE = 0`; **en espera de autorización expresa del propietario para instalar `v49`.**
+- **Estado 9.2.D — Cierre oficial (13/12/2026 — Apps Script `v49` + GitHub Pages `8aca77e`, `CARPETA_PERF_TRACE = 0`):** etapa **9.2.D — Optimización de Evaluaciones Trimestrales** cerrada oficialmente con `51/51` pruebas sintéticas, `14/14` pruebas físicas en localhost, `21/21` pruebas físicas en GitHub Pages (docente PC `9/9`, Portal Familiar PC `5/5`, celular `7/7`), `8/8` muestras reales de rendimiento (`v48 → v49`: T1 cliente `9.112 → 5.0162 s`, T1 servidor `7.168 → 3.172 s`, T2 cliente `4.938 → 4.0864 s`, T2 servidor `2.787 → 1.859 s`, payload T1 `357 405 → 262 408 bytes`, lecturas `T1=8`/`T2=5`, primera carga T1 `5 960.8 ms`, repetida `105.2 ms` con `0 RPC`, `8` operaciones UI en `3 RPC`) y `3/3` sondas de seguridad `PASS`. Service Worker `v3.4` (`carpeta-academica-v3.4`) con purga exclusiva por prefijo. Incidencia de GitHub Pages (`#70` `49159455461`, rechazo `HTTP 409`) recuperada vía API (`HTTP 201`, ejecución `#71` `49178670975` en `33 s`). Transición preparada hacia **9.2.E — Optimización de Directorio y Portal Familiar** (en espera de autorización).
+
+---
+
+## 8. PROTOCOLO DE RECUPERACIÓN DE GITHUB PAGES
+
+### 8.1. Antecedente histórico
+- **Fecha:** 13 de diciembre de 2026.
+- **Repositorio:** `polledonievesm/carpeta-academica-4a`.
+- Último commit publicado anteriormente: `8f8e179`.
+- Commit afectado: `8aca77e`.
+- Ejecución bloqueada: `#70` (`49159455461`).
+- `build` exitoso; `deploy` fallido con mensaje literal: `Deployment failed, try again later.`
+- Reintento congelado en `queued` sin trabajos (`jobs: []`).
+- Cancelación forzada rechazada con `HTTP 409`.
+- La causa interna exacta no pudo confirmarse.
+
+### 8.2. Solución aplicada exitosamente
+Se solicitó una nueva publicación independiente mediante la API oficial de GitHub Pages.
+
+Comando utilizado en PowerShell:
+
+```powershell
+& 'C:\Program Files\GitHub CLI\gh.exe' api --include -X POST repos/polledonievesm/carpeta-academica-4a/pages/builds
+```
+
+Resultados:
+- `HTTP 201 Created`.
+- Nueva ejecución `#71` (`49178670975`).
+- Publicación exitosa en `33` segundos.
+- Estado de Pages: `built`.
+- Commit publicado: `8aca77e`.
+- Caché publicada: `carpeta-academica-v3.4`.
+- Cero errores de consola durante la carga inicial.
+- Cero modificaciones de código, cero commits adicionales y cero `push`.
+- Apps Script `v49` y Google Sheets intactos.
+- La ejecución `#70` permaneció bloqueada, pero permitió la publicación independiente.
+
+### 8.3. Procedimiento obligatorio ante casos similares
+Antes de modificar código o configuraciones:
+1. Verificar el estado de GitHub Pages y Actions.
+2. Identificar el último commit publicado y el pendiente.
+3. Recuperar los registros autenticados del fallo.
+4. Diferenciar errores de `build` y `deploy`.
+5. Verificar permisos, configuración e incidencias.
+6. Comprobar si existen ejecuciones bloqueadas.
+7. Confirmar que la versión pendiente está aprobada.
+8. Evaluar la compatibilidad del endpoint oficial.
+9. Solicitar autorización expresa antes de publicar.
+10. Ejecutar una única solicitud `POST` autorizada.
+11. Monitorear cada 30 segundos durante un máximo inicial de 10 minutos.
+12. Verificar el commit publicado, archivos públicos, actualización de caché y errores de consola.
+13. Revisar posteriormente las ejecuciones antiguas para prevenir publicaciones desactualizadas.
+
+### 8.4. Orden de recuperación recomendado
+1. Diagnóstico exclusivamente de lectura.
+2. Nueva publicación mediante API oficial.
+3. Evaluación de Empty Commit.
+4. Investigación de alternativas de publicación.
+5. Evaluación de migración de servidor.
+
+Cada acción que modifique el estado del repositorio o publique contenido requiere autorización expresa.
+
+### 8.5. Prohibiciones permanentes
+- No asumir automáticamente que el código está mal.
+- No revertir mejoras sin evidencia.
+- No eliminar repositorios.
+- No crear copias innecesarias.
+- No realizar commits vacíos automáticamente.
+- No repetir solicitudes `POST` indiscriminadamente.
+- No modificar Apps Script ni Google Sheets para solucionar problemas exclusivos de GitHub Pages.
+- No publicar sin autorización.
+- No exponer credenciales ni información escolar.
+
+### 8.6. Historial acumulativo de incidentes
+Registrar futuras incidencias incluyendo fecha, síntomas, diagnóstico, evidencias, acciones autorizadas, solución aplicada, resultados y medidas preventivas. Conservar los antecedentes históricos sin sobrescribirlos.

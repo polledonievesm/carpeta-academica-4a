@@ -5,6 +5,13 @@ Registro cronológico y acumulativo de etapas, mejoras funcionales, correcciones
 
 ---
 
+## [Etapa 9.2.D — Cierre Oficial (Optimización de Evaluaciones Trimestrales)] — 13/12/2026 (`desarrollo-7b2`)
+- **Tipo:** Cierre oficial de etapa y consolidación documental (`v49` en Apps Script + commit `8aca77e` en GitHub Pages, `CARPETA_PERF_TRACE = 0`).
+- **Resultados aprobados:** `51/51` pruebas sintéticas, `14/14` pruebas físicas en localhost, `21/21` pruebas físicas en GitHub Pages (docente PC `9/9`, Portal Familiar PC `5/5`, celular `7/7`), `8/8` muestras reales de rendimiento y `3/3` sondas de seguridad `PASS`. Service Worker `v3.4` (`carpeta-academica-v3.4`) con purga exclusiva por prefijo.
+- **Mediciones reales consolidadas (`v48 → v49`, [etapa_9_2_d_comparativo_v48_v49.md](file:///c:/Users/Polledo/Documents/GitHub/carpeta-academica-4a/docs/etapa_9_2_d_comparativo_v48_v49.md)):** T1 cliente `9.112 → 5.0162 s`, T1 servidor `7.168 → 3.172 s`, T2 cliente `4.938 → 4.0864 s`, T2 servidor `2.787 → 1.859 s`, respuesta lógica T1 `357 405 → 262 408 bytes`, lecturas físicas conservadas (`T1 = 8`, `T2 = 5`), primera carga T1 `5 960.8 ms`, consulta repetida T1 `105.2 ms` (`0 RPC`), `8` operaciones UI en `3 RPC`, `0` errores RPC ni escrituras instrumentadas.
+- **Incidencia GitHub Pages:** workflow `#70` (`49159455461`) bloqueado con rechazo de cancelación `HTTP 409` (causa interna no confirmada, permanecía pendiente al cierre); recuperado mediante `POST` autorizado a la API de Pages (`HTTP 201`), ejecución `#71` (`49178670975`) publicada en `33 s` sobre `8aca77e` sin nuevos commits ni cambios funcionales. Procedimiento integrado en `GEMINI.md` §8.
+- **Transición:** Preparada transición hacia **Etapa 9.2.E — Optimización de Directorio y Portal Familiar** (en espera de autorización).
+
 ## [Etapa 9.2.D.6 — Validación Integral y Preparación de v49 Candidata] — 12/12/2026 (`desarrollo-7b2`)
 - **Tipo:** Cierre de correcciones focalizadas y preparación de entregables completos **`v49`** en `scratch/v49_entregables/` integrando **D.2 + D.3 + D.4 + D.5** (sobre commit local `c158943`). **Sin instalar ni desplegar `v49`**, **sin `git push`**, **sin tocar Google Sheets ni `v48`**, `CARPETA_PERF_TRACE = 0`.
 - **Correcciones focalizadas aplicadas en [js/vistas/evaluaciones-trimestrales.js](file:///c:/Users/Polledo/Documents/GitHub/carpeta-academica-4a/js/vistas/evaluaciones-trimestrales.js):**
