@@ -196,6 +196,7 @@ const VIEW_TITLES = {
   settings: 'Configuración',
   // 13/12/2026 · REG-001 · Título y restauración de la vista docente desde el historial.
   'perf-center': 'Rendimiento y mantenimiento',
+  'school-cycles': 'Gestión de ciclos escolares',
   'enrollment-admin': 'Inscripción'
 };
 
