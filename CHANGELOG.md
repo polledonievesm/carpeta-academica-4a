@@ -5,6 +5,12 @@ Registro cronológico y acumulativo de etapas, mejoras funcionales, correcciones
 
 ---
 
+## [Etapa 9.2.E.3 / 9.2.E.4A — Deduplicación en Directorio Docente y Accesos Familiares (E-03, pendiente de publicación)] — 13/12/2026 (`desarrollo-7b2`)
+- **Tipo:** Optimización frontend en [js/vistas/familias.js](file:///c:/Users/Polledo/Documents/GitHub/carpeta-academica-4a/js/vistas/familias.js) + actualización de Service Worker [sw.js](file:///c:/Users/Polledo/Documents/GitHub/carpeta-academica-4a/sw.js) a `carpeta-academica-v3.5`. **Pendiente de validación física y publicación en `main` / GitHub Pages.** Apps Script `v49` y `CARPETA_PERF_TRACE = 0` intactos.
+- **Problema reproducido:** La alternancia rápida entre Directorio y Accesos con caché vencida (`> 300 s`) disparaba `2` RPC simultáneos de `getDirectoryAdminData`.
+- **Solución aplicada:** `fetchDirectoryAdminDataShared`, `invalidateDirectoryAdminCache` y `getDirectoryAdminSessionKey` en RAM con control de época y sesión (`sessionGeneration`), conservando los TTL existentes (`300 s` / `120 s`), protegiendo escrituras (incluido `saveDirectoryForm` / `saveDirectoryProfile`) frente a respuestas tardías y reduciendo de `2 → 1` RPC en escenarios sintéticos.
+- **Validación local:** `node --check` `OK` (`familias.js` y `sw.js`), pruebas sintéticas dinámicas (`T01`, `T02`, `T03`, `T04`, `T05`, `T06`, `T07`, `T08`, `T09`, `T10`, `T11`, `T12`, `T13`, `T17`, `T19`, `T20`) `PASS`, y carga en Chrome Headless (`DOM_OK: true`, código `0`).
+
 ## [Etapa 9.2.D — Cierre Oficial (Optimización de Evaluaciones Trimestrales)] — 13/12/2026 (`desarrollo-7b2`)
 - **Tipo:** Cierre oficial de etapa y consolidación documental (`v49` en Apps Script + commit `8aca77e` en GitHub Pages, `CARPETA_PERF_TRACE = 0`).
 - **Resultados aprobados:** `51/51` pruebas sintéticas, `14/14` pruebas físicas en localhost, `21/21` pruebas físicas en GitHub Pages (docente PC `9/9`, Portal Familiar PC `5/5`, celular `7/7`), `8/8` muestras reales de rendimiento y `3/3` sondas de seguridad `PASS`. Service Worker `v3.4` (`carpeta-academica-v3.4`) con purga exclusiva por prefijo.
