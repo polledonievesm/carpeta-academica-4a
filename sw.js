@@ -3,7 +3,7 @@
    ========================================================================== */
 const CACHE_PREFIX = 'carpeta-academica-';
 // 13/12/2026 · REG-001 · Renovar recursos de la vista docente corregida.
-const CACHE_NAME = 'carpeta-academica-v3.12';
+const CACHE_NAME = 'carpeta-academica-v3.13';
 const STATIC_ASSETS = [
   './',
   './index.html',
@@ -25,6 +25,7 @@ const STATIC_ASSETS = [
   './js/core/bancos-loader.js',
   './js/core/state-api.js',
   './js/core/perf-center.js',
+  './js/core/calendar-config.js',
   './js/core/auth-boot.js',
   './js/core/navigation.js',
   './js/core/utils.js',

@@ -394,9 +394,9 @@
       modoPeriodo: 'auto', // 'auto' | 'manual'
       ajusteManualTrimester: 1,
       periodos: {
-        1: { id: 1, nombre: 'Primer Trimestre', inicio: '2026-08-26', fin: '2026-11-27', estado: 'in-progress' },
-        2: { id: 2, nombre: 'Segundo Trimestre', inicio: '2026-11-30', fin: '2027-03-26', estado: 'pending' },
-        3: { id: 3, nombre: 'Tercer Trimestre', inicio: '2027-04-12', fin: '2027-07-16', estado: 'pending' }
+        1: { id: 1, nombre: 'Primer Trimestre', inicio: '2026-08-31', fin: '2026-11-30', estado: 'in-progress' },
+        2: { id: 2, nombre: 'Segundo Trimestre', inicio: '2026-12-01', fin: '2027-03-31', estado: 'pending' },
+        3: { id: 3, nombre: 'Tercer Trimestre', inicio: '2027-04-01', fin: '2027-07-09', estado: 'pending' }
       },
       porcentajes: {
         1: { tareas: 50, actividades: 0, examen: 30, conducta: 10, participacion: 10, asistencia: 0, puntualidad: 0 },
