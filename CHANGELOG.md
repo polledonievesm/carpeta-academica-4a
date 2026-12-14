@@ -5,6 +5,10 @@ Registro cronológico y acumulativo de etapas, mejoras funcionales, correcciones
 
 ---
 
+## [Bloque 9.2.K (Finalización) — Transición Anual, Respaldos, v52 Candidata y SW v3.17] — 14/12/2026 (`desarrollo-7b2`)
+- **Completado en `scratch/v52_entregables/`:** `Multiciclo.gs` (`multicicloExecuteTransition_`, `multicicloRestoreFromBackup_`, `multicicloValidateCloseConfirmation_`, `multicicloAssertWritableCycle_`) conectado en `AttendanceLegacy.gs`.
+- **Validación:** `transitions_5_scenarios_and_restore: PASS` (5 escenarios con 35 alumnos, fallo de red y recuperación, restauración JSON íntegra, solo lectura en archivados), `CDP_92K_WIZARD: {"draftStatus":"Preparado","draftCycle":"2027-2028"}` con `EXCEPTIONS: 0` y capturas en PC, tableta y celular; [sw.js](file:///c:/Users/Polledo/Documents/GitHub/carpeta-academica-4a/sw.js) actualizado a `carpeta-academica-v3.17`.
+
 ## [Bloque 9.2.K — Gestión Multiciclo Escolar, Transición Anual y Archivo Histórico (local, SW v3.16)] — 14/12/2026 (`desarrollo-7b2`)
 - **Implementación:** Creado [js/vistas/ciclos-escolares.js](file:///c:/Users/Polledo/Documents/GitHub/carpeta-academica-4a/js/vistas/ciclos-escolares.js) (panel principal, asistente de 5 pasos, respaldo JSON + manifiesto, archivo histórico en solo lectura, bloqueo de Portal Familiar), integrado en [index.html](file:///c:/Users/Polledo/Documents/GitHub/carpeta-academica-4a/index.html) (`data-view="school-cycles"`), `VIEW_TITLES` ([js/core/state-api.js](file:///c:/Users/Polledo/Documents/GitHub/carpeta-academica-4a/js/core/state-api.js)), [sw.js](file:///c:/Users/Polledo/Documents/GitHub/carpeta-academica-4a/sw.js) `carpeta-academica-v3.16`, y candidata backend `v52` en `scratch/v52_entregables/Multiciclo.gs`.
 - **Validación:** `node --check` `OK`, `multiciclo_92k_tests: PASS` (`35` alumnos sintéticos, confirmación `CERRAR 2026-2027`, solo lectura en archivados, aislamiento familiar), Chrome Headless CDP (`hasNavBtn: true`, `hasSection: true`, `hasModule: true`, `EXCEPTIONS: 0`). **Pendiente de validación física en `https://127.0.0.1:5500/` y despliegue de `v52`.**
