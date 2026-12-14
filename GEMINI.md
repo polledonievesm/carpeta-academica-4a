@@ -548,3 +548,27 @@ Cada acción que modifique el estado del repositorio o publique contenido requie
 
 ### 8.6. Historial acumulativo de incidentes
 Registrar futuras incidencias incluyendo fecha, síntomas, diagnóstico, evidencias, acciones autorizadas, solución aplicada, resultados y medidas preventivas. Conservar los antecedentes históricos sin sobrescribirlos.
+
+---
+
+## 9. POLÍTICA PERMANENTE DE PUBLICACIÓN INCREMENTAL
+
+Toda mejora funcional terminada, validada y aprobada deberá quedar preparada para su publicación independiente, sin esperar a que finalicen otras mejoras o etapas del proyecto.
+
+### 9.1. Procedimiento obligatorio
+1. Implementación terminada.
+2. Pruebas funcionales y de regresión aprobadas.
+3. Verificación de seguridad e integridad de datos.
+4. Actualización documental.
+5. Commit descriptivo e independiente.
+6. Solicitud de autorización para `git push`.
+7. Publicación controlada.
+8. Verificación de GitHub Pages y Apps Script cuando corresponda.
+9. Validación del funcionamiento publicado.
+10. Registro del cierre oficial.
+
+### 9.2. Reglas de control y versionado
+- Evitar acumular múltiples mejoras independientes pendientes de publicación.
+- No crear respaldos físicos innecesarios ni duplicar repositorios; utilizar el historial de Git como mecanismo de recuperación del código versionado.
+- Los cambios exclusivamente documentales podrán agruparse cuando no exista una necesidad funcional de publicación inmediata.
+- Mantener la autorización explícita del propietario para realizar `git push`, despliegues de Apps Script y modificaciones de bases de datos.
