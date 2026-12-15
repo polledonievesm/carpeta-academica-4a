@@ -548,3 +548,35 @@ Al registrar una incidencia, añadirla al manual vigente. Si el archivo falta o 
 - **REG-007 (Caso F):** *Gestión de ciclos escolares* — Comparación final sin encabezados identificables.
 - **REG-008 (Caso G):** *Gestión de ciclos escolares* — Progreso del asistente basado en paso visitado aunque falte información obligatoria.
 - **REG-009 (Caso H):** *Gestión de ciclos escolares* — Mensajes de validación de calendario mostrados antes de introducir información.
+
+<a id="aceptacion-92n"></a>
+### Procedimiento de aceptación por dispositivo · 15/12/2026
+
+1. Antes de editar, delimitar pantallas y componentes compartidos. Enumerar las acciones y estados afectados en cada módulo docente y familiar. Registrar la tarea principal y su criterio de éxito. Tomar una referencia con datos ficticios, menú y zoom documentados. Para una pantalla nueva usar la primera versión funcional.
+2. Reutilizar componentes, variables de espaciado y una única lógica de datos y acciones. Ajustar Grid o Flexbox al ancho del contenedor tras descontar el menú. Evitar formularios duplicados, estilos globales sin revisión, alturas rígidas, zoom artificial, transformaciones de escala e !important sin motivo documentado.
+3. En PC tomar como referencia 8–16 px de separación y 12–20 px de relleno. Agrupar por categoría, longitud y frecuencia. Dimensionar fechas, porcentajes, grado y grupo según su contenido. Mantener la acción principal a la vista en tareas breves cuando quepa. En listados probar 35 registros, listas pequeñas, mayores y nombres largos. Mantener identificable al alumno, alinear números y conservar foco y posición al capturar.
+4. En tableta probar ambas orientaciones, giro durante la edición y menú expandido y contraído. En celular preservar el diseño validado, zonas seguras y alcance de acciones. Comprobar teclado virtual y pie fijo. Verificar la superficie pulsable completa de casillas y etiquetas. Registrar como pendiente el teclado físico o virtual si el entorno no lo reproduce.
+5. En las seis resoluciones definidas arriba, repetir la tarea por el menú habitual y probar los pasos interiores, carga, vacío, pendiente, error, captura, guardado, cancelación, retorno y recarga según proceda. Probar anchos intermedios cerca de cambios de columna y ampliación cuando corresponda. Diferenciar emulación y dispositivo físico. Sin datos reales ni escrituras de producción.
+6. Comparar con igual contenido, zoom y dimensiones útiles en px CSS. Medir en el contenedor desplazable: clientWidth, scrollWidth, clientHeight, scrollHeight y recorrido hasta la acción. Registrar filas y controles visibles, posición y acceso al botón principal. Exigir ausencia de desbordamiento horizontal general; en matrices anchas admitir solo desplazamiento interno. Justificar cualquier incremento relevante de desplazamiento o corregirlo. Verificar que los cambios de presentación no dupliquen consultas o eventos.
+7. Distinguir valores desconocidos de cero, datos pendientes de datos ausentes, copia local de sincronización confirmada y fallos de estados vacíos. Acompañar cada color con texto. Evitar errores prematuros. Revisar capturas privadas con datos ficticios y repetir cada caso corregido. Si una herramienta falla, probar otra disponible, registrar el límite y continuar los casos independientes.
+
+#### Plantilla de evidencia individual
+
+| Módulo y vista | Estado y acción | Dispositivo y resolución CSS | Entorno | Esperado | Observado | Antes | Después | Evidencia revisada | Resultado §22 | Pendiente o motivo |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Una fila por combinación | | | | | | | | | | |
+
+#### Fichas complementarias de REG-002 a REG-009
+
+Todos corresponden a Gestión de ciclos escolares en PC. Evidencia de origen: capturas del propietario del 15/12/2026, panel y pasos 1–5. No incluyen comprobación posterior. Estado de cada caso: abierto, pendiente de corrección y nueva prueba. Las referencias de código proceden de la copia de auditoría. Confirmar el comportamiento en el navegador local antes de atribuir una causa definitiva.
+
+| Caso | Evidencia y reproducción con datos ficticios | Hallazgo técnico o causa pendiente | Prueba de aceptación |
+|---|---|---|---|
+| REG-002 | Abrir Información general y comparar filas | Revisar suma de márgenes de input, separación de cuadrícula y estilos heredados | Reducir huecos entre campos relacionados y verificar altura antes/después sin recortar etiquetas |
+| REG-003 | Abrir Calendario con los tres periodos plegados | calendar() genera secciones consecutivas | Con ancho suficiente, T1, T2 y T3 alineados en una fila; con poco ancho, apilar sin recortes |
+| REG-004 | Abrir Configuraciones | prefs() emite opciones en secuencia | Dos columnas en PC si caben, con cada casilla junto a su texto y explicación de bloqueos |
+| REG-005 | Entrar al panel con cuatro tarjetas | La cuadrícula auto-fit admite tres columnas y deja una tarjeta sola | Dos filas equilibradas de dos tarjetas en escritorio y apilado móvil |
+| REG-006 | Abrir Grupo con 35 alumnos sin elegir modalidad | tally() resta la selección vacía del padrón | Indicar selección pendiente, sin bajas implícitas; verificar los cuatro modos |
+| REG-007 | Llegar a Revisión | review() emite filas sin cabeceras | Identificar dato, ciclo vigente y ciclo propuesto incluso en móvil |
+| REG-008 | Saltar al paso 5 sin completar campos | La barra usa el número de paso | Distinguir ubicación de avance real y mantener bloqueada la preparación incompleta |
+| REG-009 | Abrir Calendario por primera vez sin fechas | calendar() muestra las incidencias iniciales del cálculo | Mostrar orientación inicial y errores concretos al validar o introducir fechas incompatibles |

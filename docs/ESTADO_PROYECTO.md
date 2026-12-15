@@ -26,3 +26,12 @@
 | **M-16** | Disponibilidad futura multi-escuela | Arquitectura | Estratégica | **PROPUESTA** (sin iniciar) | Objetivo estratégico |
 | **M-17** | **9.2.K — Gestión Multiciclo Escolar, Transición Anual y Archivo Histórico** (panel, asistente 5 pasos, respaldo JSON+manifiesto, archivo solo lectura, `v52` candidata, SW `v3.16`) | Arquitectura / Administración | Alta | **IMPLEMENTADA LOCALMENTE** | `js/vistas/ciclos-escolares.js`, `scratch/v52_entregables/` (14/12/2026) |
 | **M-18** | **9.2.N — Optimización visual adaptable y aprovechamiento del espacio** (auditoría visual, CSS reutilizable, compactación escritorio, tableta, móvil, corrección visual de Gestión de ciclos escolares, modos de densidad) | Interfaz / Transversal | Alta | **PROPUESTA** (pendiente de inicio; política documental incorporada 15/12/2026) | `GEMINI.md` §09, `docs/PROTOCOLOS.md` (`REG-002`–`REG-009`) |
+
+### Seguimiento complementario al 15/12/2026
+
+M-17 conserva la referencia histórica a v3.16. La copia auditada informa SW local v3.22, Apps Script vigente v51 y candidata v52. No se verificó el despliegue.
+
+- **9.2.K**. Pendientes de comprobación el guardado entre dispositivos, modalidades de escuela, importaciones y aceptación del asistente. Reproducir REG-002 a REG-009.
+- **9.2.L**. Exportación parcial. Faltan respaldo integral, recuperación verificada y cierre anual seguro. Revisar el simulador de LockService y separar las evidencias de cada prueba.
+- **9.2.M**. Índice docente y selector familiar parcial. Pendientes la consulta del ciclo seleccionado, la verificación del vínculo en servidor y el historial autorizado. Mantener bloqueada la consulta nueva hasta verificar permisos.
+- **9.2.N**. La implementación visual de M-18 permanece como propuesta. Evaluar los modos automático, compacto, estándar y amplio por dispositivo sin cambiar la experiencia móvil vigente.

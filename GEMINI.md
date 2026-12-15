@@ -1,6 +1,6 @@
 # REGLAS PERMANENTES DE CARPETA ACADÉMICA — IA POLLEDO
 
-**Revisión documental en Cancún:** 13/12/2026 · **Documento maestro de reglas permanentes.**  
+**Revisión documental en Cancún:** 15/12/2026 · **Documento maestro de reglas permanentes.**
 Leer primero el alcance del encargo y [el registro vigente](docs/ESTADO_PROYECTO.md). Consultar solo los apartados aplicables del [manual de procedimientos](docs/PROTOCOLOS.md), que forma parte de estas reglas. Para antecedentes consultar [el archivo histórico](docs/ANTECEDENTES.md), `CHANGELOG.md` y Git. Los antecedentes no conceden autorización ni fijan versiones actuales.
 
 ---
@@ -55,6 +55,8 @@ Identificar el archivo real de cada vista y sus consumidores en el inventario. L
 Distinguir una acción de una vista navegable. Verificar registro, carga de scripts, enlace del menú, enrutador, contenedor, inicialización, regreso y sesión real del proyecto. Un fallo de una vista no debe bloquear las demás.
 
 ## 04. Verificación funcional obligatoria
+En cada cambio visible, probar el recorrido completo desde el acceso habitual y cada estado afectado según §09. La apertura del panel inicial no acredita los pasos interiores.
+
 Todo elemento interactivo nuevo o modificado (botones, pestañas, menús, formularios, modales, selectores, buscadores, filtros, interruptores, exportaciones) debe comprobarse mediante Chrome Headless CDP o herramienta equivalente ejecutando la secuencia completa: **Interacción → Ejecución → Resultado → Interfaz actualizada** (`0` excepciones `exceptionThrown`).
 - **Prohibición de funcionalidades incompletas:** Queda prohibido declarar terminadas funcionalidades con botones sin conexión, controles decorativos, pestañas vacías o contadores ficticios.
 - **Verificación visual obligatoria:** En toda nueva pantalla o modificación visual relevante comprobar contenido visible, dimensiones reales, título y elementos principales, captura con datos sintéticos y acceso desde la navegación habitual (prohibido aprobar pantallas vacías o basarse solo en booleanos/selectores/0 excepciones).
@@ -89,6 +91,8 @@ Restringir permisos en servidor por cuenta, escuela, grupo, ciclo y alumno. Prob
 No modificar, duplicar ni restablecer la cuenta sin autorización. Distinguir una simulación de una sesión autenticada. Los datos simulados no permiten estimar el rendimiento real de Sheets.
 
 ## 09. Diseño visual y multidispositivo
+En equipos táctiles, incluidos los de escritorio, prevalece el área de interacción mínima de 44 × 44 px CSS sobre la altura visual sugerida para ratón. Aplicar también el [procedimiento de aceptación](docs/PROTOCOLOS.md#aceptacion-92n).
+
 Reorganizar la interfaz según el dispositivo (computadora, tableta, celular) sin perder información ni provocar desplazamiento horizontal. En computadora, aprovechar el ancho horizontal (texto 14–16 px, controles 36–40 px, 2–5 columnas); en tableta, adaptar a vertical y horizontal con áreas táctiles ≥ `44 × 44` px CSS; en celular, usar distribución vertical legible y controles táctiles de al menos `44 × 44` px CSS (preferencia `48` px). Conservar la identidad visual de IA Polledo.
 - **Matriz mínima de resoluciones (px CSS):** PC (`1920×1080`, `1366×768`), Tableta (`768×1024`, `1024×768`), Celular (`390×844`, `360×800`).
 
@@ -136,6 +140,8 @@ Ante cualquier detección o bloqueo de Windows Defender u otro sistema de protec
 No desactivar protecciones ni modificar políticas de seguridad. Registrar intentos fallidos y posteriores sin datos sensibles. Continuar la operación afectada solo después de aclarar el incidente y obtener autorización expresa.
 
 ## 17. Desarrollo autónomo por bloques
+Incluir la cláusula automática de §09 en planes, instrucciones derivadas y tareas internas. Identificar de antemano las vistas afectadas, incluidas las que comparten controles. Si no hay impacto visual, justificar NO APLICA. Reutilizar pruebas compatibles sin omitir recorridos afectados.
+
 Cada bloque expresamente autorizado comprende de forma integral: diagnóstico, diseño, planificación, implementación, pruebas, autocorrección, repetición de pruebas afectadas, auditoría final, documentación, commits locales e informe final consolidado, sin solicitar autorizaciones intermedias dentro del alcance.
 
 Requieren permiso expreso las publicaciones, despliegues, escrituras reales, creación o eliminación de hojas, eliminaciones irreversibles, cambios de permisos, autenticación o credenciales, gastos, servicios nuevos y cambios de arquitectura ajenos al bloque. Respetar §16. Continuar tareas independientes ante un bloqueo. Evitar ciclos indefinidos.
@@ -161,6 +167,8 @@ Herramienta administrativa (`js/core/perf-center.js`, menú **Administración �
 Verificar el acceso administrativo real. Si falta autorización administrativa diferenciada, limitar el Centro al entorno local. Finalizar detiene la medición. Probar exportación anónima, limpieza y cambio de cuenta. Distinguir invocaciones de consultas enviadas. Medir cada control y su efecto. Aplicar §13.10 del manual.
 
 ## 22. Auditoría, autocorrección y evidencia
+Para §09 registrar por separado cada vista, estado y resolución con la plantilla de PROTOCOLOS.md. Identificar evidencia revisada, medición previa y posterior y resultado individual. Una prueba omitida queda como NO EJECUTADO. Evitar aprobaciones por rangos.
+
 - **Verificación previa:** Antes de comenzar cada bloque, leer `GEMINI.md` vigente, identificar reglas aplicables y criterios de aceptación, y verificar la versión correcta del repositorio.
 - **Matriz obligatoria de cumplimiento:** Antes de entregar cualquier bloque funcional, elaborar una matriz con: Sección de `GEMINI.md`, Requisito aplicable, Verificación realizada, Resultado obtenido, Evidencia disponible y Pendiente/motivo. Si alguna regla presenta incumplimiento, autocorregir dentro del alcance y repetir la comprobación.
 - **Registro permanente de regresiones:** Todo defecto funcional confirmado en pruebas del propietario debe registrarse en `docs/PROTOCOLOS.md` (ID, módulo, síntoma, causa, corrección, reproducción, resultado esperado) y re-ejecutarse antes de volver a modificar el componente.
@@ -179,6 +187,8 @@ Mantener actualizado [ESTADO_PROYECTO.md](docs/ESTADO_PROYECTO.md) con el seguim
 Separar mejoras con estados distintos. Registrar objetivo, prioridad, fecha conocida, dependencias, evidencia, publicación y aceptación. Mantener los pendientes al cambiar de bloque y revisar diferencias entre fuentes.
 
 ## 25. Criterios obligatorios de entrega y cierre
+Con evidencia esencial pendiente, dejar la validación abierta. Funciones ausentes implican PARCIALMENTE IMPLEMENTADO. Un defecto confirmado exige REQUIERE CORRECCIÓN. Reservar BLOQUEADO para una dependencia externa demostrada. El cierre documental no valida la interfaz.
+
 Todo informe final debe indicar brevemente: qué se solicitó, qué se implementó, problemas detectados/corregidos, pruebas y resultados, pendientes, archivos modificados, commits, versiones activas, riesgos residuales y qué debe hacer el propietario.
 - **Clasificación final del bloque:** Utilizar exclusivamente `TERMINADO Y VALIDADO`, `IMPLEMENTADO CON VALIDACIÓN PENDIENTE`, `PARCIALMENTE IMPLEMENTADO`, `BLOQUEADO` o `REQUIERE CORRECCIÓN` (prohibido usar `TERMINADO Y VALIDADO` con fallos críticos, pruebas esenciales sin ejecutar, distribución deficiente, espacios excesivos injustificados, superposiciones, desbordamiento horizontal general o evidencias visuales insuficientes).
 
