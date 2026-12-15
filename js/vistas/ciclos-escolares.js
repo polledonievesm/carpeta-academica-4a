@@ -35,10 +35,18 @@ function mcRoster52(current, students, d) {
   const esc52=x=>String(x).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
   const CYCLE_STATES = ['Borrador', 'Preparado', 'Activo', 'En proceso de cierre', 'Archivado', 'Recuperación pendiente'];
 
+  function formatDateDDMMYYYY(iso) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || '').trim());
+    return m ? `${m[3]}/${m[2]}/${m[1]}` : (iso || 'Sin configurar');
+  }
+
   const mcState = {
     activeCycle: {
       cycle: '2026-2027',
-      school: 'IA Polledo',
+      school: '',
+      cct: '',
+      shift: '',
+      teacher: '',
       gradeGroup: '4.º A',
       start: '2026-08-31',
       end: '2027-07-09',
