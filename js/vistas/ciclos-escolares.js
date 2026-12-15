@@ -13,6 +13,26 @@
 (function () {
   'use strict';
 
+// 9.2.K · Validación compartida para simulación local.
+function mcRoster52(current, students, d) {
+  const year=Number(current.slice(0,4))+1;
+  if(d.cycle!==year+'-'+(year+1)) throw Error('Revisa el ciclo escolar siguiente.');
+  for(const [date,y] of [[d.start,year],[d.end,year+1]]){
+    const t=Date.parse(date+'T00:00:00Z');
+    if(!Number.isFinite(t)||new Date(t).toISOString().slice(0,10)!==date||date.slice(0,4)!==String(y))
+      throw Error('Revisa las fechas del ciclo.');
+  }
+  const active=students.filter(s=>s&&s.activo!==false);
+  const index=new Map(active.map(s=>[String(s.id),s]));
+  const ids=d.selectedStudentIds;
+  if(active.some(s=>s.id==null||!String(s.id).trim())||index.size!==active.length||
+    !Array.isArray(ids)||new Set(ids).size!==ids.length||ids.some(id=>!index.has(id))||
+    !['new','mixed','all'].includes(d.studentMode)||
+    (d.studentMode==='new'?ids.length!==0:!ids.length)||
+    (d.studentMode==='all'&&ids.length!==active.length)) throw Error('Revisa los alumnos seleccionados.');
+  return ids.map(id=>({id:index.get(id).id,nombre:index.get(id).nombre||index.get(id).name||'',activo:true}));
+}
+  const esc52=x=>String(x).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
   const CYCLE_STATES = ['Borrador', 'Preparado', 'Activo', 'En proceso de cierre', 'Archivado', 'Recuperación pendiente'];
 
   const mcState = {
@@ -59,10 +79,11 @@
   }
 
   function buildBackupPackage(cycleObj) {
+    if(!hasTeacherSession())throw Error('Sesión docente requerida');
     const students = getActiveStudentsSummary();
     const cal = (window.CarpetaCalendarConfig && window.CarpetaCalendarConfig.getConfig()) || {};
     const manifest = {
-      formatVersion: '1.0',
+      formatVersion: 'partial-52',
       generatedAt: new Date().toISOString(),
       cycle: cycleObj.cycle,
       gradeGroup: cycleObj.gradeGroup,
@@ -71,10 +92,10 @@
         vacations: (cal.vacations || []).length,
         suspensions: (cal.suspensions || []).length
       },
-      files: ['respaldo_ciclo.json', 'manifiesto_integridad.json']
+      partial: true
     };
     const jsonBackup = {
-      formatVersion: '1.0',
+      formatVersion: 'partial-52',
       cycle: cycleObj,
       calendar: cal,
       students: students.list.map(s => ({ id: s.id, nombre: s.nombre || s.name || '', activo: s.activo !== false })),
@@ -103,14 +124,14 @@
       : {
           cycle: suggestNextCycle(mcState.activeCycle.cycle),
           school: mcState.activeCycle.school,
-          shift: 'Matutino',
+          shift: 'Vespertino',
           grade: '5.º',
           group: 'A',
           teacher: '',
           entity: 'Quintana Roo',
           timeZone: 'America/Cancun',
-          start: '2027-08-30',
-          end: '2028-07-07',
+          start: '',
+          end: '',
           studentMode: 'all', // 'all' | 'new' | 'mixed'
           selectedStudentIds: students.list.map(s => String(s.id)),
           keepConfig: { institutional: true, criteria: true, percentages: true, contacts: true },
@@ -130,11 +151,11 @@
       body = `
         <h4>Paso 1 de 5 · Información General</h4>
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;">
-          <label>Ciclo escolar<input id="wzCycle" class="input" value="${d.cycle}"></label>
-          <label>Escuela<input id="wzSchool" class="input" value="${d.school}"></label>
-          <label>Grado<input id="wzGrade" class="input" value="${d.grade}"></label>
-          <label>Grupo<input id="wzGroup" class="input" value="${d.group}"></label>
-          <label>Zona horaria<input id="wzTz" class="input" value="${d.timeZone}"></label>
+          <label>Ciclo escolar<input id="wzCycle" class="input" value="${esc52(d.cycle)}"></label>
+          <label>Escuela<input id="wzSchool" class="input" value="${esc52(d.school)}"></label>
+          <label>Grado<input id="wzGrade" class="input" value="${esc52(d.grade)}"></label>
+          <label>Grupo<input id="wzGroup" class="input" value="${esc52(d.group)}"></label>
+          <label>Zona horaria<input id="wzTz" class="input" value="${esc52(d.timeZone)}"></label>
         </div>`;
     } else if (step === 2) {
       body = `
@@ -143,16 +164,18 @@
           <label>Inicio del ciclo<input type="date" id="wzStart" class="input" value="${d.start}"></label>
           <label>Fin del ciclo<input type="date" id="wzEnd" class="input" value="${d.end}"></label>
         </div>
-        <p class="muted" style="margin-top:8px;">Los días lectivos se calculan dinámicamente según el calendario configurado.</p>`;
+        <p class="muted" style="margin-top:8px;">Calendario detallado pendiente. Introduce las fechas del siguiente ciclo.</p>`;
     } else if (step === 3) {
       body = `
         <h4>Paso 3 de 5 · Selección de Alumnos</h4>
         <div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:10px;">
-          <label><input type="radio" name="wzStuMode" value="all" ${d.studentMode === 'all' ? 'checked' : ''}> Continuar con mis alumnos (${students.total})</label>
+          <label><input type="radio" name="wzStuMode" value="all" ${d.studentMode === 'all' ? 'checked' : ''}> Continuar con mis alumnos (${students.active})</label>
           <label><input type="radio" name="wzStuMode" value="new" ${d.studentMode === 'new' ? 'checked' : ''}> Grupo completamente nuevo</label>
           <label><input type="radio" name="wzStuMode" value="mixed" ${d.studentMode === 'mixed' ? 'checked' : ''}> Conservar algunos e incorporar nuevos</label>
         </div>
-        <p class="muted">Seleccionados actualmente: <strong>${d.studentMode === 'new' ? 0 : d.selectedStudentIds.length}</strong></p>`;
+        <div id="mcMixed"><p>Marca quiénes continúan. Las altas nuevas quedan pendientes.</p>
+        ${students.list.filter(s=>s&&s.activo!==false).map(s=>`<label style="display:block"><input type="checkbox" class="mcChoice" value="${esc52(s.id)}" ${d.selectedStudentIds.includes(String(s.id))?'checked':''}> ${esc52(s.nombre||s.name||s.id)}</label>`).join('')}</div>
+        <p id="mcCount" aria-live="polite"></p>`;
     } else if (step === 4) {
       body = `
         <h4>Paso 4 de 5 · Configuraciones a Conservar</h4>
@@ -166,8 +189,8 @@
       body = `
         <h4>Paso 5 de 5 · Resumen y Confirmación</h4>
         <ul style="font-size:13px;line-height:1.6;">
-          <li><strong>Ciclo propuesto:</strong> ${d.cycle} (${d.grade} ${d.group})</li>
-          <li><strong>Fechas:</strong> ${d.start} al ${d.end} (${d.timeZone})</li>
+          <li><strong>Ciclo propuesto:</strong> ${esc52(d.cycle)} (${esc52(d.grade)} ${esc52(d.group)})</li>
+          <li><strong>Fechas:</strong> ${d.start} al ${d.end} (${esc52(d.timeZone)})</li>
           <li><strong>Alumnos que continúan:</strong> ${d.studentMode === 'new' ? 0 : d.selectedStudentIds.length}</li>
         </ul>`;
     }
@@ -190,20 +213,24 @@
     const d = mcState.wizardData;
     const s = mcState.wizardStep;
     if (s === 1) {
-      d.cycle = root.querySelector('#wzCycle')?.value || d.cycle;
-      d.school = root.querySelector('#wzSchool')?.value || d.school;
-      d.grade = root.querySelector('#wzGrade')?.value || d.grade;
-      d.group = root.querySelector('#wzGroup')?.value || d.group;
-      d.timeZone = root.querySelector('#wzTz')?.value || d.timeZone;
+      d.cycle = root.querySelector('#wzCycle')?.value || '';
+      d.school = root.querySelector('#wzSchool')?.value || '';
+      d.grade = root.querySelector('#wzGrade')?.value || '';
+      d.group = root.querySelector('#wzGroup')?.value || '';
+      d.timeZone = root.querySelector('#wzTz')?.value || '';
     } else if (s === 2) {
-      d.start = root.querySelector('#wzStart')?.value || d.start;
-      d.end = root.querySelector('#wzEnd')?.value || d.end;
+      d.start = root.querySelector('#wzStart')?.value || '';
+      d.end = root.querySelector('#wzEnd')?.value || '';
     } else if (s === 3) {
       const checked = root.querySelector('input[name="wzStuMode"]:checked');
       if (checked) d.studentMode = checked.value;
+      d.selectedStudentIds=d.studentMode==='new'?[]:d.studentMode==='all'?
+        getActiveStudentsSummary().list.filter(s=>s&&s.activo!==false).map(s=>String(s.id)):
+        Array.from(root.querySelectorAll('.mcChoice:checked'),el=>el.value);
     } else if (s === 4) {
       d.keepConfig.institutional = Boolean(root.querySelector('#wzKeepInst')?.checked);
       d.keepConfig.criteria = Boolean(root.querySelector('#wzKeepCrit')?.checked);
+      d.keepConfig.percentages = d.keepConfig.criteria;
       d.keepConfig.contacts = Boolean(root.querySelector('#wzKeepCont')?.checked);
     }
   }
@@ -237,7 +264,7 @@
 
     root.innerHTML = `
       <div class="page-head">
-        <div><p class="eyebrow">ADMINISTRACIÓN</p><h1>Gestión de ciclos escolares</h1><p class="muted">Transición anual, respaldo integral y archivo histórico.</p></div>
+        <div><p class="eyebrow">ADMINISTRACIÓN</p><h1>Gestión de ciclos escolares</h1><p class="muted">Prueba local. El borrador se pierde al recargar. Cierre y archivo deshabilitados.</p></div>
       </div>
       <div class="dashboard-grid">
         <div class="panel">
@@ -247,13 +274,13 @@
         </div>
         <div class="panel">
           <h3>Próximo ciclo escolar</h3>
-          ${next ? `<p><strong>${next.cycle}</strong> (${next.grade} ${next.group}) · Estado: ${next.status}</p>` : '<p class="muted">Sin borrador preparado todavía.</p>'}
+          ${next ? `<p><strong>${next.cycle}</strong> (${esc52(next.grade)} ${esc52(next.group)}) · Estado: ${next.status}</p>` : '<p class="muted">Sin borrador preparado todavía.</p>'}
           <button type="button" id="mcStartWizardBtn" class="btn primary">${next ? 'Continuar preparación' : 'Preparar nuevo ciclo'}</button>
         </div>
         <div class="panel">
           <h3>Cierre y respaldo</h3>
-          <p class="muted">Descargue el respaldo integral antes de confirmar el cierre del ciclo.</p>
-          <button type="button" id="mcDownloadBackupBtn" class="btn">Descargar respaldo JSON + Manifiesto</button>
+          <p class="muted">Solo lista y calendario. No permite restaurar el ciclo.</p>
+          <button type="button" id="mcDownloadBackupBtn" class="btn">Descargar lista y calendario (JSON parcial)</button>
         </div>
         <div class="panel">
           <h3>Archivo histórico</h3>
@@ -266,7 +293,7 @@
     root.querySelector('#mcStartWizardBtn').onclick = startWizard;
     root.querySelector('#mcDownloadBackupBtn').onclick = () => {
       const pkg = buildBackupPackage(ac);
-      downloadJsonFile(`Carpeta_Academica_${ac.cycle}_Respaldo.json`, pkg.jsonBackup);
+      downloadJsonFile(`Carpeta_Academica_${ac.cycle}_Parcial.json`, pkg.jsonBackup);
     };
     root.querySelectorAll('.mc-view-arch').forEach(btn => {
       btn.onclick = () => {
@@ -277,14 +304,35 @@
 
     if (mcState.wizardOpen) {
       root.querySelector('#wzCancelBtn').onclick = () => { mcState.wizardOpen = false; renderSchoolCycles(); };
+      function validate(){
+        if(!hasTeacherSession())return false;
+        saveWizardStepInputs(root);
+        const d=mcState.wizardData;
+        try{
+          if(d.cycle!==suggestNextCycle(ac.cycle)||![d.school,d.grade,d.group,d.timeZone].every(x=>x.trim()))
+            throw Error('Completa los datos y revisa el ciclo.');
+          if(mcState.wizardStep>=2)mcRoster52(ac.cycle,getActiveStudentsSummary().list,
+            mcState.wizardStep===2?{...d,studentMode:'new',selectedStudentIds:[]}:d);
+          return true;
+        }catch(e){window.alert(e.message);return false;}
+      }
+      if(mcState.wizardStep===3){
+        const refresh=()=>{
+          saveWizardStepInputs(root);
+          root.querySelector('#mcMixed').hidden=mcState.wizardData.studentMode!=='mixed';
+          root.querySelector('#mcCount').textContent='Continúan '+mcState.wizardData.selectedStudentIds.length+' alumnos';
+        };
+        root.querySelectorAll('[name=wzStuMode],.mcChoice').forEach(el=>el.onchange=refresh);
+        refresh();
+      }
       const prev = root.querySelector('#wzPrevBtn');
       if (prev) prev.onclick = () => { saveWizardStepInputs(root); mcState.wizardStep -= 1; renderSchoolCycles(); };
       const nextBtn = root.querySelector('#wzNextBtn');
-      if (nextBtn) nextBtn.onclick = () => { saveWizardStepInputs(root); mcState.wizardStep += 1; renderSchoolCycles(); };
+      if (nextBtn) nextBtn.onclick = () => { if(!validate())return; mcState.wizardStep += 1; renderSchoolCycles(); };
       const saveBtn = root.querySelector('#wzSaveDraftBtn');
       if (saveBtn) saveBtn.onclick = () => {
-        saveWizardStepInputs(root);
-        mcState.wizardData.status = 'Preparado';
+        if(!validate())return;
+        mcState.wizardData.status = 'Borrador temporal';
         mcState.nextCycleDraft = JSON.parse(JSON.stringify(mcState.wizardData));
         mcState.wizardOpen = false;
         renderSchoolCycles();
