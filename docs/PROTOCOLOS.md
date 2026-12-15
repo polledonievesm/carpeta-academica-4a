@@ -532,3 +532,19 @@ Usar una fila por requisito aplicable. Sustituir las filas de ejemplo con result
 #### Control de integridad documental
 
 Al registrar una incidencia, añadirla al manual vigente. Si el archivo falta o solo contiene incidencias, cotejar la ruta y recuperar los protocolos antes de consolidar. Validar los enlaces desde GEMINI.md y ESTADO_PROYECTO.md, conservar T01–T20 y los registros anteriores. No declarar finalizada una actualización documental con secciones perdidas.
+
+---
+
+## Protocolo Técnico de Diseño Multidispositivo (Bloque 9.2.N)
+- **Matriz mínima de resoluciones (px CSS):** PC (`1920×1080`, `1366×768`), Tableta (`768×1024`, `1024×768`), Celular (`390×844`, `360×800`).
+- **Comparación antes y después:** Registrar altura/ancho de contenido, desbordamiento horizontal, controles visibles, áreas táctiles (`≥ 44×44 px`) y capturas revisadas visualmente.
+
+## Registro de Regresiones Visuales Permanentes (Casos A–H)
+- **REG-002 (Caso A):** *Gestión de ciclos escolares* (PC) — Campos de formulario demasiado separados en computadora.
+- **REG-003 (Caso B):** *Gestión de ciclos escolares* (PC) — Tres trimestres apilados verticalmente disponiendo de ancho horizontal.
+- **REG-004 (Caso C):** *Gestión de ciclos escolares* (PC) — Configuraciones cortas ocupando una fila completa.
+- **REG-005 (Caso D):** *Gestión de ciclos escolares* (PC) — Cuatro tarjetas distribuidas en tres columnas dejando una tarjeta aislada.
+- **REG-006 (Caso E):** *Gestión de ciclos escolares* — Contador que indica `35` alumnos no continúan antes de seleccionar modalidad.
+- **REG-007 (Caso F):** *Gestión de ciclos escolares* — Comparación final sin encabezados identificables.
+- **REG-008 (Caso G):** *Gestión de ciclos escolares* — Progreso del asistente basado en paso visitado aunque falte información obligatoria.
+- **REG-009 (Caso H):** *Gestión de ciclos escolares* — Mensajes de validación de calendario mostrados antes de introducir información.
