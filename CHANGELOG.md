@@ -5,6 +5,11 @@ Registro cronológico y acumulativo de etapas, mejoras funcionales, correcciones
 
 ---
 
+## [Bloques 9.2.K / 9.2.L / 9.2.M — Desarrollo Unificado Multiciclo, Respaldos, Archivo Histórico y SW v3.20] — 15/12/2026 (`desarrollo-7b2`)
+- **Backend `v52` candidata (`scratch/v52_entregables/`):** `Multiciclo.gs`, `InstaladorMulticiclo.gs`, `AttendanceLegacy.gs` (rutas `getSchoolCyclesState`, `saveNextCycleDraft`, `deleteNextCycleDraft`, `closeSchoolCycle`, `getArchivedCycleData`, `getFamilyAvailableCycles`).
+- **Frontend:** [js/vistas/ciclos-escolares.js](file:///c:/Users/Polledo/Documents/GitHub/carpeta-academica-4a/js/vistas/ciclos-escolares.js) (formato `DD/MM/AAAA`, `"Sin configurar"` sin asumir escuela ni 5.º grado, eliminación de borrador, conexión con servidor) y [sw.js](file:///c:/Users/Polledo/Documents/GitHub/carpeta-academica-4a/sw.js) `carpeta-academica-v3.20`.
+- **Validación:** `unified_92klm_core_tests: PASS` (instalador, persistencia `CiclosEscolares`, confirmación `CERRAR 2026-2027`, solo lectura en archivado, Portal Familiar autorizado/revocado/`FAM-TECH-001`).
+
 ## [Bloque 9.2.K (Finalización) — Persistencia `Multiciclo.gs` v52 y SW v3.18] — 15/12/2026 (`desarrollo-7b2`)
 - **Completado en `scratch/v52_entregables/Multiciclo.gs`:** Sustituido `mcUnavailable52_` por implementaciones reales de `multicicloGetState_`, `multicicloSaveDraft_`, `multicicloCloseCycle_`, `multicicloGetArchived_` y `multicicloRestoreFromBackup_` (con validación de manifiesto e integridad), preservando `mcRoster52`.
 - **Validación:** `v52_full_multiciclo_tests: PASS` (borrador, cierre `CERRAR 2026-2027`, solo lectura en archivado, restauración `35` alumnos y rechazo de respaldo alterado).
