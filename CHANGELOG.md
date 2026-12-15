@@ -5,6 +5,11 @@ Registro cronológico y acumulativo de etapas, mejoras funcionales, correcciones
 
 ---
 
+## [Bloque 9.2.K (Finalización) — Persistencia `Multiciclo.gs` v52 y SW v3.18] — 15/12/2026 (`desarrollo-7b2`)
+- **Completado en `scratch/v52_entregables/Multiciclo.gs`:** Sustituido `mcUnavailable52_` por implementaciones reales de `multicicloGetState_`, `multicicloSaveDraft_`, `multicicloCloseCycle_`, `multicicloGetArchived_` y `multicicloRestoreFromBackup_` (con validación de manifiesto e integridad), preservando `mcRoster52`.
+- **Validación:** `v52_full_multiciclo_tests: PASS` (borrador, cierre `CERRAR 2026-2027`, solo lectura en archivado, restauración `35` alumnos y rechazo de respaldo alterado).
+- **Service Worker:** Actualizado [sw.js](file:///c:/Users/Polledo/Documents/GitHub/carpeta-academica-4a/sw.js) a `carpeta-academica-v3.18`.
+
 ## [Bloque 9.2.K (Finalización) — Transición Anual, Respaldos, v52 Candidata y SW v3.17] — 14/12/2026 (`desarrollo-7b2`)
 - **Completado en `scratch/v52_entregables/`:** `Multiciclo.gs` (`multicicloExecuteTransition_`, `multicicloRestoreFromBackup_`, `multicicloValidateCloseConfirmation_`, `multicicloAssertWritableCycle_`) conectado en `AttendanceLegacy.gs`.
 - **Validación:** `transitions_5_scenarios_and_restore: PASS` (5 escenarios con 35 alumnos, fallo de red y recuperación, restauración JSON íntegra, solo lectura en archivados), `CDP_92K_WIZARD: {"draftStatus":"Preparado","draftCycle":"2027-2028"}` con `EXCEPTIONS: 0` y capturas en PC, tableta y celular; [sw.js](file:///c:/Users/Polledo/Documents/GitHub/carpeta-academica-4a/sw.js) actualizado a `carpeta-academica-v3.17`.
