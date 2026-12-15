@@ -1,0 +1,30 @@
+/* 15/12/2026 · Aislamiento de controles del asistente anual. */
+#schoolCyclesRoot{scroll-margin-top:105px}
+#schoolCyclesRoot .kc{min-width:0;border:none;padding:0;margin:0;color:#103658;overflow-wrap:anywhere}
+.kc .kc-grid,.kc .kc-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:16px}
+.kc .kc-fields{grid-template-columns:repeat(auto-fit,minmax(min(100%,205px),1fr));margin:14px 0}
+.kc article,.kc section{background:white;padding:clamp(14px,2vw,28px);border:1px solid #d8e4ef;border-radius:18px;min-width:0;margin-bottom:10px}
+.kc article article,.kc section{background:#f7fafd}
+.kc small,.kc summary{font-weight:750;color:#006f74;letter-spacing:.04em}
+.kc h2,.kc h3,.kc p{margin:12px 0}
+.kc .kc-note{padding:12px 16px;background:#e0f6f5;border-left:4px solid #00888b;border-radius:10px;color:#045865}
+.kc label{display:block;font-weight:650;min-width:0}
+.kc .input{display:block;width:100%;min-width:0;margin:6px 0 12px;min-height:44px}
+.kc textarea.input{height:auto}
+.kc label.kc-check{display:flex;align-items:center;justify-content:flex-start;gap:12px;padding:10px;min-height:44px;border-bottom:1px solid #dee8ef;cursor:pointer}
+.kc label.kc-check[hidden]{display:none}
+#schoolCyclesRoot .kc input[type=checkbox]{width:20px;height:20px;flex:none;accent-color:#08787b;margin:0}
+.kc .kc-list{max-height:340px;overflow:auto}
+.kc nav,.kc footer{display:flex;gap:6px;flex-wrap:wrap}
+.kc nav button{flex:auto}
+.kc .btn{min-height:44px;white-space:normal;max-width:100%;margin:3px 0}
+.kc summary{padding:14px 0;cursor:pointer}
+.kc footer{padding:14px 0 4px;border-top:1px solid #dbe3ed;margin-top:16px;background:white}
+.kc progress{width:100%;height:9px;accent-color:#00888b;margin-top:10px}
+.kc .kc-days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px;text-align:center}
+.kc .kc-days button{border:none;border-radius:7px;padding:0;min-height:40px;cursor:pointer}
+.kc .yes{background:#cdf3e9;color:#06583d}
+.kc .no{background:#e9eef4;color:#4a5268}
+.kc .kc-days button:disabled{opacity:.28}
+.kc .kc-row{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;padding:9px 0;border-bottom:1px solid #d8e4ef}
+@media(max-width:550px){.kc nav button{font-size:12px;padding:6px}.kc .kc-row b{grid-column:1/-1}.kc .kc-row{grid-template-columns:1fr 1fr}.kc footer button{flex:auto}}
