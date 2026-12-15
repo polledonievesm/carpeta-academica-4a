@@ -358,9 +358,24 @@ function mcRoster52(current, students, d) {
     else initObs();
   }
 
+  async function syncFromServer() {
+    if (!hasTeacherSession() || typeof window.server !== 'function') return false;
+    try {
+      const resp = await window.server('getSchoolCyclesState');
+      if (resp && resp.ok === true) {
+        if (resp.nextCycleDraft) mcState.nextCycleDraft = resp.nextCycleDraft;
+        if (Array.isArray(resp.archivedCycles)) mcState.archivedCycles = resp.archivedCycles;
+        renderSchoolCycles();
+        return true;
+      }
+    } catch (_) {}
+    return false;
+  }
+
   window.CarpetaSchoolCycles = {
     CYCLE_STATES,
     render: renderSchoolCycles,
+    syncFromServer,
     startWizard,
     buildBackupPackage,
     suggestNextCycle,
