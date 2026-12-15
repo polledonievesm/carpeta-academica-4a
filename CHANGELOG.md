@@ -5,6 +5,10 @@ Registro cronológico y acumulativo de etapas, mejoras funcionales, correcciones
 
 ---
 
+## [Bloque Integral 9.2.K–L–M — Validación Multidispositivo y SW v3.22] — 15/12/2026 (`desarrollo-7b2`)
+- **Validación:** `KLM/verificar.cjs` (`PASS sintético`), `cdp_5_resolutions: PASS` (`1920×1080`, `1366×768`, `768×1024`, `390×844`, `360×800`, `exceptions: 0`).
+- **Service Worker:** Actualizado [sw.js](file:///c:/Users/Polledo/Documents/GitHub/carpeta-academica-4a/sw.js) a `carpeta-academica-v3.22`.
+
 ## [Bloques 9.2.K / 9.2.L / 9.2.M — Desarrollo Unificado Multiciclo, Respaldos, Archivo Histórico y SW v3.20] — 15/12/2026 (`desarrollo-7b2`)
 - **Backend `v52` candidata (`scratch/v52_entregables/`):** `Multiciclo.gs`, `InstaladorMulticiclo.gs`, `AttendanceLegacy.gs` (rutas `getSchoolCyclesState`, `saveNextCycleDraft`, `deleteNextCycleDraft`, `closeSchoolCycle`, `getArchivedCycleData`, `getFamilyAvailableCycles`).
 - **Frontend:** [js/vistas/ciclos-escolares.js](file:///c:/Users/Polledo/Documents/GitHub/carpeta-academica-4a/js/vistas/ciclos-escolares.js) (formato `DD/MM/AAAA`, `"Sin configurar"` sin asumir escuela ni 5.º grado, eliminación de borrador, conexión con servidor) y [sw.js](file:///c:/Users/Polledo/Documents/GitHub/carpeta-academica-4a/sw.js) `carpeta-academica-v3.20`.
