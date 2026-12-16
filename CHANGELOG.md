@@ -5,6 +5,10 @@ Registro cronológico y acumulativo de etapas, mejoras funcionales, correcciones
 
 ---
 
+## [Bloques 9.2.K–N — Integración `Ciclos_KLMN_323.zip` y SW v3.23] — 15/12/2026 (`desarrollo-7b2`)
+- **Integración:** Aplicados `css/ciclos-52.css`, `js/vistas/ciclos-escolares.js`, `js/vistas/familias.js`, `sw.js` (`carpeta-academica-v3.23`) y `scratch/v52_entregables/` (`Multiciclo.gs`, `AttendanceLegacy.gs`).
+- **Validación:** `klmn/verificar.cjs` (`PASS sintético`), `klmn/laboratorio.cjs` (`PASS laboratorio · 20 categorías sintéticas`), y `cdp_6_resolutions: PASS` (`1920×1080`, `1366×768`, `768×1024`, `1024×768`, `390×844`, `360×800`, `exceptions: 0`).
+
 ## [Bloque Integral 9.2.K–L–M — Validación Multidispositivo y SW v3.22] — 15/12/2026 (`desarrollo-7b2`)
 - **Validación:** `KLM/verificar.cjs` (`PASS sintético`), `cdp_5_resolutions: PASS` (`1920×1080`, `1366×768`, `768×1024`, `390×844`, `360×800`, `exceptions: 0`).
 - **Service Worker:** Actualizado [sw.js](file:///c:/Users/Polledo/Documents/GitHub/carpeta-academica-4a/sw.js) a `carpeta-academica-v3.22`.
