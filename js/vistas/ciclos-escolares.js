@@ -11,7 +11,7 @@ function mcModel52_(){
   function fresh(from){
     const y=Number(from.slice(0,4))+1
     return {cycle:y+'-'+(y+1),...Object.fromEntries(fields.map(k=>[k,''])),start:'',end:'',target:'',
-      terms:[{},{},{}],events:[],studentMode:'',selectedStudentIds:[],newNames:[],keepConfig:{},step:1,status:'Borrador'}
+      terms:[{},{},{}],events:[],studentMode:'',selectedStudentIds:[],newNames:[],keepConfig:{},step:1,status:'Borrador',assignment:''}
   }
   function valid(x){
     return typeof x==='string'&&/^\d{4}-\d\d-\d\d$/.test(x)&&Number.isFinite(Date.parse(x))&&new Date(x).toISOString().slice(0,10)===x
@@ -64,6 +64,10 @@ function mcModel52_(){
     for(const k of [...fields,'start','end','target','studentMode'])d[k]=txt(raw[k])
     ensure(['','all','mixed','new','later'].includes(d.studentMode))
     ensure(!d.target||/^[1-9]\d{0,2}$/.test(d.target))
+    d.assignment=txt(raw.assignment)
+    ensure(['','Misma escuela','Otra escuela','Por definir'].includes(d.assignment))
+    if(d.assignment!=='Misma escuela'&&['mixed','all'].includes(d.studentMode))ensure(false)
+    if(raw.status==='Preparado')ensure(['Misma escuela','Otra escuela'].includes(d.assignment))
     d.step=raw.step||1;ensure(Number.isInteger(d.step)&&d.step>=1&&d.step<=5)
     if(raw.terms){ensure(Array.isArray(raw.terms)&&raw.terms.length===3);d.terms=raw.terms.map(t=>Object.fromEntries(['start','end',...extras].map(k=>[k,txt(t[k],10)])))}
     for(const k of ['events','selectedStudentIds','newNames'])ensure(!raw[k]||(Array.isArray(raw[k])&&raw[k].length<=250))
@@ -137,7 +141,78 @@ function roster(){
      [s.apellidoPaterno||s.apellidos,s.apellidoMaterno,s.nombres].filter(Boolean).join(' ')||s.name||s.nombre||'Nombre pendiente'
  }))
 }
+/** KLMN23 · 15/12/2026 · Reutiliza la configuración docente del ciclo en curso sin copiarla al nuevo. */
+function actual(){
+ const c=window.state?.config||{}
+ if(c.cicloEscolar&&c.cicloEscolar!==cur.cycle)return
+ const map={school:'escuela',gradeGroup:'gradoGrupo',teacher:'docente',shift:'turno',cct:'cct',municipality:'municipio',zone:'zonaEscolar',sector:'sector',grade:'grado',group:'grupo'}
+ for(const [k,key] of Object.entries(map))if(!cur[k]&&c[key])cur[k]=String(c[key])
+}
+/** Calcula requisitos, no visitas. Las preferencias son opcionales. */
+function checks(){
+ const info=['Misma escuela','Otra escuela'].includes(d.assignment)&&['school','teacher','shift','grade','group','timeZone'].every(k=>d[k]?.trim())
+ let group=d.studentMode==='later'||(d.studentMode==='new'&&d.newNames.length>0)
+ if(['mixed','all'].includes(d.studentMode)){
+  const ids=new Set(roster().map(s=>s.id))
+  group=d.assignment==='Misma escuela'&&d.selectedStudentIds.length>0&&d.selectedStudentIds.every(id=>ids.has(id))&&(d.studentMode==='mixed'||ids.size===d.selectedStudentIds.length)
+ }
+ return [info,!M.analyze(d).issues.length,group]
+}
+function avance(){return checks().filter(Boolean).length+' de 3 requisitos completos · Preferencias opcionales'}
+function actualiza(){
+ const p=root().querySelector('#avance52')
+ if(p&&d){p.value=checks().filter(Boolean).length;root().querySelector('#texto52').textContent=avance()}
+}
+/** Importa una columna de nombres en memoria. Ninguna alta real. */
+async function csv(el){
+ const f=el.files[0],draft=d,stamp=epoch
+ if(!f)return
+ if(f.size>150000)throw Error()
+ const rows=(await f.text()).trim().split(/\r?\n/).filter(x=>x.trim()).map(x=>{
+  const m=x.trim().match(/^"((?:[^"]|"")*)"$/)
+  if(!m&&/[,";\t]/.test(x))throw Error()
+  const v=(m?m[1].replaceAll('""','"'):x).trim()
+  if(!v||v.length>160||/^[=+@-]|[\u0000-\u001f\ufffd]/.test(v))throw Error()
+  return v
+ })
+ if(rows.shift()?.toLowerCase()!=='nombre'||!rows.length||rows.length+draft.newNames.length>250)throw Error()
+ if(!auth()||gen!==session()||stamp!==epoch||d!==draft||busy||d.step!==3||!['new','mixed'].includes(d.studentMode))return
+ if(confirm('¿Añadir '+rows.length+' propuestas para revisar?')){d.newNames.push(...rows);dirty=true;draw()}
+}
+/** Verifica solo el formato parcial producido localmente. Reconstruir el ZIP detecta contenido adicional. */
+async function comprobarZip52(buf){
+ const a=new Uint8Array(buf),v=new DataView(buf),dec=new TextDecoder('utf-8',{fatal:true})
+ if(buf.byteLength>16000000)throw Error()
+ const files={};let i=0
+ for(const n of ['Parcial.json','Parcial.pdf','Parcial.xlsx','Manifiesto.json']){
+  const size=v.getUint32(i+18,true),k=i+30+v.getUint16(i+26,true)
+  if(dec.decode(a.slice(i+30,k))!==n||k+size>a.length)throw Error()
+  files[n]=a.slice(k,k+size);i=k+size
+ }
+ const canonical=zip52(files)
+ if(canonical.length!==a.length||a.some((x,j)=>x!==canonical[j]))throw Error()
+ const p=JSON.parse(dec.decode(files['Parcial.json'])),m=JSON.parse(dec.decode(files['Manifiesto.json']))
+ if(m.partial!==true||m.restorable!==false||p.restorable!==false||p.formatVersion!=='partial-52'||!Array.isArray(p.students)||p.manifest.students!==p.students.length||p.calendar.cycle!==p.cycle)throw Error()
+ for(const n of Object.keys(files).slice(0,3)){
+  const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',files[n])),x=>x.toString(16).padStart(2,'0')).join('')
+  if(hash!==m.sha256[n])throw Error()
+ }
+ return p.students.length
+}
+function verificaZip(){
+ const el=root().querySelector('#kc-zip'),stamp=epoch
+ el.value=''
+ el.onchange=async()=>{
+  const f=el.files[0];if(!f)return
+  let msg='ZIP incompatible o alterado.'
+  try{if(f.size<=16000000)msg='Exportación parcial coherente · '+await comprobarZip52(await f.arrayBuffer())+' alumnos. Sin firma. No restaura el ciclo.'}catch{}
+  if(stamp===epoch&&auth()&&gen===session())alert(msg)
+ }
+ el.click()
+}
+
 function panel(){
+ actual()
  return `<div class="kc-grid"><article><small>● CICLO ACTUAL</small><h2>${esc(cur.cycle)} · ${esc(cur.gradeGroup||'Sin configurar')}</h2>
  <p>${esc(cur.school||'Escuela sin configurar')} · ${esc(cur.teacher||'Docente sin configurar')}</p>
  <p>${fmt(cur.start)} – ${fmt(cur.end)}</p><b>${roster().length} activos · ${esc(cur.officialDays??'—')} días de referencia</b></article>
@@ -145,13 +220,13 @@ function panel(){
  <p>${saved?esc(saved.status)+' · Paso '+saved.step+' de 5':rev?'Sin borrador':'Sin consulta confirmada'}</p>
  ${btn('start',saved?'Continuar preparación':'Preparar nuevo ciclo',true)} ${saved?btn('delete','Eliminar borrador'):''} ${btn('reload','Consultar servidor')}</article>
  <article><small>↓ EXPORTACIÓN DOCENTE</small><h3>Lista y calendario</h3><p>Solo los datos visibles y el calendario de referencia. No restaura el ciclo. Cierre bloqueado.</p>
- ${['PDF','XLSX','JSON','ZIP'].map(k=>btn('file'+k,k)).join(' ')}</article>
+ ${['PDF','XLSX','JSON','ZIP'].map(k=>btn('file'+k,k)).join(' ')} ${btn('verify','Verificar ZIP parcial')}<input type="file" hidden id="kc-zip" accept=".zip"></article>
  <article><small>◷ ARCHIVO HISTÓRICO</small><h3>Índice de ciclos</h3>${archives.length?archives.map(a=>`<p>${esc(a.cycle)} · ${esc(a.gradeGroup)} · Solo lectura</p>`).join(''):rev?'Sin ciclos archivados.':'Historial sin consultar.'}</article></div>`
 }
 function general(){
- return `<p>Completa solo lo que ya conozcas. El grupo actual se conserva.</p><div class="kc-fields">${input('cycle','Ciclo siguiente',d.cycle).replace('<input ','<input readonly ')}
+ return `<p>El grupo vigente se conserva. Si retomas un borrador anterior sin escuela elegida, vuelve a seleccionar los alumnos antes de guardar.</p>${input("assignment","¿Dónde trabajarás?",d.assignment,["Misma escuela","Otra escuela","Por definir"])}<div class="kc-fields">${input('cycle','Ciclo siguiente',d.cycle).replace('<input ','<input readonly ')}
  ${M.fields.map((k,i)=>input(k,fields[i],d[k],k==='grade'?['1.º','2.º','3.º','4.º','5.º','6.º']:k==='shift'?['Matutino','Vespertino','Tiempo completo','Otro']:'text')).join('')}</div>
- <details><summary>Recuperar información del ciclo actual</summary>${M.fields.filter(k=>cur[k]).map(k=>box(k,fields[M.fields.indexOf(k)]+' · '+cur[k],false)).join('')}${btn('copy','Copiar selección')}</details>`
+ <details ${d.assignment==="Misma escuela"?"":"hidden"}><summary>Recuperar información del ciclo actual</summary>${M.fields.filter(k=>cur[k]).map(k=>box(k,fields[M.fields.indexOf(k)]+' · '+cur[k],false)).join('')}${btn('copy','Copiar selección')}</details>`
 }
 function calendar(){
  const a=M.analyze(d), months=[...new Set(a.days.map(x=>x.slice(0,7)))]
@@ -159,7 +234,7 @@ function calendar(){
  const first=month?(new Date(month+'-01').getUTCDay()+6)%7:0
  const count=month?new Date(Date.UTC(+month.slice(0,4),+month.slice(5),0)).getUTCDate():0
  return `<div class="kc-fields">${input('start','Inicio',d.start,'date')}${input('end','Fin',d.end,'date')}${input('target','Días de referencia',d.target,'number')}</div>
- <p class="kc-note">${a.total} días lectivos · T1 / T2 / T3 &nbsp; ${a.counts.join(' / ')} · ${a.days.length-a.total} días sin clase</p>
+ <p class="kc-note">${a.days.length?"":"Indica el inicio y fin para calcular los días."}<span ${a.days.length?"":"hidden"}>${a.total} días lectivos · T1 / T2 / T3 &nbsp; ${a.counts.join(' / ')} · ${a.days.length-a.total} días sin clase</span></p>
  ${month?`<div class="kc-grid"><article>${input('month','Mes',month,months)}
  <div class="kc-days">${['L','M','X','J','V','S','D'].map(x=>'<b>'+x+'</b>').join('')}${'<i></i>'.repeat(first)}
  ${Array.from({length:count},(_,i)=>{
@@ -172,33 +247,35 @@ function calendar(){
  ${input('effect','Cómputo',{off:'Sin clase',on:'Con clase',note:'Informativo'}[event.effect],['Sin clase','Con clase','Informativo'])}
  ${btn('event','Aceptar evento',true)} ${btn('clearEvent','Limpiar')}</article></div>`:''}
  ${d.events.map((e,i)=>`<p>${fmt(e.start)} – ${fmt(e.end)} · ${esc(e.label)} · ${esc({off:'Sin clase',on:'Con clase',note:'Informativo'}[e.effect])} ${btn('edit'+i,'Editar')} ${btn('remove'+i,'Quitar')}</p>`).join('')}
- <h3>Trimestres</h3>${btn('recalc','Recalcular días')}${d.terms.map((t,i)=>`<section><b>T${i+1}</b><div class="kc-fields">${['start','end'].map((k,j)=>input(i+'.'+k,['Inicio','Fin'][j],t[k],'date')).join('')}</div>
+ <h3>Trimestres</h3>${btn('recalc','Recalcular días')}<div class="kc-terms">${d.terms.map((t,i)=>`<section><b>T${i+1}</b><div class="kc-fields">${['start','end'].map((k,j)=>input(i+'.'+k,['Inicio','Fin'][j],t[k],'date')).join('')}</div>
  <details><summary>Captura, registro y boletas</summary><div class="kc-fields">${M.extras.map((k,j)=>input(i+'.'+k,labels[j],t[k],'date')).join('')}</div></details></section>`).join('')}
- ${a.issues.slice(0,4).map(esc).join(' ')}`
+ </div>${d.start&&d.end&&d.terms.every(t=>t.start&&t.end)?a.issues.map(esc).join(' '):'Completa los tres periodos para revisar el calendario.'}`
 }
 function tally(){
+ if(!d.studentMode||d.studentMode==='later')return roster().length+' alumnos actuales · Selección pendiente'
  return `Continúan ${d.selectedStudentIds.length} · No continúan ${roster().length-d.selectedStudentIds.length} · Nuevos ${d.newNames.length} · Total ${d.selectedStudentIds.length+d.newNames.length}`
 }
 function group(){
  const mixed=d.studentMode==='mixed',add=mixed||d.studentMode==='new'
- return `<div class="kc-fields">${Object.keys(modes).map(k=>btn('mode'+k,modes[k],k===d.studentMode)).join('')}</div>
- <p class="kc-note" id="kc-total">${tally()}</p>
+ return `<div class="kc-fields">${Object.keys(modes).filter(k=>d.assignment==="Misma escuela"||!["all","mixed"].includes(k)).map(k=>btn('mode'+k,modes[k],k===d.studentMode)).join('')}</div>
+ ${!d.assignment?"<p>Elige la escuela en el paso 1 para conservar alumnos.</p>":""}<p class="kc-note" id="kc-total">${tally()}</p>
  ${mixed?`<input class="input" placeholder="Buscar nombre o número" data-search>${btn('all','Todos')} ${btn('none','Ninguno')}
  <div class="kc-list">${roster().map((s,i)=>box('id'+i,(s.n||'—')+' · '+s.name,d.selectedStudentIds.includes(s.id))).join('')}</div>`:''}
- ${add?`<label>Altas propuestas · un nombre por línea<textarea data-add class="input" rows="5">${esc(d.newNames.join('\n'))}</textarea></label><p>Se guardan como propuesta, sin inscribir todavía.</p><p id="kc-dup"></p>`:''}
+ ${add?`<label>Altas propuestas · un nombre por línea. Puedes pegar una columna de Excel<textarea data-add class="input" rows="5">${esc(d.newNames.join('\n'))}</textarea></label><p>Se guardan como propuesta, sin inscribir todavía.</p><p id="kc-dup"></p><label>Importar CSV de una columna con encabezado Nombre<input type="file" data-csv accept=".csv"></label>`:''}
  ${d.studentMode==='later'?'Completarás las inscripciones cuando recibas la lista.':''}`
 }
 function prefs(){
- return `<p>Preferencias para la transición futura. No se transfieren datos ahora.</p>${M.options.map((k,i)=>box(k,opt[i],d.keepConfig[k],i>=5&&!d.selectedStudentIds.length)).join('')}
- <p>Los nuevos registros de calificaciones, asistencias, tareas, pagos, observaciones y mensajes empezarán vacíos. Los permisos familiares requieren revisión independiente.</p>`
+ return `<p>Preferencias para la transición futura. No se transfieren datos ahora.</p><div class="kc-prefs">${M.options.map((k,i)=>box(k,opt[i],d.keepConfig[k],i>=5&&!d.selectedStudentIds.length)).join('')}
+ </div><p>Los nuevos registros de calificaciones, asistencias, tareas, pagos, observaciones y mensajes empezarán vacíos. Los permisos familiares requieren revisión independiente.</p>`
 }
 function review(){
+ const listo=checks().every(Boolean)
  const a=M.analyze(d)
- return `<h3>${esc(cur.cycle)} → ${esc(d.cycle)}</h3>${M.fields.map((k,i)=>`<div class="kc-row"><b>${fields[i]}</b><span>${esc(cur[k]||'—')}</span><span>${esc(d[k]||'Pendiente')}</span></div>`).join('')}
+ return `<h3>${esc(cur.cycle)} → ${esc(d.cycle)}</h3><div class="kc-row"><b>Dato</b><strong>Vigente</strong><strong>Propuesto</strong></div>${M.fields.map((k,i)=>`<div class="kc-row"><b>${fields[i]}</b><span>${esc(cur[k]||'—')}</span><span>${esc(d[k]||'Pendiente')}</span></div>`).join('')}
  <p>${fmt(d.start)} – ${fmt(d.end)} · ${a.total} días · ${a.counts.join(' / ')}</p>
  <p>${esc(modes[d.studentMode]||'Grupo pendiente')} · ${tally()}</p>
  <p>Conservar · ${M.options.map((k,i)=>d.keepConfig[k]?opt[i]:null).filter(Boolean).join(', ')||'Nada seleccionado'}</p>
- <p>${a.issues.map(esc).join(' ')}</p>${btn('prepare','Marcar como preparado',true)}`
+ <p>${a.issues.map(esc).join(' ')}</p>${checks().map((ok,i)=>ok?"":btn("go"+(i+1),"Revisar "+names[i])).join("")}<button type="button" class="btn primary" data-k="prepare" ${listo?"":"disabled"}>Marcar como preparado</button>`
 }
 /** 15/12/2026 · Exportación privada y parcial. Sin servicios externos ni escritura en Sheets. */
 function partial52(){
@@ -300,11 +377,13 @@ function draw(){
  if(!auth()||session()!==gen){reset();return}
  r.innerHTML=`<fieldset class="kc" ${busy?'disabled':''}><p role="status" class="kc-note">${esc(msg|| (rev?'Borradores conectados':'Modo temporal · se pierde al recargar'))}</p>${!d?panel():`<article><small>${esc(d.cycle)} · PASO ${d.step} DE 5</small>
  <nav>${names.map((n,i)=>btn('go'+(i+1),(i+1)+' · '+n,d.step===i+1)).join('')}</nav>
- <progress max="5" value="${d.step}"></progress><h2>${names[d.step-1]}</h2>
+ <progress id="avance52" aria-label="Requisitos completos" max="3" value="${checks().filter(Boolean).length}"></progress><small id="texto52">${avance()}</small><h2>${names[d.step-1]}</h2>
  ${[general,calendar,group,prefs,review][d.step-1]()}
  <footer>${btn('cancel','Cancelar')} ${d.step>1?btn('prev','Anterior'):''} ${btn('save',rev?'Guardar borrador':'Guardar temporalmente')} ${d.step<5?btn('next','Siguiente',true):''}</footer></article>`}</fieldset>`
- r.oninput=change
+ r.oninput=e=>{change(e);actualiza()}
  r.onchange=e=>{
+  if(e.target.hasAttribute('data-csv')){csv(e.target).catch(()=>alert('Revisa el archivo. Usa CSV UTF-8 con una columna Nombre.'));return}
+  if(e.target.dataset.field==='assignment')draw()
   if(e.target.dataset.field==='start'||e.target.dataset.field==='end'||e.target.dataset.field==='month')draw()
  }
  r.onclick=e=>{
@@ -319,7 +398,13 @@ function change(e){
   root().querySelectorAll('.kc-list label').forEach(l=>l.hidden=!l.textContent.toLowerCase().includes(el.value.toLowerCase()));return
  }
  dirty=true
- if(k==='month')month=el.value
+ if(k==='assignment'){
+   if(d.assignment!==el.value&&(d.assignment||d.newNames.length||d.selectedStudentIds.length)&& !confirm('Cambiar de asignación limpia los datos de escuela y la propuesta del grupo. ¿Continuar?')){el.value=d.assignment;return}
+   if(d.assignment!==el.value){
+    if(d.assignment)for(const key of M.fields)d[key]=''
+    d.assignment=el.value;d.selectedStudentIds=[];d.newNames=[];d.studentMode='';d.keepConfig.contacts=d.keepConfig.files=false
+   }
+ }else if(k==='month')month=el.value
  else if(k==='effect')event.effect={'Sin clase':'off','Con clase':'on',Informativo:'note'}[el.value]
  else if(k?.startsWith('ev.'))event[k.slice(3)]=el.value
  else if(k?.includes('.'))d.terms[+k[0]][k.slice(2)]=el.value
@@ -377,12 +462,13 @@ async function sync(){
 function start(){
  if(!auth()||busy)return false
  if(gen!==session())reset()
- d=saved?JSON.parse(JSON.stringify(saved)):M.fresh(cur.cycle)
+ actual();d=saved?JSON.parse(JSON.stringify(saved)):M.fresh(cur.cycle)
  clearEvent();month='';dirty=false;msg='';draw();return true
 }
 async function action(k){
  if(k==='start')return start()
  if(k==='reload')return sync()
+ if(k==='verify')return verificaZip()
  if(k.startsWith('file'))return export52(k.slice(4))
  if(k==='delete'){
   if(!saved||!confirm('¿Eliminar solo el borrador '+saved.cycle+'? El ciclo actual se conserva.'))return
@@ -411,10 +497,10 @@ async function action(k){
     if(pendingEvent())return alert('Acepta o limpia el evento pendiente.')
     d.step=k==='next'?old+1:k==='prev'?old-1:+k.slice(2)
    }
-   if(k==='copy'&&confirm('¿Sustituir los campos seleccionados?'))root().querySelectorAll('[data-flag]:checked').forEach(el=>{const key=el.dataset.flag;d[key]=cur[key]})
+   if(k==='copy'&&d.assignment==='Misma escuela'&&confirm('¿Sustituir los campos seleccionados?'))root().querySelectorAll('[data-flag]:checked').forEach(el=>{const key=el.dataset.flag;d[key]=cur[key]})
    if(k.startsWith('mode')||k==='all'||k==='none'){
     if(k.startsWith('mode')){
-     const mode=k.slice(4);if(mode===d.studentMode)return
+     const mode=k.slice(4);if(['mixed','all'].includes(mode)&&d.assignment!=='Misma escuela')return;if(mode===d.studentMode)return
      if(!['mixed','new'].includes(mode)&&d.newNames.length){
       if(!confirm('¿Quitar las altas propuestas?'))return
       d.newNames=[]

@@ -1,5 +1,31 @@
 /* 15/12/2026 · Aislamiento de controles del asistente anual. */
 #schoolCyclesRoot{scroll-margin-top:105px}
+/* KLMN23 · 15/12/2026 · Grillas según espacio útil. Conserva controles táctiles. */
+#schoolCyclesRoot{container-type:inline-size}
+#schoolCyclesRoot .kc .kc-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+#schoolCyclesRoot .kc .kc-terms,#schoolCyclesRoot .kc .kc-prefs{display:grid;gap:12px;align-items:start}
+#schoolCyclesRoot .kc .kc-prefs{grid-template-columns:repeat(2,minmax(0,1fr))}
+#schoolCyclesRoot .kc .kc-terms{grid-template-columns:repeat(3,minmax(0,1fr))}
+#schoolCyclesRoot .kc .kc-terms .kc-fields{grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr))}
+#schoolCyclesRoot .kc [hidden]{display:none}
+#schoolCyclesRoot .kc .kc-days button{min-height:44px}
+#schoolCyclesRoot .kc .kc-row strong{color:#006f74}
+#schoolCyclesRoot .kc button:disabled{opacity:.55;cursor:not-allowed}
+@container (max-width:960px){#schoolCyclesRoot .kc .kc-terms{grid-template-columns:1fr}}
+@container (max-width:700px){#schoolCyclesRoot .kc .kc-grid,#schoolCyclesRoot .kc .kc-prefs{grid-template-columns:1fr}}
+@container (min-width:920px){
+ #schoolCyclesRoot .kc article,#schoolCyclesRoot .kc section{padding:16px;margin-bottom:4px}
+ #schoolCyclesRoot .kc .kc-fields{gap:10px 14px;margin:10px 0}
+ #schoolCyclesRoot .kc label{margin:0;padding-block:3px}
+ #schoolCyclesRoot .kc .input{margin:4px 0 0}
+ #schoolCyclesRoot .kc summary{padding:8px 0}
+ #schoolCyclesRoot .kc .kc-row{padding:5px 0}
+ #schoolCyclesRoot .kc p{margin:8px 0}
+}
+@media(min-width:1150px) and (pointer:fine) and (not (any-pointer:coarse)){
+ #schoolCyclesRoot .kc .btn,#schoolCyclesRoot .kc .input:not(textarea){min-height:38px;padding-block:7px}
+}
+
 #schoolCyclesRoot .kc{min-width:0;border:none;padding:0;margin:0;color:#103658;overflow-wrap:anywhere}
 .kc .kc-grid,.kc .kc-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:16px}
 .kc .kc-fields{grid-template-columns:repeat(auto-fit,minmax(min(100%,205px),1fr));margin:14px 0}

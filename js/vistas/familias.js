@@ -1597,27 +1597,31 @@ function familyNumber(value){return value==null||!Number.isFinite(Number(value))
 function familyStatusClass(grade){return grade==null?'neutral':grade>=9?'success':grade>=8?'warning':'danger'}
 function familyFieldIcon(name){return name==='Lenguajes'?'▤':name.includes('Científico')?'✚':name.startsWith('Ética')?'◎':'★'}
 function familyConductFace(score){return score==null?{face:'—',label:'Sin registros'}:score>=9?{face:'😊',label:'Muy buena'}:score>=7?{face:'😐',label:'Adecuada'}:{face:'☹',label:'Requiere apoyo'}}
-function renderFamilyCycleSelector(data) {
-  const host = document.getElementById('familyCycleSelectorHost') || document.getElementById('familyProfileStudent')?.parentElement;
-  if (!host) return;
-  let sel = document.getElementById('familyCycleSelector');
-  const cycles = Array.isArray(data?.availableCycles) ? data.availableCycles : [];
-  if (!cycles.length) {
-    if (sel) sel.remove();
-    return;
-  }
-  if (!sel) {
-    sel = document.createElement('select');
-    sel.id = 'familyCycleSelector';
-    sel.className = 'input';
-    sel.style.cssText = 'margin-left:8px;max-width:220px;font-size:13px;';
-    sel.onchange = () => {
-      if (typeof resetFamilySessionRuntime === 'function') resetFamilySessionRuntime();
-      if (typeof loadFamilyPortal === 'function') loadFamilyPortal();
-    };
-    host.appendChild(sel);
-  }
-  sel.innerHTML = cycles.map(c => `<option value="${c.cycle}">${c.cycle} · ${c.gradeGroup || ''} · ${c.status || ''}</option>`).join('');
+/** KLMN23 · 15/12/2026 · Vista separada de notas históricas. Conserva la semana vigente. */
+function renderFamilyCycleSelector(data){
+ document.getElementById('kc-history')?.remove()
+ const host=document.getElementById('familyCycleSelectorHost')||document.getElementById('familyProfileStudent')?.parentElement
+ if(!host||!data?.availableCycles?.length||!familySessionToken)return
+ const token=familySessionToken,box=document.createElement('section')
+ box.id='kc-history'
+ box.innerHTML='<label>Historial publicado <select class="input" id="familyCycleSelector"><option value="">Elegir ciclo</option></select></label><label>Trimestre <select class="input"><option>1</option><option>2</option><option>3</option></select></label><div role="status"></div>'
+ const [cycle,term]=box.querySelectorAll('select'),result=box.querySelector('[role=status]')
+ for(const x of data.availableCycles)if(/^\d{4}-\d{4}$/.test(x.cycle))cycle.add(new Option(x.cycle,x.cycle))
+ if(cycle.length<2)return
+ host.appendChild(box)
+ let seq=0
+ cycle.onchange=term.onchange=async()=>{
+  const n=++seq
+  result.textContent=''
+  if(!cycle.value||token!==familySessionToken)return
+  result.textContent='Consultando historial…'
+  try{
+   const response=await familyServer('getFamilyAvailableCycles',{cycle:cycle.value,trimester:Number(term.value)})
+   if(n!==seq||!box.isConnected||token!==familySessionToken)return
+   result.textContent=response.grades.length?'Solo lectura · '+cycle.value+' · T'+term.value:'Sin calificaciones disponibles.'
+   for(const g of response.grades){const line=document.createElement('p');line.textContent=g.field+' · '+g.grade;result.appendChild(line)}
+  }catch{if(n===seq&&token===familySessionToken)result.textContent='Historial no disponible.'}
+ }
 }
 
 function renderFamilyPortal(){const data=familyPortalData;if(!data)return;renderFamilyCycleSelector(data);$('#familyProfileStudent').textContent=data.student.name;$('#familyStudentMeta').textContent=[data.school.group,data.school.cycle].filter(Boolean).join(' · ');$('#familySchoolName').textContent=data.school.name||'Portal familiar';if(data.profile)$('#familyProfileForm').innerHTML=directoryFieldsHtml(data,true);else $('#familyProfileForm').innerHTML='<p class="muted">Abre esta pestaña para cargar los datos familiares.</p>';renderFamilyAccount();$('#familyTrimester').value=String(data.academic.trimester||1);toggleFamilyPeriodControls();renderFamilyAcademic();
@@ -1745,6 +1749,7 @@ function seedFamilyAcademicWeeksCache(academicObj, explicitMonIso = '') {
  * HISTORIAL: 06/12/2026 — Creación inicial (Etapa 8.4.E).
  */
 function resetFamilySessionRuntime() {
+  document.getElementById('kc-history')?.remove();
   familyProfileLoading = false;
   familyProfileLoadError = null;
   familyRuntime.profile.reqSeq += 1;
