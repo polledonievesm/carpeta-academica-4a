@@ -580,3 +580,9 @@ Todos corresponden a Gestión de ciclos escolares en PC. Evidencia de origen: ca
 | REG-007 | Llegar a Revisión | review() emite filas sin cabeceras | Identificar dato, ciclo vigente y ciclo propuesto incluso en móvil |
 | REG-008 | Saltar al paso 5 sin completar campos | La barra usa el número de paso | Distinguir ubicación de avance real y mantener bloqueada la preparación incompleta |
 | REG-009 | Abrir Calendario por primera vez sin fechas | calendar() muestra las incidencias iniciales del cálculo | Mostrar orientación inicial y errores concretos al validar o introducir fechas incompatibles |
+
+## REG-010 — Validación visual con capturas de pantalla de inicio de sesión (15/12/2026)
+- **Módulo:** Verificación visual multidispositivo (`Evidencias_KLMN_323.zip`).
+- **Síntoma:** Las 11 capturas entregadas mostraban la pantalla de inicio de sesión (`#loginScreen`) con SHA-256 idénticos entre resoluciones, sin mostrar *Gestión de ciclos escolares* ni los 5 pasos del asistente.
+- **Causa:** El script CDP navegó a `https://127.0.0.1:5500/` sin activar una sesión docente sintética ni verificar que `#school-cycles.active` estuviera visible sin `#loginScreen` superpuesta.
+- **Corrección:** Verificación obligatoria de vista activa, ausencia de `#loginScreen` visible, dimensiones reales y unicidad SHA-256 antes de aceptar cualquier captura.
