@@ -5,6 +5,11 @@ Registro cronológico y acumulativo de etapas, mejoras funcionales, correcciones
 
 ---
 
+## [Integración `Ciclos_final.html` — Asistente de ciclos escolares] — 19/12/2026 (`desarrollo-7b2`)
+- **Integración:** Actualizados `css/ciclos-52.css` y `js/vistas/ciclos-escolares.js` con el asistente completo de ciclos (`Ciclos_final.html`), conexión a `window.pdfjsLib` y `window.Tesseract` (`ocr325` / `read325`) y aislamiento de borradores en `sessionStorage` por docente, escuela, ciclo y `rev`.
+- **Validación:** El docente confirmó la importación de la lista y su recuperación tras F5. En pruebas CDP locales pasaron la importación de PDF (`pdfjsLib`), el diálogo de reemplazo con imagen (`Tesseract`), la recuperación tras F5 (`target: "185"`) y el aislamiento entre docentes (`docente.b`).
+- **Pendientes:** Validación del calendario 2027–2028 y comprobación de rechazo de borrador con `REV-2`.
+
 ## [Bloques 9.2.K–N — Integración `Ciclos_KLMN_323.zip` y SW v3.23] — 15/12/2026 (`desarrollo-7b2`)
 - **Integración:** Aplicados `css/ciclos-52.css`, `js/vistas/ciclos-escolares.js`, `js/vistas/familias.js`, `sw.js` (`carpeta-academica-v3.23`) y `scratch/v52_entregables/` (`Multiciclo.gs`, `AttendanceLegacy.gs`).
 - **Validación:** `klmn/verificar.cjs` (`PASS sintético`), `klmn/laboratorio.cjs` (`PASS laboratorio · 20 categorías sintéticas`), y `cdp_6_resolutions: PASS` (`1920×1080`, `1366×768`, `768×1024`, `1024×768`, `390×844`, `360×800`, `exceptions: 0`).
