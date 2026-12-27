@@ -5949,7 +5949,8 @@
   .family-student-head {
     position: sticky;
     top: 68px;
-    z-index: 12;
+    z-index: 25;
+    box-shadow: 0 2px 8px rgba(5, 29, 53, .12);
   }
   .family-tabs {
     position: sticky;
@@ -5977,9 +5978,9 @@
 .family-eval-subtabs button,
 .family-eval-subtab,
 .family-eval-tabs button {
-  font-size: 15px !important;
-  min-height: 44px;
-  padding: 10px 14px;
+  font-size: 16px !important;
+  min-height: 52px;
+  padding: 14px 16px;
 }
 .family-grade-card > p,
 .family-grade-line {
