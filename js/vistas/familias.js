@@ -5075,10 +5075,10 @@ window.familyMessage = familyMessage;
       view.classList.toggle('active', view.id === id);
     });
 
-    // Ocultar Consultar otro periodo fuera de Resumen y Tareas
+    // Ocultar Consultar otro periodo fuera de Tareas
     const otherPeriods = $('.family-other-periods');
     if (otherPeriods) {
-      const allowed = (id === 'familyOverview' || id === 'familyTasks');
+      const allowed = (id === 'familyTasks');
       otherPeriods.style.display = allowed ? 'block' : 'none';
     }
 
