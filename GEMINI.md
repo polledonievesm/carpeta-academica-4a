@@ -101,6 +101,8 @@ Reorganizar la interfaz según el dispositivo (computadora, tableta, celular) si
 
 Aplicar los criterios detallados del apartado 9 del manual. Revisar en navegador la legibilidad, teclado, orientación, filtros, encabezados y botones. Permitir desplazamiento interno de matrices amplias. Ninguna acción esencial debe quedar oculta.
 
+- **Encabezado fijo en Portal Familiar:** En el Portal Familiar (computadora, tableta y celular), el encabezado con el nombre del alumno (`.family-student-head`) debe permanecer fijo debajo de la barra superior (`position: sticky`) al hacer scroll para que la familia siempre identifique al alumno consultado.
+
 ## 10. Rendimiento, memoria y navegación
 Objetivos de referencia con datos vigentes: cambio de alumno `< 0.5 s`, cambio interno de pestaña `< 1 s`, reapertura/regreso a trimestre `< 1 s`, primera carga `< 10 s`.
 - Evitar consultas duplicadas, reutilizar información vigente en RAM, controlar concurrencia, descartar respuestas obsoletas y evitar reconstrucciones completas innecesarias.
