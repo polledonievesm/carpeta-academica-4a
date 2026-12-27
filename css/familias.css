@@ -5948,7 +5948,7 @@
 @media (max-width: 900px) {
   .family-student-head {
     position: sticky;
-    top: 0;
+    top: 68px;
     z-index: 12;
   }
   .family-tabs {
@@ -5970,7 +5970,10 @@
 }
 
 /* 27/12/2026 · 9.2.N / 9.4 · Legibilidad de pestañas y cuadros en PC y móvil */
-.family-eval-trim-tab-title,
+.family-eval-trim-tab-title {
+  font-size: 20px !important;
+  font-weight: 800;
+}
 .family-eval-subtabs button,
 .family-eval-subtab,
 .family-eval-tabs button {
