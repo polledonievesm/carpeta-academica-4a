@@ -428,7 +428,8 @@ function releaseSource(){
 }
 async function fillCalendar(p,file){
  const v=p.visual||p
- if(p.multiple||p.cycle!==d.cycle||v.cycle!==d.cycle)return 'Ciclo distinto o desconocido. Se conserva tu calendario.'
+ if(!p.cycle&&!v.cycle)return 'No se pudo identificar el ciclo o sus fechas. Se conserva tu calendario.'
+ if(p.multiple||p.cycle!==d.cycle||v.cycle!==d.cycle)return 'Ciclo distinto al propuesto. Se conserva tu calendario.'
  if((v.start&&v.start.slice(0,4)!==d.cycle.slice(0,4))||(v.end&&v.end.slice(0,4)!==d.cycle.slice(-4))||(v.start&&v.end&&v.start>v.end))return 'Fechas incompatibles. Revisa el documento.'
  const changes={}
  for(const k of ['start','end','target'])if(v[k])changes[k]=v[k]
@@ -534,7 +535,7 @@ function refreshCount(manual=false){
 
 
 
-let cur,d,saved,rev,busy,msg,archives,month,dirty,gen,epoch=0,event,editing,ready
+let cur,d,saved,rev,busy,msg,archives,month,dirty,gen,epoch=0,event,editing,ready,wizardVisible=false,rosterReady=false,teacherLookupStarted=false
 
 const cal=()=>window.CarpetaCalendarConfig?.getConfig?.()||{}
 
@@ -542,7 +543,7 @@ function reset(){
 
  releaseSource()
 
- epoch++;gen=session();d=saved=rev=event=null;editing=-1;month='';archives=[];busy=dirty=ready=false;msg=''
+ epoch++;wizardVisible=false;rosterReady=false;teacherLookupStarted=false;gen=session();d=saved=rev=event=null;editing=-1;month='';archives=[];busy=dirty=ready=false;msg=''
 
  const c=cal()
 
@@ -572,13 +573,22 @@ function roster(){
 
 function actual(){
 
- const c=window.state?.config||{}
+ // 19/12/2026 · Consultar el calendario al mostrar la vista, incluso si cargó después del asistente.
+ const reference=cal()
+ if(reference.cycle===cur.cycle){
+  for(const [key,source] of Object.entries({start:'cycleStart',end:'cycleEnd',officialDays:'officialDays',entity:'entity',timeZone:'timeZone'})){
+   if((cur[key]==null||cur[key]==='')&&reference[source]!=null&&reference[source]!=='')cur[key]=reference[source]
+  }
+ }
 
- if(c.cicloEscolar&&c.cicloEscolar!==cur.cycle)return
+ const c=window.state?.config||{}
+ const cycle=String(c.cicloEscolar??'').trim().replace(/\s*[-–]\s*/g,'-')
+ if(cycle&&cycle!==cur.cycle)return
 
  const map={school:'escuela',gradeGroup:'gradoGrupo',teacher:'docente',shift:'turno',cct:'cct',municipality:'municipio',zone:'zonaEscolar',sector:'sector',grade:'grado',group:'grupo'}
-
  for(const [k,key] of Object.entries(map))if(!cur[k]&&c[key])cur[k]=String(c[key])
+ if(!cur.start&&c.cycleStart)cur.start=String(c.cycleStart)
+ if(!cur.end&&c.cycleEnd)cur.end=String(c.cycleEnd)
 
 }
 
@@ -763,25 +773,127 @@ function verificaZip(){
 
 
 
+// 20/12/2026 · Descargar el ZIP desde la sesión docente y liberar el enlace temporal.
+async function downloadBackup92L(){
+ const status=root()?.querySelector('#kc-backup-status')
+ const button=root()?.querySelector('[data-k=downloadBackup]')
+ const stamp=epoch
+ if(!auth()||!button||button.disabled||!status)return
+ button.disabled=true
+ try{
+  if(!await askWith('Descargar','El ZIP incluye datos escolares, pagos y fotos. ¿Guardar una copia privada?'))return
+  if(stamp!==epoch||gen!==session()||!auth()||!status.isConnected)return
+  status.textContent='Preparando el respaldo…'
+  const response=await window.server('downloadSchoolCycleBackup')
+  if(stamp!==epoch||gen!==session()||!auth()||!status.isConnected)return
+  const data=response?.data?.ok===true?response.data:response
+  if(!data?.ok||!/^Respaldo_escolar_20[0-9]{2}-20[0-9]{2}\.zip$/.test(data.name)||
+     typeof data.base64!=='string'||data.base64.length>8388608)throw Error('Respuesta de respaldo inválida.')
+  const bytes=Uint8Array.from(atob(data.base64),c=>c.charCodeAt(0))
+  if(bytes.length<4||bytes[0]!==80||bytes[1]!==75||bytes[2]!==3||bytes[3]!==4)throw Error('El archivo recibido no es un ZIP válido.')
+  const link=document.createElement('a')
+  link.href=URL.createObjectURL(new Blob([bytes],{type:'application/zip'}))
+  link.download=data.name
+  link.click()
+  setTimeout(()=>URL.revokeObjectURL(link.href),20000)
+  status.textContent='ZIP recibido. Revisa tus descargas.'
+ }catch(error){
+  if(stamp===epoch&&gen===session()&&auth()&&status.isConnected)
+   status.textContent='No se generó la descarga. '+(error?.message||'Revisa la conexión con Apps Script.')
+ }finally{button.disabled=false}
+}
+
+async function checkBackup92L(button){
+ const stamp=epoch
+ const status=root().querySelector('#kc-backup-status')
+ if(!status||!auth())return
+ button.disabled=true
+ status.textContent='Consultando los libros de prueba…'
+ try{
+  const response=await window.server('getSchoolCycleBackupReadiness')
+  if(stamp!==epoch||gen!==session()||!auth()||!status.isConnected)return
+  const result=response?.data?.ok===true?response.data:response
+  if(!result?.ok)throw Error()
+  const messages={
+   disabled:'Configura los libros ficticios en el servidor de prueba.',
+   invalid:'Revisa la configuración de los tres libros de prueba.',
+   unavailable:'No se pudieron abrir los libros. Revisa sus permisos.',
+   ready:'Se encontraron las hojas del piloto. El cierre anual sigue bloqueado.'
+  }
+  status.textContent=result.state==='missing'&&Array.isArray(result.missing)
+   ?'Hojas pendientes: '+result.missing.join(', ')+'.'
+   :messages[result.state]||'El servidor no confirmó la cobertura.'
+ }catch{
+  if(stamp===epoch&&gen===session()&&status.isConnected)
+   status.textContent='La consulta no está disponible. Revisa la conexión con el servidor de prueba.'
+ }finally{button.disabled=false}
+}
+
+// 20/12/2026 · Actualiza el resumen cuando el padrón común termina de cargar.
+function currentStudentCount52(){
+ const count=roster().length
+ return rosterReady||count?count+' alumnos activos':'Padrón pendiente de cargar'
+}
+
+// 20/12/2026 · Leer el nombre que ya publica Asistencia para el mismo ciclo.
+function teacherFromAttendance52(config){
+ const cycle=String(config?.cycle??'').trim().replace(/\s*[-–]\s*/g,'-')
+ const teacher=String(config?.teacher??'').trim()
+ return cycle===cur.cycle?teacher:''
+}
+
+function refreshCurrentTeacher52(){
+ if(!auth()||gen!==session())return
+ const label=root()?.querySelector('#kc-current-teacher')
+ if(!label)return
+ actual()
+ if(!cur.teacher)cur.teacher=teacherFromAttendance52(window.state?.attendance?.config)
+ if(cur.teacher){label.textContent=cur.teacher;return}
+ if(!rosterReady||teacherLookupStarted||typeof window.server!=='function')return
+ teacherLookupStarted=true
+ const stamp=epoch
+ const cycle=cur.cycle
+ window.server('getInitialData').then(response=>{
+  if(stamp!==epoch||gen!==session()||!auth()||cur.cycle!==cycle)return
+  const teacher=teacherFromAttendance52(response?.data?.config||response?.config)
+  if(!teacher||cur.teacher)return
+  cur.teacher=teacher
+  const currentLabel=root()?.querySelector('#kc-current-teacher')
+  if(currentLabel)currentLabel.textContent=teacher
+ }).catch(()=>{})
+}
+
+function refreshCurrentRoster52(){
+ if(!auth()||gen!==session())return
+ rosterReady=true
+ const count=root()?.querySelector('#kc-current-student-count')
+ if(count)count.textContent=currentStudentCount52()
+ refreshCurrentTeacher52()
+}
+
 function panel(){
 
  actual()
 
  return `<div class="kc-grid"><article><small>● CICLO ACTUAL</small><h2>${esc(cur.cycle)} · ${esc(cur.gradeGroup||'Sin configurar')}</h2>
 
- <p>${esc(cur.school||'Escuela sin configurar')} · ${esc(cur.teacher||'Docente sin configurar')}</p>
+ <p>${esc(cur.school||'Escuela sin configurar')} · <span id="kc-current-teacher">${esc(cur.teacher||'Docente sin confirmar')}</span></p>
 
- <p>${fmt(cur.start)} – ${fmt(cur.end)}</p><b>${roster().length} activos · ${esc(cur.officialDays??'—')} días de referencia</b></article>
+ <p>${fmt(cur.start)} – ${fmt(cur.end)}</p>
+ <p>${esc(cur.shift||'Turno pendiente')} · ${esc(cur.timeZone||'Zona horaria pendiente')}</p>
+ <b><span id="kc-current-student-count">${currentStudentCount52()}</span> · ${esc(cur.officialDays??'—')} días de referencia</b>
+ <p>${rev?'Datos consultados en el servidor de ciclos.':'Datos disponibles en esta sesión. Las fechas de referencia se revisan en Configuración.'}</p>
+ ${btn('openCurrentSettings','Revisar calendario y periodos')} ${btn('openCurrentStudents','Ver lista de alumnos')}</article>
 
  <article><small>→ PRÓXIMO CICLO</small><h2>${esc(saved?.cycle||M.fresh(cur.cycle).cycle)}</h2>
 
  <p>${saved?esc(saved.status)+' · Paso '+saved.step+' de 5':rev?'Sin borrador':'Sin consulta confirmada'}</p>
 
- ${btn('start',saved?'Continuar preparación':'Preparar nuevo ciclo',true)} ${saved?btn('delete','Eliminar borrador'):''} ${btn('reload','Consultar servidor')}</article>
+ ${btn('start',(d||saved)?'Continuar preparación':'Preparar próximo ciclo',true)} ${saved?btn('delete','Eliminar borrador'):''} ${btn('reload','Consultar servidor')}</article>
 
  <article><small>↓ EXPORTACIÓN DOCENTE</small><h3>Lista y calendario</h3><p>Solo los datos visibles y el calendario de referencia. No restaura el ciclo. Cierre bloqueado.</p>
 
- ${['PDF','XLSX','JSON','ZIP'].map(k=>btn('file'+k,k)).join(' ')} ${btn('verify','Verificar ZIP parcial')}<input type="file" hidden id="kc-zip" accept=".zip"></article>
+ ${['PDF','XLSX','JSON','ZIP'].map(k=>btn('file'+k,k)).join(' ')} ${btn('verify','Verificar ZIP parcial')}${btn('backupReadiness','Comprobar libros de respaldo')} ${btn('downloadBackup','Descargar respaldo escolar (ZIP)')}<p id="kc-backup-status" role="status"></p><input type="file" hidden id="kc-zip" accept=".zip"></article>
 
  <article><small>◷ ARCHIVO HISTÓRICO</small><h3>Índice de ciclos</h3>${archives.length?archives.map(a=>`<p>${esc(a.cycle)} · ${esc(a.gradeGroup)} · Solo lectura</p>`).join(''):rev?'Sin ciclos archivados.':'Historial sin consultar.'}</article></div>`
 
@@ -1318,21 +1430,35 @@ const stepGuidance=[
  'Elige qué configuraciones quieres conservar para el próximo ciclo. Este apartado es opcional.',
  'Comprueba qué está listo, qué falta y qué decidiste dejar para después. Pulsa un apartado para ajustarlo.'
 ]
+// 19/12/2026 · Mantener el asistente dentro de su vista y conservar su borrador.
+function cyclesViewRoot(){
+ const section=document.getElementById('school-cycles')
+ const content=root()
+ if(!section||!content)return null
+ if(content.parentElement!==section)section.appendChild(content)
+ const active=section.classList.contains('active')
+ content.hidden=!active
+ if(active)content.style.removeProperty('display')
+ else content.style.setProperty('display','none','important')
+ return active?content:null
+}
+
 function draw(){
 
- const r=root()
+ const r=cyclesViewRoot()
 
  if(!r)return
 
  if(!auth()||session()!==gen){reset();return}
 
- r.innerHTML=`<fieldset class="kc" ${busy?'disabled':''}><p role="status" class="kc-note">${esc(msg|| (rev?'Borradores conectados':'Borrador de prueba · autoguardado en esta pestaña'))}</p>${!d?panel():`<article class="wizard"><div class="top"><nav>${names.map((n,i)=>btn('go'+(i+1),(i+1)+' · '+n,d.step===i+1)).join('')}</nav><div class="draftHead"><div id="avance52">${avance()}</div><span id="draftDisk" data-state="${draftState}" title="${draftState==='saved'?'Guardado en esta pestaña':draftState==='memory'?'En memoria':'Autoguardado'}" role="status" aria-label="Autoguardado">💾</span></div></div>
+ r.innerHTML=`<fieldset class="kc" ${busy?'disabled':''}><p role="status" class="kc-note">${esc(msg|| (rev?'Borradores conectados':'Borrador de prueba · autoguardado en esta pestaña'))}</p>${!d||!wizardVisible?panel():`<article class="wizard">${btn('backToCurrent','Volver al ciclo actual')} ${btn('save',rev?'Guardar borrador':'Guardar borrador en esta pestaña')}<div class="top"><nav>${names.map((n,i)=>btn('go'+(i+1),(i+1)+' · '+n,d.step===i+1)).join('')}</nav><div class="draftHead"><div id="avance52">${avance()}</div><span id="draftDisk" data-state="${draftState}" title="${draftState==='saved'?'Guardado en esta pestaña':draftState==='memory'?'En memoria':'Autoguardado'}" role="status" aria-label="Autoguardado">💾</span></div></div>
 <p class="stepGuidance" id="stepGuidance">${stepGuidance[d.step-1]}</p>
 <div class="task" aria-label="${names[d.step-1]}" aria-describedby="stepGuidance"> ${[general,calendar,group,prefs,review][d.step-1]()}</div>
 
 </article>`}</fieldset>`
 
 
+ refreshCurrentTeacher52()
  if(reading)r.querySelectorAll('input,select,textarea').forEach(field=>field.disabled=true)
  if(draftState==='memory'){const note=r.querySelector('fieldset > p');if(note)note.textContent='Borrador en memoria · se pierde al recargar'}
  queueDraft()
@@ -1471,9 +1597,9 @@ async function request(name,payload){
 
   if(read){
 
-   if(res.contract!=='K52.1'||res.activeCycle?.cycle!==cal().cycle)throw Error()
+   if(res.contract!=='K52.1'||res.activeCycle?.cycle!==(cal().cycle||cur.cycle))throw Error()
 
-   cur={...cur,...res.activeCycle};archives=res.archivedCycles||[]
+   cur={...cur,...Object.fromEntries(Object.entries(res.activeCycle).filter(([,value])=>value!=null&&value!==''))};archives=res.archivedCycles||[]
 
   }else if(res.cycle!==payload.cycle||res.revision===rev||
 
@@ -1513,9 +1639,11 @@ async function sync(){
 
 function start(){
 
- if(!auth()||busy)return false
+ if(!auth()||busy||!cyclesViewRoot())return false
 
  if(gen!==session())reset()
+ wizardVisible=true
+ if(d){draw();return true}
 
  tabCal=0;eventPage=0;releaseSource();actual();
  const base=saved?JSON.parse(JSON.stringify(saved)):M.fresh(cur.cycle);
@@ -1582,6 +1710,17 @@ function proposalVisual(c){
 }
 
 async function action(k){
+ if(k==='backToCurrent'){
+  flushDraft()
+  wizardVisible=false
+  draw()
+  return
+ }
+ if(k==='openCurrentSettings'||k==='openCurrentStudents'){
+  const view=k==='openCurrentSettings'?'settings':'students'
+  document.querySelector('.nav-item[data-view="'+view+'"]')?.click()
+  return
+ }
  if(k.startsWith('month:')){
   const next=k.slice(6)
   if(!M.analyze(d).days.some(day=>day.startsWith(next+'-')))return
@@ -1608,6 +1747,8 @@ async function action(k){
 
  if(k==='reload')return sync()
 
+ if(k==='downloadBackup')return downloadBackup92L()
+ if(k==='backupReadiness')return checkBackup92L(root().querySelector('[data-k=backupReadiness]'))
  if(k==='verify')return verificaZip()
 
  if(k.startsWith('file'))return export52(k.slice(4))
@@ -1751,7 +1892,11 @@ function mount(){
 
  function update(){
 
-  if(!sec.classList.contains('active'))return
+  if(!cyclesViewRoot()){
+   flushDraft()
+   wizardVisible=false
+   return
+  }
 
   if(!auth()||gen!==session())reset()
 
@@ -1769,7 +1914,7 @@ function mount(){
 
 }
 
-window.CarpetaSchoolCycles={reset,render:draw,startWizard:start,syncFromServer:sync,
+window.CarpetaSchoolCycles={reset,render:draw,startWizard:start,syncFromServer:sync,refreshCurrentRoster:refreshCurrentRoster52,
 
  suggestNextCycle:x=>M.fresh(x).cycle,buildBackupPackage:()=>auth()?partial52():null,
 

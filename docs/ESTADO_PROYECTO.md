@@ -32,6 +32,6 @@
 M-17 conserva la referencia histórica a v3.16. La copia auditada informa SW local v3.22, Apps Script vigente v51 y candidata v52. No se verificó el despliegue.
 
 - **9.2.K**. Pendientes de comprobación el guardado entre dispositivos, modalidades de escuela, importaciones y aceptación del asistente. Reproducir REG-002 a REG-009.
-- **9.2.L**. Exportación parcial. Faltan respaldo integral, recuperación verificada y cierre anual seguro. Revisar el simulador de LockService y separar las evidencias de cada prueba.
-- **9.2.M**. Índice docente y selector familiar parcial. Pendientes la consulta del ciclo seleccionado, la verificación del vínculo en servidor y el historial autorizado. Mantener bloqueada la consulta nueva hasta verificar permisos.
-- **9.2.N**. La implementación visual de M-18 permanece como propuesta. Evaluar los modos automático, compacto, estándar y amplio por dispositivo sin cambiar la experiencia móvil vigente.
+- **9.2.L**. **PARCIAL**. Candidato `scratch/v52_entregables/Multiciclo.gs` (SHA-256 `527d80d35aaeb3286c5e05cce9ee114038fde0507b0975ae9f99ee8e0202dbfd`, conservado localmente en `scratch/` con copia en `92L_35_hojas_PASS.zip`). La prueba en Google Sheets pasó de 32 a 35 hojas con datos ficticios (las tres hojas de Inscripciones cubren los datos administrativos seleccionados). Pendiente la cobertura del inventario completo; cierre anual real bloqueado.
+- **9.2.M**. **EN VALIDACIÓN**. Validados en Apps Script (`Multiciclo.gs` / `probarPermisos92M`) los 4 controles de acceso (`autorizada`, `sinVinculo`, `revocada`, `cicloFueraAlcance`). `KLMN_HISTORY` permanece desactivada.
+- **9.2.N**. **AVANCE APLICADO EN PORTAL FAMILIAR**. Encabezado fijo, textos ampliados y `T1/T2/T3` en `css/familias.css`, `js/vistas/familias.js` y `sw.js` (`v3.24`); matriz de 6 resoluciones `30/30` PASS.

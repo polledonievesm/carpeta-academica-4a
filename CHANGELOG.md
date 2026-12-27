@@ -5,6 +5,17 @@ Registro cronológico y acumulativo de etapas, mejoras funcionales, correcciones
 
 ---
 
+## [Bloques 9.2.L, 9.2.M y 9.2.N / 9.4 — Descarga ZIP, Permisos 9.2.M y Portal Familiar] — 27/12/2026 (`desarrollo-7b2`)
+- **9.2.L (Descarga ZIP):** Validada la descarga de `Respaldo_escolar_2026-2027.zip` en Apps Script tras admitir el marcador grupal `GRUPO_COMPLETO` en `EvalVersiones.alumnoId` (`RespaldoDescarga92L.gs`); cierre anual real mantenido bloqueado.
+- **9.2.M (Archivo histórico):** Validados en Apps Script (`Multiciclo.gs` con `probarPermisos92M`) los 4 controles de acceso (`autorizada`, `sinVinculo`, `revocada`, `cicloFueraAlcance`); `KLMN_HISTORY` permanece desactivada hasta validar con datos reales.
+- **9.2.N / 9.4 (Portal Familiar):** Encabezado del alumno fijo (`sticky`), textos y pestañas ampliados en [css/familias.css](file:///c:/Users/Polledo/Documents/GitHub/carpeta-academica-4a/css/familias.css), etiquetas `T1 / T2 / T3` en [js/vistas/familias.js](file:///c:/Users/Polledo/Documents/GitHub/carpeta-academica-4a/js/vistas/familias.js) y Service Worker actualizado a `carpeta-academica-v3.24` en [sw.js](file:///c:/Users/Polledo/Documents/GitHub/carpeta-academica-4a/sw.js).
+
+## [Bloque 9.2.L — Respaldo y restauración en Google Sheets (Parcial)] — 19/12/2026 (`desarrollo-7b2`)
+- **Candidato:** `scratch/v52_entregables/Multiciclo.gs` (conservado localmente en `scratch/`, con copia en `92L_35_hojas_PASS.zip`).
+- **SHA-256 confirmado:** `527d80d35aaeb3286c5e05cce9ee114038fde0507b0975ae9f99ee8e0202dbfd`.
+- **Evidencia:** la prueba de restauración en Google Sheets con datos ficticios pasó de 32 a **35 hojas** (`92L_35_hojas_PASS.zip`); las tres hojas de Inscripciones cubren los datos administrativos seleccionados.
+- **Estado:** **PARCIAL** — cobertura del inventario completo pendiente y cierre anual real bloqueado.
+
 ## [Integración `Ciclos_final.html` — Asistente de ciclos escolares] — 19/12/2026 (`desarrollo-7b2`)
 - **Integración:** Actualizados `css/ciclos-52.css` y `js/vistas/ciclos-escolares.js` con el asistente completo de ciclos (`Ciclos_final.html`), conexión a `window.pdfjsLib` y `window.Tesseract` (`ocr325` / `read325`) y aislamiento de borradores en `sessionStorage` por docente, escuela, ciclo y `rev`.
 - **Validación:** El docente confirmó la importación de la lista y su recuperación tras F5. En pruebas CDP locales pasaron la importación de PDF (`pdfjsLib`), el diálogo de reemplazo con imagen (`Tesseract`), la recuperación tras F5 (`target: "185"`) y el aislamiento entre docentes (`docente.b`).

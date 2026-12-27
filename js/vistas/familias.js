@@ -6147,9 +6147,9 @@ window.familyMessage = familyMessage;
             <thead>
               <tr>
                 <th scope="col">Campo formativo</th>
-                <th scope="col">Trimestre 1</th>
-                <th scope="col">Trimestre 2</th>
-                <th scope="col">Trimestre 3</th>
+                <th scope="col">T1</th>
+                <th scope="col">T2</th>
+                <th scope="col">T3</th>
                 <th scope="col">Promedio anual</th>
               </tr>
             </thead>
@@ -6319,7 +6319,7 @@ window.familyMessage = familyMessage;
               class="family-eval-trim-tab ${isSelected ? 'active' : ''} ${isPub ? 'has-report' : ''}"
               data-action="family-eval-select-trimester"
               data-trimester="${t}">
-              <span class="family-eval-trim-tab-title">Trimestre ${t}</span>
+              <span class="family-eval-trim-tab-title">T${t}</span>
               <span class="family-eval-trim-tab-meta">
                 <span class="family-eval-trim-dot is-${escapeHtml(pStatus)}" aria-hidden="true"></span>
                 <span>${escapeHtml(isPub ? 'Disponible' : pLabel)}</span>
