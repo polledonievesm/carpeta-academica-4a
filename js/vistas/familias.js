@@ -2253,7 +2253,15 @@ window.familyMessage = familyMessage;
       const portal = $('#familyPortal');
       const main = portal?.querySelector('.family-main');
       if (portal && main) {
-        portal.insertBefore(studentNavTopBar, main);
+        const header = portal.querySelector('.family-header');
+        if (header) {
+          const headerStack = document.createElement('div');
+          headerStack.className = 'family-header-stack';
+          portal.insertBefore(headerStack, header);
+          headerStack.append(header, studentNavTopBar);
+        } else {
+          portal.insertBefore(studentNavTopBar, main);
+        }
       }
     }
 
@@ -2728,6 +2736,7 @@ window.familyMessage = familyMessage;
       return '';
     }
 
+    const canBrowseWeeks = viewId === 'familyTasks';
     const periods = getSchoolPeriods();
     const totalPeriods = periods.length;
     const curPeriod = getPeriodForDate(familyCurrentDate);
@@ -2748,10 +2757,10 @@ window.familyMessage = familyMessage;
     return `
       <div class="family-period-selector-row">
         <div class="family-period-selector-left">
-          <button type="button" class="family-btn-toggle-period" data-action="family-toggle-period-panel" aria-expanded="${familyPeriodPanelOpen}">
+          ${canBrowseWeeks ? `<button type="button" class="family-btn-toggle-period" data-action="family-toggle-period-panel" aria-expanded="${familyPeriodPanelOpen}">
             ${familySvg(familyPeriodPanelOpen ? 'chevronDown' : 'chevronRight', 16)}
             <span>Consultar otro periodo</span>
-          </button>
+          </button>` : ''}
           <span class="family-period-active-label">${escapeHtml(activeLabel)}</span>
         </div>
         ${discreetTrimesterBadgeHtml}
@@ -2759,7 +2768,7 @@ window.familyMessage = familyMessage;
 
       <div id="familyPeriodLiveRegion" role="status" aria-live="polite" style="position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0,0,0,0);"></div>
 
-      ${familyPeriodPanelOpen ? `
+      ${canBrowseWeeks && familyPeriodPanelOpen ? `
         <div class="family-period-panel" role="region" aria-label="Navegador de semanas">
           <div class="family-week-nav-card ${curPeriod.isPartial ? 'partial-period' : ''}">
             <button type="button"
@@ -3081,8 +3090,8 @@ window.familyMessage = familyMessage;
     // ESTADO REAL DE CARGA O ERROR DE SEMANA (NUNCA CONFUNDIR CARGA CON AUSENCIA DE REGISTROS — ETAPA 8.4.E)
     if (isWeekLoading && !hasDayRecords) {
       host.innerHTML = `
-        ${periodHtml}
         ${dateBarHtml}
+        ${periodHtml}
         <h2 class="family-summary-main-heading">${escapeHtml(headingText)}</h2>
         <div class="family-inline-status-banner is-loading" role="status" aria-live="polite">
           <span class="family-inline-spinner" aria-hidden="true"></span>
@@ -3097,8 +3106,8 @@ window.familyMessage = familyMessage;
 
     if (weekErrorMsg && !hasDayRecords) {
       host.innerHTML = `
-        ${periodHtml}
         ${dateBarHtml}
+        ${periodHtml}
         <h2 class="family-summary-main-heading">${escapeHtml(headingText)}</h2>
         <div class="family-inline-status-banner is-error" role="alert">
           ${familySvg('alertCircle', 20)}
@@ -3157,8 +3166,8 @@ window.familyMessage = familyMessage;
       }
 
       host.innerHTML = `
-        ${periodHtml}
         ${dateBarHtml}
+        ${periodHtml}
 
         <h2 class="family-summary-main-heading">${escapeHtml(headingText)}</h2>
 
@@ -3320,8 +3329,8 @@ window.familyMessage = familyMessage;
     ` : '';
 
     host.innerHTML = `
-      ${periodHtml}
       ${dateBarHtml}
+      ${periodHtml}
       ${overviewRefreshBannerHtml}
 
       <h2 class="family-summary-main-heading">${escapeHtml(headingText)}</h2>
@@ -3515,6 +3524,15 @@ window.familyMessage = familyMessage;
    *   - 06/12/2026 (Modificación funcional — Etapa 8.4.F): Calendario 5 días en 1 fila permanente,
    *     filtro único desplegable (<select>) y tarjetas reorganizadas de mayor legibilidad.
    */
+  function filterAndSortModernTasks(classifiedScoped, filterKey) {
+    const out = classifiedScoped.filter(x => filterKey === 'all' || x.cls.key === filterKey);
+    if (filterKey === 'all') {
+      const isPending = (k) => k === 'pendiente' || k === 'no_entregada';
+      out.sort((a, b) => (isPending(a.cls.key) ? 0 : 1) - (isPending(b.cls.key) ? 0 : 1));
+    }
+    return out;
+  }
+
   function renderModernTasks() {
     const host = $('#familyTasks');
     if (!host || !familyPortalData) return;
@@ -3537,10 +3555,7 @@ window.familyMessage = familyMessage;
     const completedCount = classifiedScoped.filter(x => x.cls.isDelivered).length;
     const progressPct = totalCount ? Math.round((completedCount / totalCount) * 100) : 0;
 
-    const filteredItems = classifiedScoped.filter(x => {
-      if (familyTasksFilter === 'all') return true;
-      return x.cls.key === familyTasksFilter;
-    });
+    const filteredItems = filterAndSortModernTasks(classifiedScoped, familyTasksFilter);
 
     const curMonIso = curPeriod?.startMondayIso || '';
     const isWeekLoading = Boolean(curMonIso && familyRuntime.academic.loadingWeeks.has(curMonIso));
@@ -3762,7 +3777,7 @@ window.familyMessage = familyMessage;
       ? allTasks.filter(t => t.date === familyCurrentDate)
       : allTasks.filter(t => t.date >= curPeriod.startMondayIso && t.date <= curPeriod.endFridayIso);
     const classifiedScoped = scopedTasks.map(t => ({ task: t, cls: classifyFamilyTaskStatus(t.status) }));
-    const filteredItems = classifiedScoped.filter(x => familyTasksFilter === 'all' || x.cls.key === familyTasksFilter);
+    const filteredItems = filterAndSortModernTasks(classifiedScoped, familyTasksFilter);
 
     const isDayRegisteredInSchool = reportAttendance.some(r => r && r.date === familyCurrentDate && r.status !== 'I');
     const dayEmptyMessage = isDayRegisteredInSchool
@@ -4226,6 +4241,8 @@ window.familyMessage = familyMessage;
       }
     ];
 
+    const orderedProfileIds = [0, 3, 5, 1, 2, 4];
+    sections.sort((a, b) => orderedProfileIds.indexOf(a.id) - orderedProfileIds.indexOf(b.id));
     const activeSec = sections.find(s => s.id === familyProfileActiveSection) || sections[0];
     const activeStatusBadge = getSectionStatusBadge(activeSec);
     const isEditing = (familyProfileEditingSection === activeSec.id);
@@ -4430,7 +4447,7 @@ window.familyMessage = familyMessage;
     const accountSections = [
       {
         id: 0,
-        title: 'Acceso a la cuenta',
+        title: 'Acceso',
         badgeText: 'Cuenta activa',
         badgeClass: 'complete',
         iconKey: 'user',
@@ -4445,7 +4462,7 @@ window.familyMessage = familyMessage;
       },
       {
         id: 1,
-        title: 'Medios de recuperación',
+        title: 'Recuperación',
         badgeText: (account.email || account.phone || tutor.tutorTelefono) ? 'Verificado' : 'Pendiente',
         badgeClass: (account.email || account.phone || tutor.tutorTelefono) ? 'complete' : 'incomplete',
         iconKey: 'phone',
@@ -4460,7 +4477,7 @@ window.familyMessage = familyMessage;
       },
       {
         id: 2,
-        title: 'Seguridad y contraseña',
+        title: 'Contraseña',
         badgeText: 'Protegida',
         badgeClass: 'complete',
         iconKey: 'shieldCheck',
@@ -4478,7 +4495,7 @@ window.familyMessage = familyMessage;
 
     host.innerHTML = `
       <div class="family-section-title-wrap">
-        <h2 class="family-section-main-title">Mi Cuenta y Seguridad</h2>
+        <h2 class="family-section-main-title">Cuenta</h2>
         <p class="family-section-subtitle">Gestión de acceso, medios de recuperación y credenciales del portal.</p>
       </div>
 
@@ -5074,13 +5091,6 @@ window.familyMessage = familyMessage;
       }
       view.classList.toggle('active', view.id === id);
     });
-
-    // Ocultar Consultar otro periodo fuera de Tareas
-    const otherPeriods = $('.family-other-periods');
-    if (otherPeriods) {
-      const allowed = (id === 'familyTasks');
-      otherPeriods.style.display = allowed ? 'block' : 'none';
-    }
 
     // Actualizar URL y entrada de historial
     syncUrlAndHistory(id, familyCurrentDate, pushHistory);
@@ -6299,8 +6309,10 @@ window.familyMessage = familyMessage;
     const publishedCount = Number(data.annualComparison?.publishedTrimestersCount || [1, 2, 3].filter(t => data.trimesters?.[t]?.published).length);
     const isSyntheticMode = Boolean(data.esCuentaTecnica || report?.esSintetico || window.__familyDemoActive);
 
-    const priorPublishedNotice = [1, 2, 3]
-      .filter(t => t !== activeT && data.trimesters?.[t]?.published)
+    const latestPriorPublished = [1, 2, 3]
+      .filter(t => t < activeT && data.trimesters?.[t]?.published)
+      .slice(-1);
+    const priorPublishedNotice = latestPriorPublished
       .map(t => `<button type="button" class="family-eval-quick-pill" data-action="family-eval-select-trimester" data-trimester="${t}">Consultar Trimestre ${t} disponible</button>`)
       .join('');
 

@@ -5,7 +5,7 @@ const CACHE_PREFIX = 'carpeta-academica-';
 // 13/12/2026 · REG-001 · Renovar recursos de la vista docente corregida.
 // 14/12/2026 · Renovar calendario, diagnóstico y vistas docentes.
 // KLMN23 · 15/12/2026 · Recursos de gestión anual
-const CACHE_NAME = 'carpeta-academica-v3.27';
+const CACHE_NAME = 'carpeta-academica-v3.28';
 const STATIC_ASSETS = [
   './',
   './index.html',
