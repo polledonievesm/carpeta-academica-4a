@@ -5943,3 +5943,49 @@
 
 
 
+
+/* 27/12/2026 · 9.2.N / 9.4 · Mejoras de legibilidad móvil y encabezado fijo del alumno en Portal Familiar */
+@media (max-width: 900px) {
+  .family-student-head {
+    position: sticky;
+    top: 0;
+    z-index: 12;
+  }
+  .family-tabs {
+    position: sticky;
+    top: 72px;
+    z-index: 11;
+  }
+  .family-eval-subtabs button,
+  .family-eval-tabs button,
+  .family-tabs button {
+    min-height: 44px;
+    font-size: 14px;
+    padding: 10px 12px;
+  }
+  .family-grade-card > p,
+  .family-grade-line {
+    font-size: 14px;
+  }
+}
+
+/* 27/12/2026 · 9.2.N / 9.4 · Legibilidad de pestañas y cuadros en PC y móvil */
+.family-eval-trim-tab-title,
+.family-eval-subtabs button,
+.family-eval-subtab,
+.family-eval-tabs button {
+  font-size: 15px !important;
+  min-height: 44px;
+  padding: 10px 14px;
+}
+.family-grade-card > p,
+.family-grade-line {
+  font-size: 14px;
+}
+
+/* 27/12/2026 · Evitar que overflow-x: hidden rompa position: sticky en móvil */
+@media (max-width: 900px) {
+  html, body, .family-portal, .family-main, .family-mode {
+    overflow-x: clip !important;
+  }
+}

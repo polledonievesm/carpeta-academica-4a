@@ -1597,7 +1597,34 @@ function familyNumber(value){return value==null||!Number.isFinite(Number(value))
 function familyStatusClass(grade){return grade==null?'neutral':grade>=9?'success':grade>=8?'warning':'danger'}
 function familyFieldIcon(name){return name==='Lenguajes'?'▤':name.includes('Científico')?'✚':name.startsWith('Ética')?'◎':'★'}
 function familyConductFace(score){return score==null?{face:'—',label:'Sin registros'}:score>=9?{face:'😊',label:'Muy buena'}:score>=7?{face:'😐',label:'Adecuada'}:{face:'☹',label:'Requiere apoyo'}}
-function renderFamilyPortal(){const data=familyPortalData;if(!data)return;$('#familyProfileStudent').textContent=data.student.name;$('#familyStudentMeta').textContent=[data.school.group,data.school.cycle].filter(Boolean).join(' · ');$('#familySchoolName').textContent=data.school.name||'Portal familiar';if(data.profile)$('#familyProfileForm').innerHTML=directoryFieldsHtml(data,true);else $('#familyProfileForm').innerHTML='<p class="muted">Abre esta pestaña para cargar los datos familiares.</p>';renderFamilyAccount();$('#familyTrimester').value=String(data.academic.trimester||1);toggleFamilyPeriodControls();renderFamilyAcademic();
+/** KLMN23 · 15/12/2026 · Vista separada de notas históricas. Conserva la semana vigente. */
+function renderFamilyCycleSelector(data){
+ document.getElementById('kc-history')?.remove()
+ const host=document.getElementById('familyCycleSelectorHost')||document.getElementById('familyProfileStudent')?.parentElement
+ if(!host||!data?.availableCycles?.length||!familySessionToken)return
+ const token=familySessionToken,box=document.createElement('section')
+ box.id='kc-history'
+ box.innerHTML='<label>Historial publicado <select class="input" id="familyCycleSelector"><option value="">Elegir ciclo</option></select></label><label>Trimestre <select class="input"><option>1</option><option>2</option><option>3</option></select></label><div role="status"></div>'
+ const [cycle,term]=box.querySelectorAll('select'),result=box.querySelector('[role=status]')
+ for(const x of data.availableCycles)if(/^\d{4}-\d{4}$/.test(x.cycle))cycle.add(new Option(x.cycle,x.cycle))
+ if(cycle.length<2)return
+ host.appendChild(box)
+ let seq=0
+ cycle.onchange=term.onchange=async()=>{
+  const n=++seq
+  result.textContent=''
+  if(!cycle.value||token!==familySessionToken)return
+  result.textContent='Consultando historial…'
+  try{
+   const response=await familyServer('getFamilyAvailableCycles',{cycle:cycle.value,trimester:Number(term.value)})
+   if(n!==seq||!box.isConnected||token!==familySessionToken)return
+   result.textContent=response.grades.length?'Solo lectura · '+cycle.value+' · T'+term.value:'Sin calificaciones disponibles.'
+   for(const g of response.grades){const line=document.createElement('p');line.textContent=g.field+' · '+g.grade;result.appendChild(line)}
+  }catch{if(n===seq&&token===familySessionToken)result.textContent='Historial no disponible.'}
+ }
+}
+
+function renderFamilyPortal(){const data=familyPortalData;if(!data)return;renderFamilyCycleSelector(data);$('#familyProfileStudent').textContent=data.student.name;$('#familyStudentMeta').textContent=[data.school.group,data.school.cycle].filter(Boolean).join(' · ');$('#familySchoolName').textContent=data.school.name||'Portal familiar';if(data.profile)$('#familyProfileForm').innerHTML=directoryFieldsHtml(data,true);else $('#familyProfileForm').innerHTML='<p class="muted">Abre esta pestaña para cargar los datos familiares.</p>';renderFamilyAccount();$('#familyTrimester').value=String(data.academic.trimester||1);toggleFamilyPeriodControls();renderFamilyAcademic();
   checkAndNotifyIncompleteFamilyProfile();}
 function renderFamilyAcademic(){const academic=familyPortalData?.academic;if(!academic)return;const fields=academic.fields||[],summary=academic.taskSummary||{},periodLabel=academic.periodLabel||('Trimestre '+(academic.trimester||1));const grades=fields.map(field=>field.grade).filter(value=>value!=null),average=grades.length?grades.reduce((a,b)=>a+Number(b),0)/grades.length:null;const attendance=fields.map(field=>field.scores?.Asistencia).filter(value=>value!=null),attendanceScore=attendance.length?attendance.reduce((a,b)=>a+Number(b),0)/attendance.length:null;const conducts=fields.map(field=>field.scores?.Conducta).filter(value=>value!=null),conductScore=conducts.length?conducts.reduce((a,b)=>a+Number(b),0)/conducts.length:null,conduct=familyConductFace(conductScore);$('#familyUpdatedAt').textContent='Actualizado: '+formatCancunDateTime(academic.updatedAt,{dateStyle:'medium',timeStyle:'short'});$('#familyOverview').innerHTML=`<p class="family-period-label">${escapeHtml(periodLabel)}</p><div class="family-overview-grid"><article class="family-metric"><span>Tareas realizadas</span><strong>${summary.completed||0} de ${summary.total||0}</strong><div class="family-progress"><i style="width:${Math.min(summary.percentage||0,100)}%"></i></div><small>${summary.percentage||0}% de cumplimiento</small></article><article class="family-metric"><span>Promedio provisional</span><strong>${familyNumber(average)}</strong><small>Promedio de los 4 campos formativos</small></article><article class="family-metric"><span>Asistencia registrada</span><strong>${familyNumber(attendanceScore)}</strong><small>Componente actual de asistencia</small></article><article class="family-metric"><span>Conducta</span><strong>${conduct.face} ${conduct.label}</strong><small>${familyNumber(conductScore)} de 10</small></article></div><article class="family-info-note"><b>Información en proceso.</b> Los resultados cambian cuando el maestro agrega tareas, asistencias, participación, conducta o examen.</article><div class="family-field-preview">${fields.map(field=>`<article><span>${familyFieldIcon(field.name)}</span><div><h3>${escapeHtml(field.name)}</h3><p>${field.completed} de ${field.total} tareas · Calificación ${familyNumber(field.grade)}</p>${field.sources?.length>1?`<small>Matemático ${familyNumber(field.sources[0].grade)} · Científico ${familyNumber(field.sources[1].grade)}</small>`:''}</div></article>`).join('')}</div>`;$('#familyTasks').innerHTML=`<div class="family-page-title"><div><p class="eyebrow">${escapeHtml(periodLabel)}</p><h2>Tareas</h2></div><strong>${summary.completed||0} de ${summary.total||0}</strong></div><p class="muted">Se muestran tareas entregadas, incompletas, no entregadas y pendientes de evaluar. Matemático y Científico se reúnen en Saberes y Pensamiento Científico.</p><div class="family-task-fields">${fields.map((field,index)=>familyTaskFieldHtml(field,index)).join('')}</div>`;$('#familyGrades').innerHTML=familyGradesHtml(fields)}
 function familyTaskFieldHtml(field,index){const percentage=field.total?Math.round(field.completed*1000/field.total)/10:0;const sourceDetail=field.sources?.length>1?`<div class="family-source-pills">${field.sources.map(source=>`<span>${escapeHtml(source.name.replace('Saberes y Pensamiento ',''))}: ${source.completed}/${source.total}</span>`).join('')}</div>`:'';const pending=field.pending||[];return `<article class="family-task-card"><div class="family-task-head"><div class="family-field-icon">${familyFieldIcon(field.name)}</div><div><h3>${escapeHtml(field.name)}</h3><p><b>${field.completed} de ${field.total}</b> tareas realizadas · ${pending.length} pendientes</p></div></div><div class="family-progress"><i style="width:${percentage}%"></i></div>${sourceDetail}<button class="btn small" data-action="toggle-family-pending" data-index="${index}">${pending.length?'Ver pendientes':'Sin tareas pendientes'}</button><div id="familyPending${index}" class="family-pending-list hidden-control">${pending.length?pending.map(task=>`<div><span class="family-pending-state">${escapeHtml(task.status)}</span><h4>${escapeHtml(task.name)}</h4><p>${escapeHtml(formatDateShort(task.date))}${task.start?' · '+escapeHtml(formatTime(task.start)):''} · ${escapeHtml(task.source)}</p><small>${escapeHtml(task.project||'Sin proyecto')}</small></div>`).join(''):'<p>El alumno no tiene tareas pendientes en este campo.</p>'}</div></article>`}
@@ -1722,6 +1749,7 @@ function seedFamilyAcademicWeeksCache(academicObj, explicitMonIso = '') {
  * HISTORIAL: 06/12/2026 — Creación inicial (Etapa 8.4.E).
  */
 function resetFamilySessionRuntime() {
+  document.getElementById('kc-history')?.remove();
   familyProfileLoading = false;
   familyProfileLoadError = null;
   familyRuntime.profile.reqSeq += 1;
@@ -6119,9 +6147,9 @@ window.familyMessage = familyMessage;
             <thead>
               <tr>
                 <th scope="col">Campo formativo</th>
-                <th scope="col">Trimestre 1</th>
-                <th scope="col">Trimestre 2</th>
-                <th scope="col">Trimestre 3</th>
+                <th scope="col">T1</th>
+                <th scope="col">T2</th>
+                <th scope="col">T3</th>
                 <th scope="col">Promedio anual</th>
               </tr>
             </thead>
@@ -6291,7 +6319,7 @@ window.familyMessage = familyMessage;
               class="family-eval-trim-tab ${isSelected ? 'active' : ''} ${isPub ? 'has-report' : ''}"
               data-action="family-eval-select-trimester"
               data-trimester="${t}">
-              <span class="family-eval-trim-tab-title">Trimestre ${t}</span>
+              <span class="family-eval-trim-tab-title">T${t}</span>
               <span class="family-eval-trim-tab-meta">
                 <span class="family-eval-trim-dot is-${escapeHtml(pStatus)}" aria-hidden="true"></span>
                 <span>${escapeHtml(isPub ? 'Disponible' : pLabel)}</span>
