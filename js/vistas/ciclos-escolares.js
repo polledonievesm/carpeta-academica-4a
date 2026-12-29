@@ -157,9 +157,9 @@ function mcModel52_(){
 
     ensure(new Set(d.selectedStudentIds).size===d.selectedStudentIds.length)
 
-    if(!['mixed','all'].includes(d.studentMode))ensure(!d.selectedStudentIds.length)
+    if(!['mixed','all','later'].includes(d.studentMode))ensure(!d.selectedStudentIds.length)
 
-    if(!['new','mixed'].includes(d.studentMode))ensure(!d.newNames.length)
+    if(!['new','mixed','later'].includes(d.studentMode))ensure(!d.newNames.length)
 
     for(const k of options)d.keepConfig[k]=raw.keepConfig?.[k]===true
 
@@ -201,13 +201,13 @@ function mcRoster52(current, students, d) {
     }
   }
 
-  if(d.studentMode==='later') return [];
-
   const active=students.filter(s=>s&&s.activo!==false);
 
   const index=new Map(active.map(s=>[String(s.id),s]));
 
-  const ids=d.selectedStudentIds;
+  const ids=Array.isArray(d.selectedStudentIds)?d.selectedStudentIds:[];
+
+  
 
   if(active.some(s=>s.id==null||!String(s.id).trim())||index.size!==active.length||
 
@@ -215,7 +215,7 @@ function mcRoster52(current, students, d) {
 
     !['new','mixed','all','later'].includes(d.studentMode)||
 
-    (d.studentMode==='new'?ids.length!==0:!ids.length)||
+    (d.studentMode==='new'?ids.length!==0:d.studentMode==='later'?false:!ids.length)||
 
     (d.studentMode==='all'&&ids.length!==active.length)) throw Error('Revisa los alumnos seleccionados.');
 
@@ -541,12 +541,169 @@ function refreshCount(manual=false){
 
 
 let cur,d,saved,rev,busy,msg,archives,month,dirty,gen,epoch=0,event,editing,ready,wizardVisible=false,rosterReady=false,teacherLookupStarted=false
+let confirmedNoActive=false
+/** Fase 2 · Consulta del ZIP histórico dentro de la vista docente habitual.
+ * Los datos son memoria de la sesión; no usan localStorage ni el padrón activo.
+ * La tabla se construye con textContent, nunca con HTML devuelto por el servidor.
+ */
+let archivedDialog=null
+function closeArchive52(){
+ const dialog=archivedDialog
+ archivedDialog=null
+ if(dialog){dialog.__dispose?.();if(dialog.open)dialog.close();dialog.remove()}
+}
+async function archiveRpc52(payload){
+ const r=await window.server('getArchivedCycleData',payload)
+ const data=r?.data?.ok===true?r.data:r
+ if(!data||data.ok!==true||data.readOnly!==true||data.contract!=='K52.ARCHIVE.2'||
+    data.cycle!==payload.cycle||data.mode!==(payload.mode||'summary'))
+  throw Error('El servidor no confirmó una consulta histórica válida.')
+ return data
+}
+function openArchived52(record){
+ if(!auth()||session()!==gen||!record||!/^20\d{2}-20\d{2}$/.test(String(record.cycle)))return
+ closeArchive52()
+ const stamp=epoch, token=gen, oldFocus=document.activeElement
+ const dialog=document.createElement('dialog')
+ archivedDialog=dialog
+ dialog.className='kc-history-dialog'
+ dialog.setAttribute('aria-labelledby','kc-history-title')
+ dialog.innerHTML=`<style>
+.kc-history-dialog{box-sizing:border-box;width:min(1120px,95vw);max-width:none;max-height:92vh;overflow:auto;border:1px solid #d3e0e5;border-radius:18px;padding:0;background:#fff;color:#14334b;font-family:inherit;box-shadow:0 24px 80px #0b27435c}
+.kc-history-dialog::backdrop{background:#09293f9c}
+.kc-history-dialog *{box-sizing:border-box}
+.kc-history-dialog .kh-top{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;background:#123c5b;color:#fff;padding:22px 26px}
+.kc-history-dialog .kh-top h2{font-size:clamp(20px,3vw,27px);margin:4px 0;color:#fff;line-height:1.25}
+.kc-history-dialog .kh-top p{font-size:13px;margin:0;color:#d4e6eb}
+.kc-history-dialog .kh-body{padding:20px 26px 24px;display:grid;gap:16px}
+.kc-history-dialog .kh-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.kc-history-dialog .kh-metrics div{border:1px solid #d8e7e9;background:#f5faf9;padding:12px;border-radius:12px;display:grid;gap:4px}
+.kc-history-dialog .kh-metrics small{font-size:12px;color:#34576c}
+.kc-history-dialog .kh-metrics strong{font-size:24px;font-weight:750;color:#096d75}
+.kc-history-dialog .kh-tools{display:flex;align-items:end;gap:8px;flex-wrap:wrap}
+.kc-history-dialog label{font-size:12px;color:#34576c;font-weight:650;display:grid;gap:5px;flex:1;min-width:155px}
+.kc-history-dialog button,.kc-history-dialog input,.kc-history-dialog select{font:inherit;font-size:14px;border:1px solid #bed0d7;border-radius:8px;min-height:40px;padding:8px 12px;background:#fff;color:#123c5b}
+.kc-history-dialog button{white-space:nowrap;cursor:pointer;font-weight:650}
+.kc-history-dialog button:disabled{opacity:.45;cursor:default}
+.kc-history-dialog button.kh-primary{background:#087f85;color:#fff;border-color:#087f85}
+.kc-history-dialog button:focus-visible,.kc-history-dialog input:focus-visible,.kc-history-dialog select:focus-visible{outline:3px solid #e3b530;outline-offset:2px}
+.kc-history-dialog .kh-state{font-size:13px;color:#34576c;min-height:20px;margin:0}
+.kc-history-dialog .kh-state[data-error=true]{color:#a22b38}
+.kc-history-dialog .kh-scroll{border:1px solid #d7e3e7;border-radius:10px;overflow:auto;max-height:48vh}
+.kc-history-dialog table{border-collapse:collapse;width:100%;font-size:13px;text-align:left}
+.kc-history-dialog th,.kc-history-dialog td{padding:10px 12px;border-bottom:1px solid #e0eaed;vertical-align:top;max-width:400px;overflow-wrap:anywhere;min-width:90px}
+.kc-history-dialog th{position:sticky;top:0;background:#e8f1f3;color:#193e56;z-index:1}
+.kc-history-dialog tr:nth-child(even) td{background:#f8fbfc}
+.kc-history-dialog .kh-foot{display:flex;align-items:center;gap:8px;justify-content:space-between;flex-wrap:wrap;font-size:13px;color:#34576c}
+.kc-history-dialog .kh-pages{display:flex;align-items:center;gap:8px}
+.kc-history-dialog .kh-empty{padding:28px;text-align:center;color:#34576c;margin:0}
+@media(max-width:620px){.kc-history-dialog .kh-top,.kc-history-dialog .kh-body{padding:14px}.kc-history-dialog .kh-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.kc-history-dialog .kh-tools label{min-width:100%;width:100%}.kc-history-dialog .kh-tools button{flex:1}.kc-history-dialog .kh-foot{justify-content:center}.kc-history-dialog .kh-scroll{max-height:40vh}}
+</style><div class="kh-top"><div><p>Gestión de ciclos escolares · Solo lectura</p><h2 id="kc-history-title"></h2><p id="kh-meta"></p></div><button type="button" id="kh-close" aria-label="Cerrar archivo">Cerrar ×</button></div>
+<div class="kh-body"><div class="kh-metrics" aria-label="Resumen del archivo"></div>
+<div class="kh-tools"><label>Información archivada<select id="kh-table" disabled></select></label><label>Buscar registro<input id="kh-search" type="search" maxlength="80" placeholder="Escribe para buscar" disabled></label><button type="button" id="kh-go" disabled>Buscar</button><button type="button" class="kh-primary" id="kh-download" disabled>Descargar ZIP original</button></div>
+<p class="kh-state" id="kh-state" role="status" aria-live="polite">Verificando respaldo…</p>
+<div class="kh-scroll" tabindex="0" aria-label="Registros archivados"><table hidden><thead></thead><tbody></tbody></table><p class="kh-empty">Consultando el archivo histórico.</p></div>
+<div class="kh-foot"><span id="kh-count"></span><div class="kh-pages"><button type="button" id="kh-prev" disabled>Anterior</button><span id="kh-page">—</span><button type="button" id="kh-next" disabled>Siguiente</button></div></div></div>`
+ const q=s=>dialog.querySelector(s)
+ const table=q('#kh-table'), search=q('#kh-search'), go=q('#kh-go'), download=q('#kh-download'), prev=q('#kh-prev'), next=q('#kh-next')
+ let catalog=[],page=1,pages=1,query='',currentKey='',seq=0,downloading=false,loading=false,disposed=false,sessionTimer=null
+ const valid=()=>!disposed&&archivedDialog===dialog&&dialog.isConnected&&stamp===epoch&&token===gen&&auth()&&session()===token&&Boolean(document.getElementById('school-cycles')?.classList.contains('active'))
+ const status=(message,error=false)=>{q('#kh-state').textContent=message;q('#kh-state').dataset.error=String(error)}
+ const setControls=()=>{table.disabled=!catalog.length;search.disabled=!catalog.length;go.disabled=!catalog.length||loading;download.disabled=!catalog.length||downloading;prev.disabled=loading||page<=1;next.disabled=loading||!currentKey||page>=pages}
+ const truncateTable=()=>{q('thead').replaceChildren();q('tbody').replaceChildren();q('table').hidden=true;q('.kh-empty').hidden=false;q('.kh-empty').textContent='Consultando registros…';q('#kh-count').textContent='';q('#kh-page').textContent='—'}
+ function renderTable(data){
+  if(!Array.isArray(data.columns)||!data.columns.every(c=>typeof c==='string')||!Array.isArray(data.rows)||
+      data.rows.length>50||data.rows.some(r=>!Array.isArray(r)||r.length!==data.columns.length)||
+      !Number.isInteger(data.page)||!Number.isInteger(data.pages)||data.page<1||data.pages<data.page||
+      !Number.isInteger(data.filteredTotal)||!Number.isInteger(data.total)||data.filteredTotal<0||data.total<data.filteredTotal)
+   throw Error('Tabla histórica inválida.')
+  const head=document.createElement('tr')
+  for(const c of data.columns){const th=document.createElement('th');th.scope='col';th.textContent=c;head.append(th)}
+  q('thead').replaceChildren(head)
+  const body=document.createDocumentFragment()
+  for(const row of data.rows){
+   const tr=document.createElement('tr')
+   for(const value of row){const td=document.createElement('td');td.textContent=value==null?'':typeof value==='boolean'?(value?'Sí':'No'):String(value);tr.append(td)}
+   body.append(tr)
+  }
+  q('tbody').replaceChildren(body)
+  q('table').hidden=!data.rows.length;q('.kh-empty').hidden=!!data.rows.length
+  if(!data.rows.length)q('.kh-empty').textContent=data.total?'No hay registros que coincidan con tu búsqueda.':'Esta tabla no tiene registros archivados.'
+  page=data.page;pages=data.pages
+  q('#kh-count').textContent=data.filteredTotal+' de '+data.total+' registros'
+  q('#kh-page').textContent='Página '+page+' de '+pages
+  status(data.name+' · Respaldo verificado')
+ }
+ async function load(pageNum=1){
+  if(!valid()||!catalog.some(t=>t.key===table.value))return
+  const serial=++seq,key=table.value
+  loading=true;currentKey=key;truncateTable();status('Consultando registros…');setControls()
+  try{
+   const data=await archiveRpc52({cycle:record.cycle,mode:'table',table:key,page:pageNum,limit:25,search:query})
+   if(!valid()||serial!==seq||table.value!==key)return
+   if(data.table!==key)throw Error('La tabla recibida no coincide.')
+   renderTable(data)
+  }catch(e){
+   if(valid()&&serial===seq){truncateTable();q('.kh-empty').textContent='No se pudo consultar la tabla.';status('La consulta no se confirmó. Intenta nuevamente.',true);page=pages=1;currentKey=''}
+  }finally{if(valid()&&serial===seq){loading=false;setControls()}}
+ }
+ async function initial(){
+  try{
+   const data=await archiveRpc52({cycle:record.cycle,mode:'summary'})
+   if(!valid())return
+   if(!data.archive||data.archive.cycle!==record.cycle||data.archive.status!=='Archivado'||!data.coverage||!Array.isArray(data.tables)||
+      !data.tables.length||data.tables.some(t=>typeof t.key!=='string'||typeof t.name!=='string'||typeof t.category!=='string'||!Number.isInteger(t.total)||t.total<0))
+     throw Error('Índice de archivo incompatible.')
+   catalog=data.tables
+   q('#kh-meta').textContent=[data.archive.school,data.archive.gradeGroup,data.archive.closedAt?'Cierre: '+String(data.archive.closedAt).slice(0,10):''].filter(Boolean).join(' · ')
+   const metrics=[['Alumnos',catalog.find(t=>t.key==='academic:Alumnos')?.total??'—'],['Registros de asistencia',catalog.find(t=>t.key==='academic:Registro')?.total??'—'],['Hojas del respaldo',data.coverage.academic+data.coverage.payments],['Fotos en el ZIP',data.coverage.photos]]
+   const boxes=metrics.map(([label,value])=>{const box=document.createElement('div');const a=document.createElement('small'),b=document.createElement('strong');a.textContent=label;b.textContent=String(value);box.append(a,b);return box})
+   q('.kh-metrics').replaceChildren(...boxes)
+   const groups=new Map()
+   for(const item of catalog){if(!groups.has(item.category)){const g=document.createElement('optgroup');g.label=item.category;table.append(g);groups.set(item.category,g)}const o=document.createElement('option');o.value=item.key;o.textContent=item.name+' ('+item.total+')';groups.get(item.category).append(o)}
+   table.value=catalog.some(t=>t.key==='academic:Alumnos')?'academic:Alumnos':catalog[0].key
+   setControls();await load()
+  }catch(e){if(valid()){status('No se pudo verificar el archivo histórico. Cierra y vuelve a consultar.',true);q('.kh-empty').textContent='Archivo no disponible.'}}
+ }
+ async function saveZip(){
+  if(!valid()||downloading)return
+  if(!window.confirm('Este ZIP contiene información escolar privada. ¿Deseas descargar una copia?'))return
+  downloading=true;setControls();status('Preparando ZIP original…')
+  try{
+   const data=await archiveRpc52({cycle:record.cycle,mode:'download'})
+   if(!valid())return
+   if(data.name!=='Respaldo_escolar_'+record.cycle+'.zip'||!Number.isInteger(data.bytes)||data.bytes<4||data.bytes>6291456||typeof data.base64!=='string'||data.base64.length>8388608)throw Error('ZIP inválido.')
+   const bytes=Uint8Array.from(atob(data.base64),c=>c.charCodeAt(0))
+   if(bytes.length!==data.bytes||bytes[0]!==80||bytes[1]!==75||bytes[2]!==3||bytes[3]!==4)throw Error('ZIP inválido.')
+   if(!valid())return
+   const url=URL.createObjectURL(new Blob([bytes],{type:'application/zip'})),link=document.createElement('a')
+   link.href=url;link.download=data.name;document.body.append(link);link.click();link.remove()
+   setTimeout(()=>URL.revokeObjectURL(url),10000)
+   status('ZIP original descargado. Consérvalo en un lugar privado.')
+  }catch(e){if(valid())status('No se pudo descargar el respaldo original.',true)}
+  finally{if(valid()){downloading=false;setControls()}}
+ }
+ dialog.__dispose=()=>{disposed=true;seq++;clearInterval(sessionTimer);q('thead').replaceChildren();q('tbody').replaceChildren();catalog=[]}
+ dialog.onclose=()=>{if(archivedDialog===dialog)closeArchive52();if(oldFocus?.isConnected&&auth()&&session()===token)oldFocus.focus({preventScroll:true})}
+ q('#kh-close').onclick=()=>dialog.close()
+ table.onchange=()=>{query='';search.value='';load(1)}
+ go.onclick=()=>{query=search.value;load(1)}
+ search.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();if(!go.disabled)go.click()}}
+ prev.onclick=()=>load(page-1);next.onclick=()=>load(page+1);download.onclick=saveZip
+ q('#kc-history-title').textContent='Archivo histórico '+record.cycle
+ document.body.append(dialog);dialog.showModal()
+ sessionTimer=setInterval(()=>{if(!valid())closeArchive52()},250)
+ initial()
+}
+
 
 const cal=()=>window.CarpetaCalendarConfig?.getConfig?.()||{}
 
+let activeEditMode='',activeEditOpId=''
+
 function reset(){
 
- releaseSource()
+ closeArchive52();confirmedNoActive=false;activeEditMode='';activeEditOpId='';releaseSource()
 
  epoch++;wizardVisible=false;rosterReady=false;teacherLookupStarted=false;gen=session();d=saved=rev=event=null;editing=-1;month='';archives=[];busy=dirty=ready=false;msg=''
 
@@ -563,7 +720,7 @@ reset()
 /** Nombre visible alineado con Evaluaciones. Nunca usar el ID como nombre. */
 
 function roster(){
-
+ if(cur?.phase3Isolation===true)return cur.initialRoster.map(s=>({id:s.id,n:'',name:s.name}));
  return (window.state?.students||[]).filter(s=>s&&s.activo!==false&&s.active!==false).map(s=>({
 
    id:String(s.id??''),n:s.numeroLista??'',name:(typeof fullName==='function'&&fullName(s))||s.nombreCompleto||
@@ -577,6 +734,7 @@ function roster(){
 /** KLMN23 · 15/12/2026 · Reutiliza la configuración docente del ciclo en curso sin copiarla al nuevo. */
 
 function actual(){
+ if(cur?.phase3Isolation===true)return;
 
  // 19/12/2026 · Consultar el calendario al mostrar la vista, incluso si cargó después del asistente.
  const reference=cal()
@@ -881,6 +1039,20 @@ function isIsolatedTestEnv(){
 }
 
 function panel(){
+ if(cur?.phase3Isolation===true&&!confirmedNoActive){
+  const previous=archives.map((a,i)=>`<p>${esc(a.cycle)} · ${esc(a.gradeGroup||'Sin configurar')} ${btn('viewArchive'+i,'Consultar',true)}</p>`).join('');
+  const pupils=cur.initialRoster.length?'<ol>'+cur.initialRoster.map(s=>'<li>'+esc(s.name)+'</li>').join('')+'</ol>':'<p>Aún no hay alumnos inscritos.</p>';
+  return `<div class="kc-grid"><article><small>CICLO ACTIVO · PRUEBA AISLADA</small><h2>${esc(cur.cycle)} · ${esc(cur.gradeGroup)}</h2>
+    <p>${esc(cur.school)} · ${esc(cur.teacher)}</p><p>${esc(cur.shift)} · ${esc(cur.timeZone)}</p>
+    <p><strong>${cur.calendarPending?'Calendario pendiente':fmt(cur.start)+' – '+fmt(cur.end)}</strong></p>
+    <p>${cur.rosterPending?'Inscripción pendiente · puedes completar la lista después':'Lista inicial confirmada'}</p>
+    <p>${cur.calendarPending?'Configuración guardada en el servidor. Los módulos dependientes del calendario permanecen en espera hasta cargar el calendario.':'Calendario y configuración guardados en el servidor para este ciclo.'}</p>
+    ${btn('editActiveCalendar',cur.calendarPending?'Agregar calendario':'Actualizar calendario',cur.calendarPending)} ${btn('editActiveRoster','Agregar alumnos',!cur.calendarPending&&cur.rosterPending)} ${btn('reload','Consultar servidor')}</article>
+    <article><small>LISTA INICIAL · ${cur.studentCount} ALUMNOS</small><h3>Alumnos del nuevo ciclo</h3>${pupils}</article>
+    <article><small>ARCHIVO HISTÓRICO · SOLO LECTURA</small><h3>Ciclos archivados</h3>${previous||'Sin ciclos archivados.'}</article></div>`
+ }
+
+ if(confirmedNoActive)return `<div class="kc-grid"><article><small>GESTIÓN DE CICLOS ESCOLARES</small><h2>Sin ciclo activo</h2><p>El ciclo anterior está archivado. El inicio de un nuevo ciclo permanece bloqueado durante la revisión.</p>${btn('reload','Consultar servidor')}</article><article><small>◷ ARCHIVO HISTÓRICO</small><h3>Ciclos archivados · Solo lectura</h3>${archives.length?archives.map((a,i)=>`<p>${esc(a.cycle)} · ${esc(a.gradeGroup||'Sin configurar')} ${btn('viewArchive'+i,'Consultar',true)}</p>`).join(''):'Sin ciclos archivados.'}</article></div>`
 
  actual()
  const isolated=isIsolatedTestEnv()
@@ -894,13 +1066,13 @@ function panel(){
  <p>${esc(cur.shift||'Turno pendiente')} · ${esc(cur.timeZone||'Zona horaria pendiente')}</p>
  <b><span id="kc-current-student-count">${currentStudentCount52()}</span> · ${esc(cur.officialDays??'—')} días de referencia</b>
  <p>${rev?'Datos consultados en el servidor de ciclos.':'Datos disponibles en esta sesión. Las fechas de referencia se revisan en Configuración.'}</p>
- ${btn('openCurrentSettings','Revisar calendario y periodos')} ${btn('openCurrentStudents','Ver lista de alumnos')} ${isolated&&cur.status!=='Archivado'?btn('closeCycle','Cerrar ciclo escolar'):''}</article>
+ ${btn('openCurrentSettings','Revisar calendario y periodos')} ${btn('openCurrentStudents','Ver lista de alumnos')}</article>
 
  <article><small>→ PRÓXIMO CICLO</small><h2>${esc(saved?.cycle||M.fresh(cur.cycle).cycle)}</h2>
 
  <p>${saved?esc(saved.status)+' · Paso '+saved.step+' de 5':rev?'Sin borrador':'Sin consulta confirmada'}</p>
 
- ${btn('start',(d||saved)?'Continuar preparación':'Preparar próximo ciclo',true)} ${isolated?btn('startNewCycle','Iniciar nuevo ciclo escolar'):''} ${saved?btn('delete','Eliminar borrador'):''} ${btn('reload','Consultar servidor')}</article>
+ ${btn('start',(d||saved)?'Continuar preparación':'Preparar próximo ciclo',true)} ${saved?btn('delete','Eliminar borrador'):''} ${btn('reload','Consultar servidor')}</article>
 
  <article><small>↓ EXPORTACIÓN DOCENTE</small><h3>Lista y calendario</h3><p>Solo los datos visibles y el calendario de referencia. No restaura el ciclo. ${isolated?'Entorno aislado de prueba.':'Cierre bloqueado.'}</p>
 
@@ -1014,7 +1186,8 @@ ${rangeOK()?`<div class="kc-terms">${d.terms.map((t,i)=>`<section class="tone${i
 
 function tally(){
 
- if(!d.studentMode||d.studentMode==='later')return roster().length+' alumnos actuales · Selección pendiente'
+ if(!d.studentMode)return roster().length+' alumnos actuales · Selección pendiente'
+ if(d.studentMode==='later')return (d.selectedStudentIds.length+d.newNames.length)+' alumnos propuestos · Inscripción pendiente'
 
  return `Continúan ${d.selectedStudentIds.length} · No continúan ${roster().length-d.selectedStudentIds.length} · Nuevos ${d.newNames.length} · Total ${d.selectedStudentIds.length+d.newNames.length}`
 
@@ -1205,7 +1378,7 @@ async function photoList(el){
 // Captura visible desde la entrada. Solo crear la propuesta al añadir nombres.
 function group(){
 
- const mixed=d.studentMode==='mixed',add=!d.studentMode||mixed||d.studentMode==='new'
+ const mixed=d.studentMode==='mixed'||(d.studentMode==='later'&&d.assignment==='Misma escuela'),add=!d.studentMode||mixed||['new','later'].includes(d.studentMode)
 
  return `<div class="tabs">${Object.keys(modes).filter(k=>d.assignment==="Misma escuela"||!["all","mixed"].includes(k)).map(k=>btn('mode'+k,modes[k],k===d.studentMode)).join('')}</div>
 
@@ -1232,7 +1405,7 @@ function review(){
 
  const ready=checks(),listo=ready.every(Boolean)
  const missing=[!d.assignment?'Tipo de escuela':'',...['school','teacher','shift','grade','group','timeZone'].filter(k=>!d[k]?.trim()).map(k=>fields[M.fields.indexOf(k)])].filter(Boolean)
- const notes=[ready[0]?d.school:'Falta completar '+missing.join(', '),ready[1]?M.analyze(d).total+' días de clase · '+d.events.length+' eventos':M.analyze(d).issues.join(' '),d.studentMode==='later'?'Inscripción aplazada':ready[2]?'Lista propuesta · '+(d.selectedStudentIds.length+d.newNames.length)+' alumnos':'Elige el grupo o Inscribir después',M.options.map((k,i)=>d.keepConfig[k]?opt[i]:null).filter(Boolean).join(', ')||'Sin preferencias']
+ const notes=[ready[0]?d.school:'Falta completar '+missing.join(', '),d.calendarPending?'Calendario pendiente · completar después':ready[1]?M.analyze(d).total+' días de clase · '+d.events.length+' eventos':M.analyze(d).issues.join(' '),d.studentMode==='later'?(d.selectedStudentIds.length+d.newNames.length)+' alumnos propuestos · inscripción pendiente':ready[2]?'Lista propuesta · '+(d.selectedStudentIds.length+d.newNames.length)+' alumnos':'Elige el grupo o Inscribir después',M.options.map((k,i)=>d.keepConfig[k]?opt[i]:null).filter(Boolean).join(', ')||'Sin preferencias']
 
 
  const a=M.analyze(d)
@@ -1242,7 +1415,7 @@ function review(){
 
 
  <div class="summaryCards">${notes.map((txt,i)=>`<button type="button" data-k="go${i+1}" class="rowCheck ${i===3||i===2&&d.studentMode==='later'?'later':ready[i]?'ok':'todo'}"><strong>${names[i]} ›</strong><b>${i===3?'Opcional':i===2&&d.studentMode==='later'?'Para después':ready[i]?'✓ Listo':'Pendiente'}</b><span>${esc(txt)}</span></button>`).join('')}</div>
- <p id="why">${listo?(d.studentMode==='later'?'Puedes preparar el ciclo e inscribir después.':'Puedes marcar el ciclo como preparado.'):'Pulsa un pendiente para completarlo o continúa después en esta pestaña.'}</p><button aria-describedby="why" type="button" class="btn primary" data-k="prepare" ${listo?"":"disabled"}>Marcar como preparado</button> ${isIsolatedTestEnv()&&listo?btn('confirmStartNewCycle','Activar nuevo ciclo',true):''}</div></div>`
+ <p id="why">${listo?(d.studentMode==='later'?'Puedes preparar el ciclo e inscribir después.':'Puedes marcar el ciclo como preparado.'):'Pulsa un pendiente para completarlo o continúa después en esta pestaña.'}</p><button aria-describedby="why" type="button" class="btn primary" data-k="prepare" ${listo?"":"disabled"}>Marcar como preparado</button> </div></div>`
 
 }
 
@@ -1462,7 +1635,7 @@ function draw(){
 
  if(!auth()||session()!==gen){reset();return}
 
- r.innerHTML=`<fieldset class="kc" ${busy?'disabled':''}><p role="status" class="kc-note">${esc(msg|| (rev?'Borradores conectados':'Borrador de prueba · autoguardado en esta pestaña'))}</p>${!d||!wizardVisible?panel():`<article class="wizard">${btn('backToCurrent','Volver al ciclo actual')} ${btn('save',rev?'Guardar borrador':'Guardar borrador en esta pestaña')}<div class="top"><nav>${names.map((n,i)=>btn('go'+(i+1),(i+1)+' · '+n,d.step===i+1)).join('')}</nav><div class="draftHead"><div id="avance52">${avance()}</div><span id="draftDisk" data-state="${draftState}" title="${draftState==='saved'?'Guardado en esta pestaña':draftState==='memory'?'En memoria':'Autoguardado'}" role="status" aria-label="Autoguardado">💾</span></div></div>
+ r.innerHTML=`<fieldset class="kc" ${busy?'disabled':''}><p role="status" class="kc-note">${esc(msg|| (rev?'Borradores conectados':'Borrador de prueba · autoguardado en esta pestaña'))}</p>${!d||!wizardVisible?panel():activeEditMode?`<article class="wizard">${btn('backToCurrent','Volver al ciclo actual')} ${activeEditMode==='calendar'?btn('saveActiveCalendar','Guardar calendario en servidor',true):btn('saveActiveRoster','Guardar alumnos en servidor',true)+' '+btn('saveActiveRosterComplete','Guardar y marcar lista completa')}<p class="stepGuidance" id="stepGuidance">${activeEditMode==='calendar'?'Carga un PDF o imagen del calendario o captura las fechas y trimestres. Solo se habilitarán los módulos fechados tras confirmar el guardado en el servidor.':'Agrega alumnos nuevos de forma manual, por CSV o por fotografía. Se sincronizarán en el ciclo activo y en Pagos.'}</p><div class="task" aria-label="${activeEditMode==='calendar'?'Calendario del ciclo activo':'Lista del ciclo activo'}" aria-describedby="stepGuidance">${activeEditMode==='calendar'?calendar():group()}</div></article>`:`<article class="wizard">${btn('backToCurrent','Volver al ciclo actual')} ${btn('save',rev?'Guardar borrador':'Guardar borrador en esta pestaña')}<div class="top"><nav>${names.map((n,i)=>btn('go'+(i+1),(i+1)+' · '+n,d.step===i+1)).join('')}</nav><div class="draftHead"><div id="avance52">${avance()}</div><span id="draftDisk" data-state="${draftState}" title="${draftState==='saved'?'Guardado en esta pestaña':draftState==='memory'?'En memoria':'Autoguardado'}" role="status" aria-label="Autoguardado">💾</span></div></div>
 <p class="stepGuidance" id="stepGuidance">${stepGuidance[d.step-1]}</p>
 <div class="task" aria-label="${names[d.step-1]}" aria-describedby="stepGuidance"> ${[general,calendar,group,prefs,review][d.step-1]()}</div>
 
@@ -1602,21 +1775,40 @@ async function request(name,payload){
 
   const res=response?.data?.ok===true?response.data:response
 
-  if(!res?.ok||typeof res.revision!=='string')throw Error()
+  if(res?.ok!==true||typeof res.revision!=='string')throw Error()
 
   const read=name==='getSchoolCyclesState'
 
   if(read){
 
-   if(res.contract!=='K52.1'||res.activeCycle?.cycle!==(cal().cycle||cur.cycle))throw Error()
+   if(res.contract!=='K52.1'||!Array.isArray(res.archivedCycles))throw Error()
+   const noActive=res.activeCycle===null
+   if(!noActive){
+    const a=res.activeCycle
+    if(a?.phase3Isolation===true){
+     if(a.cycle!=='2027-2028'||a.status!=='Activo'||typeof a.operationalReady!=='boolean'||
+        typeof a.calendarPending!=='boolean'||typeof a.rosterPending!=='boolean'||
+        !Array.isArray(a.initialRoster)||a.initialRoster.length!==a.studentCount||
+        a.initialRoster.some(s=>typeof s.id!=='string'||typeof s.name!=='string')||
+        (a.calendarPending&&(a.operationalReady!==false||a.start||a.end))||
+        (!a.calendarPending&&(!a.start||!a.end)))throw Error()
+     // No mezclar con la configuración o el padrón que existían antes.
+     cur=JSON.parse(JSON.stringify(a))
+    }else{
+     if(cur?.phase3Isolation===true||a?.cycle!==(cal().cycle||cur.cycle))throw Error()
+     cur={...cur,...Object.fromEntries(Object.entries(a).filter(([,value])=>value!=null&&value!==''))}
+    }
+   }
+   confirmedNoActive=noActive
+   archives=res.archivedCycles
+   window.CarpetaCalendarConfig?.setActiveCycleContext?.(noActive?null:cur)
 
-   cur={...cur,...Object.fromEntries(Object.entries(res.activeCycle).filter(([,value])=>value!=null&&value!==''))};archives=res.archivedCycles||[]
 
   }else if(res.cycle!==payload.cycle||res.revision===rev||
 
    (name==='deleteNextCycleDraft'?res.deleted!==true:!res.nextCycleDraft))throw Error()
 
-  saved=res.nextCycleDraft?M.normalize(res.nextCycleDraft,cur.cycle):null
+  saved=!confirmedNoActive&&!cur?.phase3Isolation&&res.nextCycleDraft?M.normalize(res.nextCycleDraft,cur.cycle):null
 
   rev=res.revision
 
@@ -1650,7 +1842,7 @@ async function sync(){
 
 function start(){
 
- if(!auth()||busy||!cyclesViewRoot())return false
+ if(confirmedNoActive||cur?.phase3Isolation===true||!auth()||busy||!cyclesViewRoot())return false
 
  if(gen!==session())reset()
  wizardVisible=true
@@ -1720,67 +1912,85 @@ function proposalVisual(c){
  return {start,end,events,terms}
 }
 
+async function submitActiveCycleUpdate52(patch){
+ if(!auth()||busy||!cur||cur.phase3Isolation!==true)return false
+ const stamp=epoch
+ if(!activeEditOpId)activeEditOpId='UI_'+Date.now()+'_'+Math.random().toString(36).slice(2,10)
+ const reqPayload=Object.assign({cycle:cur.cycle,revision:String(cur.activeRevision||''),operationId:activeEditOpId},patch)
+ busy=true;msg='Guardando y verificando en el servidor…';draw()
+ try{
+  const raw=await window.server('updateActiveSchoolCycle',reqPayload)
+  if(stamp!==epoch||gen!==session()||!auth())return false
+  const res=raw?.data&&raw.ok===undefined?raw.data:(raw?.data?.ok===true?raw.data:raw)
+  if(!res||res.ok!==true||!res.activeCycle||res.activeCycle.cycle!==cur.cycle)
+   throw Error(res?.error||'El servidor no confirmó el guardado.')
+  cur=JSON.parse(JSON.stringify(res.activeCycle))
+  window.CarpetaCalendarConfig?.setActiveCycleContext?.(cur)
+  activeEditMode='';activeEditOpId='';d=null;wizardVisible=false;dirty=false
+  msg='Cambios confirmados y sincronizados en el servidor.'
+  return true
+ }catch(err){
+  if(stamp!==epoch)return false
+  msg=err?.message||'No se pudo confirmar el cambio en el servidor. Se conserva tu edición para reintentar.'
+  return false
+ }finally{if(stamp===epoch){busy=false;draw()}}
+}
+
 async function action(k){
- if(k==='closeCycle'){
-  if(!isIsolatedTestEnv())return ask('El cierre anual está bloqueado en producción.')
-  const ok=await askWith('Cerrar ciclo','¿Cerrar y archivar el ciclo '+cur.cycle+'? Se verificará el respaldo en el servidor antes de archivar. Puedes completar el calendario o la asignación del siguiente ciclo después.')
-  if(!ok)return
-  try{
-   const res=await request('closeSchoolCycle',{revision:rev,cycle:cur.cycle,allowIncompleteNext:true,verifyBackup:true})
-   if(!res||res.ok!==true)throw Error(res?.error||'El servidor rechazó el cierre del ciclo.')
-   const closed={cycle:cur.cycle,gradeGroup:cur.gradeGroup||'Sin configurar',school:cur.school||'Escuela sin configurar',start:cur.start||'',end:cur.end||'',students:currentStudentCount52(),status:'Archivado',readOnly:true}
-   if(!archives.some(a=>a.cycle===closed.cycle))archives=[closed,...archives]
-   cur.status='Archivado'
-   draw()
-  }catch(err){
-   await ask(err?.message||'No se pudo cerrar el ciclo en el servidor. No se realizaron cambios.')
-  }
-  return
+ if(['closeCycle','startNewCycle','confirmStartNewCycle'].includes(k))
+  return ask('El cierre y la apertura desde la web permanecen bloqueados hasta completar la integración.')
+ if(k==='editActiveCalendar'){
+  if(!cur||cur.phase3Isolation!==true)return
+  const baseCal=cur.calendar||{}
+  d=Object.assign(M.fresh('2026-2027'),{
+   cycle:cur.cycle,school:cur.school||'',teacher:cur.teacher||'',cct:cur.cct||'',shift:cur.shift||'',
+   grade:cur.grade||'',group:cur.group||'',timeZone:cur.timeZone||'America/Cancun',assignment:'Otra escuela',
+   start:baseCal.start||cur.start||'',end:baseCal.end||cur.end||'',target:baseCal.target||'',
+   terms:Array.isArray(baseCal.terms)&&baseCal.terms.length===3?JSON.parse(JSON.stringify(baseCal.terms)):[{},{},{}],
+   events:Array.isArray(baseCal.events)?JSON.parse(JSON.stringify(baseCal.events)):[],
+   calendarPending:Boolean(cur.calendarPending),studentMode:'later',step:2,status:'Borrador'
+  })
+  clearEvent();month=(d.start||'').slice(0,7);tabCal=0;activeEditMode='calendar';activeEditOpId='';wizardVisible=true
+  draw();return
  }
- if(k==='startNewCycle'){
-  if(!isIsolatedTestEnv())return ask('El inicio de ciclo está bloqueado en producción.')
-  if(!d){d=M.fresh(cur.cycle);d.studentMode='later'}
-  wizardVisible=true;step=0
-  draw()
-  return
+ if(k==='editActiveRoster'){
+  if(!cur||cur.phase3Isolation!==true)return
+  d=Object.assign(M.fresh('2026-2027'),{
+   cycle:cur.cycle,school:cur.school||'',teacher:cur.teacher||'',shift:cur.shift||'',
+   grade:cur.grade||'',group:cur.group||'',timeZone:cur.timeZone||'America/Cancun',assignment:'Otra escuela',
+   studentMode:'new',newNames:[],selectedStudentIds:[],step:3,status:'Borrador'
+  })
+  activeEditMode='roster';activeEditOpId='';wizardVisible=true
+  draw();return
  }
- if(k==='confirmStartNewCycle'){
-  if(!isIsolatedTestEnv())return ask('El inicio de ciclo está bloqueado en producción.')
-  if(!d)return
-  try{
-   const res=await request('activateSchoolCycle',{revision:rev,cycle:d.cycle,draft:d})
-   if(!res||res.ok!==true)throw Error(res?.error||'El servidor no pudo activar el nuevo ciclo.')
-   cur={...cur,cycle:d.cycle,school:d.school||cur.school,grade:d.grade||cur.grade,group:d.group||cur.group,gradeGroup:((d.grade||cur.grade||'')+' '+(d.group||cur.group||'')).trim()||'Sin configurar',start:d.start||'',end:d.end||'',calendarPending:Boolean(d.calendarPending)||!rangeOK(),status:'Activo'}
-   d=null;saved=null;wizardVisible=false
-   draw()
-  }catch(err){
-   await ask(err?.message||'No se pudo activar el nuevo ciclo en el servidor.')
-  }
-  return
+ if(k==='saveActiveCalendar'){
+  if(!d||activeEditMode!=='calendar')return
+  const issues=M.analyze(d).issues
+  if(issues.length)return ask('Revisa el calendario antes de guardar:\n'+issues.join('\n'))
+  return submitActiveCycleUpdate52({calendar:{calendarPending:false,start:d.start,end:d.end,target:d.target||'',terms:d.terms,events:d.events}})
+ }
+ if(k==='saveActiveRoster'||k==='saveActiveRosterComplete'){
+  if(!d||activeEditMode!=='roster')return
+  const addNames=(d.newNames||[]).map(x=>String(x||'').trim()).filter(Boolean)
+  if(!addNames.length&&k!=='saveActiveRosterComplete')return ask('Agrega al menos un alumno antes de guardar.')
+  const patch={}
+  if(addNames.length)patch.addNames=addNames
+  if(k==='saveActiveRosterComplete')patch.rosterComplete=true
+  return submitActiveCycleUpdate52(patch)
  }
  if(k==='deferCalendar'){
-  if(d){d.calendarPending=true;queueDraft()}
-  if(wizardVisible&&step<names.length-1){step+=1}else{wizardVisible=false}
+  if(activeEditMode==='calendar'){activeEditMode='';activeEditOpId='';d=null;wizardVisible=false;msg='Calendario mantenido pendiente.';draw();return}
+  if(d){d.calendarPending=true;if(wizardVisible)d.step=Math.min(5,d.step+1);queueDraft()}
   draw()
   return
  }
- if(k.startsWith('viewArchive')){
+ if(/^viewArchive[0-9]+$/.test(k)){
   const a=archives[Number(k.slice(11))]
-  if(!a)return
-  let detail=''
-  try{
-   const res=await request('getArchivedCycleData',{cycle:a.cycle})
-   if(res?.ok===true){
-    const st=Array.isArray(res.students)?res.students.length:0
-    const at=Array.isArray(res.attendance)?res.attendance.length:0
-    const ev=Array.isArray(res.evaluations)?res.evaluations.length:0
-    const pa=Array.isArray(res.payments)?res.payments.length:0
-    detail='\nRegistros archivados (solo lectura):\n• Alumnos: '+st+'\n• Asistencias: '+at+'\n• Evaluaciones/Calificaciones: '+ev+'\n• Pagos: '+pa
-   }
-  }catch(_){}
-  return ask('Ciclo: '+a.cycle+'\nGrupo: '+(a.gradeGroup||'Sin configurar')+'\nEscuela: '+(a.school||'—')+'\nPeriodo: '+(a.start&&a.end?fmt(a.start)+' – '+fmt(a.end):'Calendario pendiente')+'\nModo: Solo lectura'+detail,'','Cerrar','Archivo histórico · '+a.cycle)
+  if(a)openArchived52(a)
+  return
  }
  if(k==='backToCurrent'){
+  if(activeEditMode){activeEditMode='';activeEditOpId='';d=null;wizardVisible=false;draw();return}
   flushDraft()
   wizardVisible=false
   draw()
@@ -1900,7 +2110,7 @@ async function action(k){
 
      const mode=k.slice(4);if(['mixed','all'].includes(mode)&&d.assignment!=='Misma escuela')return;if(mode===d.studentMode)return
 
-     if(!['mixed','new'].includes(mode)&&d.newNames.length){
+     if(!['mixed','new','later'].includes(mode)&&d.newNames.length){
 
       if(!await askWith('Quitar','¿Quitar las altas propuestas?'))return
 
@@ -1963,7 +2173,7 @@ function mount(){
  function update(){
 
   if(!cyclesViewRoot()){
-   flushDraft()
+   closeArchive52();flushDraft()
    wizardVisible=false
    return
   }
@@ -1978,7 +2188,7 @@ function mount(){
 
  new MutationObserver(update).observe(sec,{attributes:true,attributeFilter:['class']})
 
- window.addEventListener('pagehide',flushDraft)
+ window.addEventListener('pagehide',()=>{closeArchive52();flushDraft()})
 
  update()
 
@@ -1988,7 +2198,7 @@ window.CarpetaSchoolCycles={reset,render:draw,startWizard:start,syncFromServer:s
 
  suggestNextCycle:x=>M.fresh(x).cycle,buildBackupPackage:()=>auth()?partial52():null,
 
- getState:()=>auth()&&gen===session()?JSON.parse(JSON.stringify({activeCycle:cur,nextCycleDraft:saved,wizardData:d,wizardStep:d?.step,archivedCycles:archives})):null}
+ getState:()=>auth()&&gen===session()?JSON.parse(JSON.stringify({activeCycle:confirmedNoActive?null:cur,nextCycleDraft:saved,wizardData:d,wizardStep:d?.step,archivedCycles:archives})):null}
 
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',mount);else mount()
 

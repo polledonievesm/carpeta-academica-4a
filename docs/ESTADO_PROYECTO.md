@@ -50,3 +50,58 @@ M-17 conserva la referencia histórica a v3.16. La copia auditada informa SW loc
   - **Validación futura:** Prueba con el calendario oficial `2027–2028` cuando esté disponible (ya no es requisito bloqueante para finalizar el módulo).
   - **Recuperación ante interrupción:** si ocurre un fallo tras guardar `ARC_2026-2027`, el ciclo permanece en `Recuperación pendiente` con `2027–2028` inactivo, y el reintento reutiliza el mismo respaldo por ID sin duplicar archivos ni filas.
   - **Requisito previo al cierre real:** validar el calendario oficial `2027–2028` antes de desbloquear el cierre anual en producción.
+
+### Fase 1 de 5 · Cierre escolar y respaldo integral (28/12/2026)
+- **Implementado en `scratch/apps_script_vigente/Multiciclo.gs` (`SHA-256: ADBFA93770C2F6969E18904C993ECD98386107BC019F25BF3B3A541F512E2C8F`):**
+  - Cierre independiente (`multicicloCloseCycle_`) con confirmación escrita `CERRAR <ciclo>`, respaldo ZIP integral obligatorio (`descargarRespaldoEscolar92L_()`), manifiesto compacto en `ARC_<ciclo>`, bloqueo de ciclo archivado y soporte para permanecer sin ciclo activo.
+  - Protección de entorno aislado (`mcAssertTransitionEnabled_`) verificando `MULTICICLO_ALLOW_TRANSITION`, proyecto, libro académico y libro de pagos.
+- **Pruebas locales (simuladas en Node `vm`):** `beforeCloseOk: true`, `afterCloseOk: true` (`2026-2027` archivado sin activar el siguiente ciclo).
+- **Pendiente de verificación real en Google Sheets:** Sustituir `Multiciclo.gs` desde `Entrega_Definitiva_Ciclos.zip` en `«Proyecto sin título»` y actualizar `AttendanceLegacy.gs` (`doGet(e)` + `case 'activateSchoolCycle'`). Producción permanece bloqueada.
+
+### Fase 5 · Integración final por ciclo y compuerta de calendario (29/12/2026)
+- **Resultados previos confirmados en Google Sheets ficticios:** Fases 1, 2, 3, 4A y 4B aprobadas (`RESULTADO_FASE4_ESCRITURA`: `ok: true`, `tablasEscritasYReleidas: 13`, `escritoresNegocio: 5`, `pagoFicticioReleido: true`, `upsertSinDuplicados: true`, `pruebaLimpia: true`, `cierreBloqueado: true`).
+- **Implementación local completada (sin publicar en `main` ni modificar producción):**
+  - **Apps Script (`scratch/apps_script_vigente/Multiciclo.gs` y `AttendanceLegacy.gs`):** Se conservó íntegro el prefijo de Fase 4B (`56/56` pruebas de regresión preservadas) y se integró el enrutador dinámico por ciclo (`mcF5_WithActiveCycleScope_`, `mcF5_CreateCycleBookFacade_`, `mcF5_GetModuleStatus_`) con compuerta de calendario (`MC_F5_CALENDAR_ACTIONS_`), enrutando los 11 módulos al ámbito `C2027-2028__*` en el proyecto aislado y dejando producción (`2026-2027`) intacta. `MULTICICLO_ALLOW_TRANSITION` permanece en `disabled`.
+  - **Frontend (`js/vistas/ciclos-escolares.js` y `js/core/calendar-config.js`):** Se integró la versión Fase 3 de `ciclos-escolares.js` (visor histórico `K52.ARCHIVE.2` y estado de ciclo activo sin mezclar calendario anterior) y se añadió `setActiveCycleContext` / `isCalendarPending` en `calendar-config.js` para mostrar «Calendario pendiente · Agregar después» sin copiar fechas de `2026-2027`.
+- **Verificación local (Node VM — no sustituye comprobación real en Google Sheets / navegador):**
+  - `node --check` en `ciclos-escolares.js`, `calendar-config.js` y `sw.js` → `exit 0`.
+  - `verificar_cliente_vm.cjs` → `7/7 PASS`.
+  - Suite Fase 5 en Node VM → `ok: true` (`allCalBlocked: true`, `routedAcad: C2027-2028__Alumnos`, `routedPay: C2027-2028__Eventos`, `prodSheet: Alumnos`, `closeBlocked: true`, `actBlocked: true`, `calPendingClean: true`, `prodCalOk: true`).
+- **Pendiente para cerrar Fase 5 al 100%:** Instalar `1_APPS_SCRIPT/Multiciclo.gs` y `1_APPS_SCRIPT/AttendanceLegacy.gs` de `Carpeta_Academica_Fase5_Integracion.zip` en `«Proyecto sin título»`, validar el recorrido real en navegador (PC/tableta/móvil) y autorizar publicación en `main` (con `sw.js` actualizado y excluyendo `config.js`).
+
+### Fase 5 · Corrección integral tras auditoría independiente (29/12/2026)
+- **Los 9 hallazgos de la auditoría independiente quedaron corregidos y verificados:**
+  1. `mcF5_ResolveActiveCycleScope_` y `mcF5_WithActiveCycleScope_` en modo **fail-closed** dentro del proyecto aislado (nunca caen al ciclo `2026-2027` ante ausencia de ciclo activo, libro distinto o estado inconsistente).
+  2. Validación de **IDs exactos** de proyecto (`1L8DB0bHtn_...`), libro académico/asistencia (`1vtzf9iVneJK...`) y libro de pagos (`1QgP5ifi_lSu...`) además de sus prefijos de nombre.
+  3. Fachada estricta (`mcF5_CreateCycleBookFacade_` + `mcF5_WrapCycleSheet_`) que bloquea `CiclosEscolares`, `getParent()`, `insertSheet()`, `deleteSheet()` y `getSheets()`.
+  4. Compuerta de calendario pendiente completa (`MC_F5_CALENDAR_ACTIONS_`), bloqueando `saveManualGrades`, `saveGradeWeights`, `saveWeeklyReportState`, `getGradesInitialData`, `getFamilyEvaluationsPortalData`, `getFamilyAcademicData` y todas las rutas fechadas mientras `calendarPending === true`.
+  5. `addStudents_` y `setStudentsActive_` en `AttendanceLegacy.gs` actualizados para leer encabezados dinámicos de 19 columnas (`DB.Alumnos`), usar IDs canónicos `ALU-...`, actualizar `activo` preservando `apellidoPaterno`, y no reconstruir pestañas `Agosto 2026` en ciclos nuevos.
+  6. Sincronización automática del padrón (`mcF5_SyncCycleRoster_`) hacia `C2027-2028__Alumnos` (académico y pagos) y `ACT_2027-2028`, con `mcF5_GetState_` reflejando siempre el padrón vivo (no `initialRoster` obsoleto).
+  7. `calendar-config.js`: `setActiveCycleContext(null)` establece estado «Sin ciclo escolar activo» (`noActiveCycle: true`, `calendarPending: true`) sin recuperar `2026-2027`.
+  8. `calendar-config.js` y `ciclos-escolares.js` interpretan la estructura real del servidor (`calendar.terms` y `calendar.events`) y admiten la transición `calendarPending: false, operationalReady: true` al completar el calendario.
+  9. Ruta autenticada `updateActiveSchoolCycle` (`mcF5_UpdateActiveAndSync_`) que aplica `mcF3_UpdateActive_` y sincroniza alumnos (`C2027-2028__Alumnos` académico y pagos) y calendario (`C2027-2028__Configuración`, `C2027-2028__Calendario`, `C2027-2028__PeriodosEvaluacion`), más `obtenerPeriodosReporte_` / `resolverPeriodo_` dinámicos.
+- **Pruebas ejecutadas (locales — pendientes de comprobación real en Google Sheets mediante `ejecutarFase5Verificacion`):**
+  - Integridad de prefijo Fase 4B en `Multiciclo.gs`: `prefixIntact=True` (56/56 pruebas de Fases 1–4B preservadas).
+  - `verificar_fase5.cjs` (sobre `Database.gs`, `Api.gs`, `AttendanceLegacy.gs`, `Multiciclo.gs`, `calendar-config.js` y `ciclos-escolares.js` reales): **12/12 PASS** (incluyendo ejecución completa y reversión exacta de `ejecutarFase5Verificacion()` y pruebas del despachador real `doPost`).
+  - `verificar_cliente_vm.cjs` sobre `js/vistas/ciclos-escolares.js` del repositorio: **7/7 PASS**.
+  - Chrome Headless CDP sobre `https://127.0.0.1:5500/` (`1920×1080`, `1366×768`, `768×1024`, `390×844`): **PASS** (`0` excepciones JS, `0` desbordamientos horizontales, `CalendarConfig` y `SchoolCycles` verificados).
+- **Paquete definitivo:** `scratch/apps_script_vigente/Carpeta_Academica_Fase5_Integracion_Definitiva.zip`. Sin publicar en `main` ni modificar producción (`MULTICICLO_ALLOW_TRANSITION = disabled`, `config.js` sin cambios).
+
+### Fase 5 · Endurecimiento atómico, inyección de fallos y conexión frontend `updateActiveSchoolCycle` (29/12/2026)
+- **Correcciones aplicadas sobre el paquete `Carpeta_Academica_Fase5_Integracion_Definitiva.zip`:**
+  1. **Guardado de calendario y padrón en dos fases (`mcF5_UpdateActiveAndSync_`):** Pre-valida todas las pestañas obligatorias (`Configuracion`, `Configuración`, `Calendario`, `PeriodosEvaluacion`, `Alumnos` académico y pagos), escribe y verifica por relectura todas las hojas operativas **antes** de confirmar `ACT_2027-2028`, y revierte automáticamente ante cualquier fallo parcial manteniendo cerrada la compuerta del calendario.
+  2. **Fachada de rangos blindada (`mcF5_WrapCycleRange_` + `mcF5_WrapCycleSheet_`):** `range.getSheet().getParent()` y `getDataRange().getSheet().getParent()` están bloqueados tanto en académico como en pagos.
+  3. **Interfaz habitual conectada a `updateActiveSchoolCycle` (`js/vistas/ciclos-escolares.js`):** Botones `Agregar calendario` / `Actualizar calendario` y `Agregar alumnos` reutilizando el asistente existente (PDF/imagen OCR o captura manual), conservando el borrador y el mismo `operationId` ante errores y sincronizando `CarpetaCalendarConfig` solo tras `ok === true`.
+  4. **Limpieza quirúrgica segura en `ejecutarFase5Verificacion()`:** Sin `clearContents()` sobre hojas completas ni escritura en filas históricas (`ARC_2026-2027`, `ACT_2026-2027`), diario de recuperación `F5_VERIFY_RECOVERY_JOURNAL`, preservación de `actualizadoEn` en filas previas de pagos, eliminación de tautologías (`|| true`) y emisión de `RESULTADO_FASE5_VERIFICACION` con `ok: true` únicamente tras confirmar la limpieza.
+- **Evidencia local (pendiente de ejecución real en Google Sheets vía `ejecutarFase5Verificacion`):**
+  - `prefixIntact=True` (Fases 1–4B intactas).
+  - `verificar_fase5.cjs` (100% `async/await`, incluye inyección de fallos de pestaña ausente y fallo a mitad de escritura con reversión y reintento idempotente, flujo interactivo real de `ciclos-escolares.js`, `forbidClearContents`, y `doPost`): **10/10 PASS**.
+  - `verificar_cliente_vm.cjs` sobre `js/vistas/ciclos-escolares.js` del repositorio: **7/7 PASS**.
+  - Chrome Headless CDP (`1920×1080`, `1366×768`, `768×1024`, `390×844`): **PASS** (`0` excepciones JS, `0` desbordamientos).
+- **Estado:** Producción intacta (`MULTICICLO_ALLOW_TRANSITION = disabled`, `config.js` sin cambios, sin publicar en `main`).
+
+### Fase 5 · Comprobación real en Google Apps Script y Google Sheets — PASS (29/12/2026)
+- **Evidencia real en `«Proyecto sin título»` (`ejecutarFase5Verificacion`, `Multiciclo.gs` SHA-256 `3DA27E71...`, `AttendanceLegacy.gs` SHA-256 `32CBEF2C...`):**
+  - `RESULTADO_FASE5_VERIFICACION`: `{"ok":true,"limpiezaQuirurgicaVerificada":true,"historicoYOrigenIntactos":true,"cicloActivo":"2027-2028","fachadaYRangosBlindados":true,"compuertaCalendarioCompleta":true,"bajaPreservaApellidoPaterno":true,"padronSincronizadoPagosYEstado":true,"calendarioDosFasesHabilitaModulos":true,"cierreBloqueado":true}`
+- **Ajuste confirmado en servidor real:** `mcF5_WithActiveCycleScope_` aplica respaldo `LockService.getDocumentLock() || LockService.getScriptLock()` para proyectos independientes y `mcF5_WriteDataRowsVerified_` preserva formatos texto/fecha (`setNumberFormats`) antes de `setValues`.
+- **Estado de publicación:** Todos los controles de Fase 5 están verificados en local (Node VM + Chrome Headless CDP) y en el proyecto aislado de Google Sheets (`«Proyecto sin título»`). Producción permanece intacta (`2026-2027` activo, `MULTICICLO_ALLOW_TRANSITION = disabled`, `config.js` sin cambios). Pendiente únicamente la autorización del propietario para publicar los cambios no destructivos del frontend en `main` (`sw.js` `v3.30`, `js/vistas/ciclos-escolares.js`, `js/core/calendar-config.js`, `docs/ESTADO_PROYECTO.md`).

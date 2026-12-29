@@ -75,6 +75,126 @@
 
   let currentConfig = JSON.parse(JSON.stringify(DEFAULT_CALENDAR_2026_2027));
 
+  function parseServerEvents(events) {
+    const vacations = [], suspensions = [], cte = [];
+    if (!Array.isArray(events)) return { vacations, suspensions, cte };
+    for (const ev of events) {
+      if (!ev || ev.effect !== 'off' || !isValidIsoDate(ev.start) || !isValidIsoDate(ev.end)) continue;
+      const label = String(ev.label || 'Suspensión').trim();
+      if (/vacaci/i.test(label) || ev.start !== ev.end) {
+        vacations.push({ name: label, start: ev.start, end: ev.end });
+      } else if (/cte|consejo\s+t[eé]cnico/i.test(label)) {
+        if (!cte.includes(ev.start)) cte.push(ev.start);
+      } else {
+        suspensions.push({ date: ev.start, reason: label });
+      }
+    }
+    return { vacations, suspensions, cte };
+  }
+
+  function setActiveCycleContext(meta) {
+    if (meta === null) {
+      currentConfig = {
+        cycle: '',
+        entity: '',
+        officialDays: 0,
+        timeZone: 'America/Cancun',
+        cycleStart: '',
+        cycleEnd: '',
+        noActiveCycle: true,
+        calendarPending: true,
+        trimesters: {
+          1: { name: 'Primer Trimestre', start: '', end: '' },
+          2: { name: 'Segundo Trimestre', start: '', end: '' },
+          3: { name: 'Tercer Trimestre', start: '', end: '' }
+        },
+        vacations: [],
+        suspensions: [],
+        cte: [],
+        history: []
+      };
+      renderCalendarSettingsUI();
+      return;
+    }
+    if (meta === undefined || (meta.cycle === DEFAULT_CALENDAR_2026_2027.cycle && !meta.calendarPending)) {
+      currentConfig = JSON.parse(JSON.stringify(DEFAULT_CALENDAR_2026_2027));
+      currentConfig.noActiveCycle = false;
+      currentConfig.calendarPending = false;
+      renderCalendarSettingsUI();
+      return;
+    }
+    const cal = meta.calendar && typeof meta.calendar === 'object' ? meta.calendar : {};
+    const start = String(cal.start || meta.start || '').trim();
+    const end = String(cal.end || meta.end || '').trim();
+    const pending = Boolean(meta.calendarPending) || !isValidIsoDate(start) || !isValidIsoDate(end);
+    const termNames = ['Primer Trimestre', 'Segundo Trimestre', 'Tercer Trimestre'];
+    let trimesters = {
+      1: { name: termNames[0], start: '', end: '' },
+      2: { name: termNames[1], start: '', end: '' },
+      3: { name: termNames[2], start: '', end: '' }
+    };
+    let parsedEvents = { vacations: [], suspensions: [], cte: [] };
+    if (!pending) {
+      if (Array.isArray(cal.terms) && cal.terms.length === 3) {
+        [0, 1, 2].forEach(idx => {
+          const t = cal.terms[idx] || {};
+          trimesters[idx + 1] = {
+            name: termNames[idx],
+            start: String(t.start || ''),
+            end: String(t.end || ''),
+            captureStart: String(t.captureStart || ''),
+            captureEnd: String(t.captureEnd || ''),
+            resultsStart: String(t.resultsStart || ''),
+            resultsEnd: String(t.resultsEnd || ''),
+            commStart: String(t.commStart || ''),
+            commEnd: String(t.commEnd || ''),
+            delivery: String(t.delivery || '')
+          };
+        });
+      } else if (meta.trimesters && typeof meta.trimesters === 'object') {
+        trimesters = JSON.parse(JSON.stringify(meta.trimesters));
+      }
+      if (Array.isArray(cal.events)) {
+        parsedEvents = parseServerEvents(cal.events);
+      } else {
+        parsedEvents = {
+          vacations: Array.isArray(meta.vacations) ? meta.vacations : [],
+          suspensions: Array.isArray(meta.suspensions) ? meta.suspensions : [],
+          cte: Array.isArray(meta.cte) ? meta.cte : []
+        };
+      }
+    }
+    const nextCfg = {
+      cycle: String(meta.cycle || ''),
+      entity: String(meta.entity || 'Quintana Roo'),
+      officialDays: 0,
+      timeZone: String(meta.timeZone || 'America/Cancun'),
+      cycleStart: pending ? '' : start,
+      cycleEnd: pending ? '' : end,
+      noActiveCycle: false,
+      calendarPending: pending,
+      trimesters: trimesters,
+      vacations: parsedEvents.vacations,
+      suspensions: parsedEvents.suspensions,
+      cte: parsedEvents.cte,
+      history: []
+    };
+    if (!pending) {
+      const targetNum = Number(cal.target || meta.officialDays || 0);
+      nextCfg.officialDays = targetNum > 0 ? targetNum : schoolDays(nextCfg).reduce((a, b) => a + b, 0);
+    }
+    currentConfig = nextCfg;
+    renderCalendarSettingsUI();
+  }
+
+  function isCalendarPending() {
+    return Boolean(currentConfig && currentConfig.calendarPending);
+  }
+
+  function hasNoActiveCycle() {
+    return Boolean(currentConfig && currentConfig.noActiveCycle);
+  }
+
   function isValidIsoDate(iso) {
     const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || '').trim());
     if (!m) return false;
@@ -108,31 +228,58 @@
   }
 
   function getTrimesterForDate(iso) {
-    if (!isValidIsoDate(iso)) return 0;
+    if (currentConfig.calendarPending || currentConfig.noActiveCycle || !isValidIsoDate(iso)) return 0;
     for (const n of [1, 2, 3]) {
       const t = currentConfig.trimesters[n];
-      if (iso >= t.start && iso <= t.end) return n;
+      if (t && t.start && t.end && iso >= t.start && iso <= t.end) return n;
     }
     return 0;
   }
 
   /** 14/12/2026 · Contar días de referencia sin duplicar fines de semana ni suspensiones. */
   function schoolDays(cfg) {
+    if (!cfg || cfg.calendarPending || cfg.noActiveCycle || !isValidIsoDate(cfg.cycleStart) || !isValidIsoDate(cfg.cycleEnd)) {
+      return [0, 0, 0];
+    }
     const counts=[0,0,0,0];
     for(let d=Date.parse(cfg.cycleStart);d<=Date.parse(cfg.cycleEnd);d+=86400000){
       const dt=new Date(d), iso=dt.toISOString().slice(0,10);
-      if(dt.getUTCDay()%6===0 || cfg.cte.includes(iso) || cfg.suspensions.some(x=>x.date===iso)
-          || cfg.vacations.some(x=>x.start<=iso && iso<=x.end)) continue;
-      const n=[1,2,3].find(i=>cfg.trimesters[i].start<=iso && iso<=cfg.trimesters[i].end);
+      if(dt.getUTCDay()%6===0 || (cfg.cte||[]).includes(iso) || (cfg.suspensions||[]).some(x=>x.date===iso)
+          || (cfg.vacations||[]).some(x=>x.start<=iso && iso<=x.end)) continue;
+      const n=[1,2,3].find(i=>cfg.trimesters[i]&&cfg.trimesters[i].start<=iso && iso<=cfg.trimesters[i].end);
       if(n)counts[n]++;
     }
     return counts.slice(1);
   }
   /** 14/12/2026 · Abrir el calendario del docente sin sustituir borradores de evaluación. */
   function renderCalendarSettingsUI() {
+    if (typeof document === 'undefined') return;
     const root = document.getElementById('calendarSettingsRoot');
     if (!root) return;
     const cfg = currentConfig;
+    if (cfg.noActiveCycle) {
+      root.innerHTML = `
+      <div class="panel" style="margin-top:16px;">
+        <h2 style="margin-top:0;">📅 Sin ciclo escolar activo</h2>
+        <p class="muted">El ciclo anterior fue archivado y aún no se ha iniciado el nuevo ciclo escolar. No se muestran fechas del ciclo anterior.</p>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;">
+          <button type="button" class="btn primary" onclick="window.showView?.('school-cycles')">Ir a Gestión de ciclos escolares</button>
+        </div>
+      </div>`;
+      return;
+    }
+    if (cfg.calendarPending) {
+      root.innerHTML = `
+      <div class="panel" style="margin-top:16px;">
+        <h2 style="margin-top:0;">📅 Calendario Escolar (${cfg.cycle}) — Calendario pendiente</h2>
+        <p class="muted">Este ciclo aún no tiene calendario oficial cargado. No se copian fechas del ciclo anterior.</p>
+        <p>Las operaciones que no dependen del calendario (alumnos, expedientes, proyectos, directorio y pagos) siguen habilitadas; las asistencias, evaluaciones trimestrales y reportes fechados se activarán al cargar el calendario.</p>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;">
+          <button type="button" class="btn primary" onclick="window.showView?.('school-cycles')">Agregar calendario después</button>
+        </div>
+      </div>`;
+      return;
+    }
     const counts=schoolDays(cfg);
     root.innerHTML = `
       <div class="panel" style="margin-top:16px;">
@@ -227,6 +374,9 @@
     schoolDays,
     getDefaults: () => JSON.parse(JSON.stringify(DEFAULT_CALENDAR_2026_2027)),
     getConfig: () => JSON.parse(JSON.stringify(currentConfig)),
+    setActiveCycleContext,
+    isCalendarPending,
+    hasNoActiveCycle,
     validate: validateCalendarConfig,
     getTrimesterForDate,
     isValidIsoDate,
