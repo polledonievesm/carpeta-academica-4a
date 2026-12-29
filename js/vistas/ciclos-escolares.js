@@ -1723,7 +1723,7 @@ async function action(k){
   if(!ok)return
   try{
    const res=await request('closeSchoolCycle',{revision:rev,cycle:cur.cycle,allowIncompleteNext:true,verifyBackup:true})
-   if(!res||res.ok===false)throw Error(res?.error||'El servidor rechazó el cierre del ciclo.')
+   if(!res||res.ok!==true)throw Error(res?.error||'El servidor rechazó el cierre del ciclo.')
    const closed={cycle:cur.cycle,gradeGroup:cur.gradeGroup||'Sin configurar',school:cur.school||'Escuela sin configurar',start:cur.start||'',end:cur.end||'',students:currentStudentCount52(),status:'Archivado',readOnly:true}
    if(!archives.some(a=>a.cycle===closed.cycle))archives=[closed,...archives]
    cur.status='Archivado'
@@ -1745,7 +1745,7 @@ async function action(k){
   if(!d)return
   try{
    const res=await request('activateSchoolCycle',{revision:rev,cycle:d.cycle,draft:d})
-   if(!res||res.ok===false)throw Error(res?.error||'El servidor no pudo activar el nuevo ciclo.')
+   if(!res||res.ok!==true)throw Error(res?.error||'El servidor no pudo activar el nuevo ciclo.')
    cur={...cur,cycle:d.cycle,school:d.school||cur.school,grade:d.grade||cur.grade,group:d.group||cur.group,gradeGroup:((d.grade||cur.grade||'')+' '+(d.group||cur.group||'')).trim()||'Sin configurar',start:d.start||'',end:d.end||'',calendarPending:Boolean(d.calendarPending)||!rangeOK(),status:'Activo'}
    d=null;saved=null;wizardVisible=false
    draw()
