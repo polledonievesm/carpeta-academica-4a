@@ -169,7 +169,7 @@ function mcModel52_(){
 
     if(d.status==='Preparado'){
 
-      ensure(['school','teacher','shift','grade','group','timeZone','studentMode'].every(k=>d[k])&&!analyze(d).issues.length)
+      ensure(['school','teacher','shift','grade','group','timeZone','studentMode'].every(k=>d[k])&&(Boolean(d.calendarPending)||!analyze(d).issues.length))
 
       ensure(d.studentMode==='later'||(d.studentMode==='new'?d.newNames.length:d.selectedStudentIds.length))
 
@@ -189,15 +189,19 @@ function mcRoster52(current, students, d) {
 
   if(d.cycle!==year+'-'+(year+1)) throw Error('Revisa el ciclo escolar siguiente.');
 
-  for(const [date,y] of [[d.start,year],[d.end,year+1]]){
+  if(!d.calendarPending){
+    for(const [date,y] of [[d.start,year],[d.end,year+1]]){
 
-    const t=Date.parse(date+'T00:00:00Z');
+      const t=Date.parse(date+'T00:00:00Z');
 
-    if(!Number.isFinite(t)||new Date(t).toISOString().slice(0,10)!==date||date.slice(0,4)!==String(y))
+      if(!Number.isFinite(t)||new Date(t).toISOString().slice(0,10)!==date||date.slice(0,4)!==String(y))
 
-      throw Error('Revisa las fechas del ciclo.');
+        throw Error('Revisa las fechas del ciclo.');
 
+    }
   }
+
+  if(d.studentMode==='later') return [];
 
   const active=students.filter(s=>s&&s.activo!==false);
 
@@ -209,7 +213,7 @@ function mcRoster52(current, students, d) {
 
     !Array.isArray(ids)||new Set(ids).size!==ids.length||ids.some(id=>!index.has(id))||
 
-    !['new','mixed','all'].includes(d.studentMode)||
+    !['new','mixed','all','later'].includes(d.studentMode)||
 
     (d.studentMode==='new'?ids.length!==0:!ids.length)||
 
@@ -1766,9 +1770,15 @@ async function action(k){
   let detail=''
   try{
    const res=await request('getArchivedCycleData',{cycle:a.cycle})
-   if(res?.ok&&res.summary)detail='\n'+res.summary
+   if(res?.ok===true){
+    const st=Array.isArray(res.students)?res.students.length:0
+    const at=Array.isArray(res.attendance)?res.attendance.length:0
+    const ev=Array.isArray(res.evaluations)?res.evaluations.length:0
+    const pa=Array.isArray(res.payments)?res.payments.length:0
+    detail='\nRegistros archivados (solo lectura):\n• Alumnos: '+st+'\n• Asistencias: '+at+'\n• Evaluaciones/Calificaciones: '+ev+'\n• Pagos: '+pa
+   }
   }catch(_){}
-  return ask('Ciclo: '+a.cycle+'\nGrupo: '+(a.gradeGroup||'Sin configurar')+'\nEscuela: '+(a.school||'—')+'\nPeriodo: '+(a.start&&a.end?fmt(a.start)+' – '+fmt(a.end):'Calendario pendiente')+'\nModo: Solo lectura (Alumnos, Asistencias, Calificaciones, Evaluaciones, Expedientes, Pagos)'+detail,'','Cerrar','Archivo histórico · '+a.cycle)
+  return ask('Ciclo: '+a.cycle+'\nGrupo: '+(a.gradeGroup||'Sin configurar')+'\nEscuela: '+(a.school||'—')+'\nPeriodo: '+(a.start&&a.end?fmt(a.start)+' – '+fmt(a.end):'Calendario pendiente')+'\nModo: Solo lectura'+detail,'','Cerrar','Archivo histórico · '+a.cycle)
  }
  if(k==='backToCurrent'){
   flushDraft()
