@@ -247,6 +247,33 @@ dialog.reviewPhoto h2{border-left:5px solid #e8a02e;padding-left:10px}
 
 .sectionHint{margin:0 0 14px;color:#345268}.draftHead{margin-left:auto;display:flex;align-items:center;gap:12px}#draftDisk{font-size:16px;filter:grayscale(1);opacity:.55}#draftDisk[data-state=saved]{filter:none;opacity:1}#draftDisk[data-state=memory]{filter:none;opacity:.65}#schoolCyclesRoot .kc .calSide button.btn:last-child{grid-column:auto;border:1px solid transparent;border-radius:9px;margin:0;color:#183c55}#schoolCyclesRoot .kc .calSide button.primary:last-child{color:white}
 
+/* 29/12/2026 · Bloque A · Botón de cierre anual con confirmación escrita y logotipo escolar opcional */
+.school-logo-topbar{height:36px;max-width:44px;width:auto;object-fit:contain;margin-right:10px;flex:0 0 auto;border:0;background:transparent;display:block}
+@media(max-width:600px){.school-logo-topbar{height:30px;max-width:36px;margin-right:8px}}
+#schoolCyclesRoot .kc .btn.danger{background:#fff5f5;color:#a32929;border-color:#e5a5a5}
+#schoolCyclesRoot .kc .btn.danger:hover:not(:disabled){background:#fee2e2;border-color:#d46a6a}
+#schoolCyclesRoot .kc .kc-action-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}
+#schoolCyclesRoot .kc .kc-logo-section{margin-top:12px;padding:12px 14px;background:#f7fafd;border:1px solid #d8e4ef;border-radius:12px}
+#schoolCyclesRoot .kc .kc-logo-preview{max-height:52px;max-width:110px;width:auto;height:auto;object-fit:contain;display:block;border:0;margin:8px 0}
+dialog.kc-confirm-dialog{box-sizing:border-box;width:min(520px,calc(100% - 24px));max-height:90vh;overflow:auto;border:none;padding:22px;border-radius:20px;color:#13364c;background:#fff;box-shadow:0 18px 64px #09293e44;font:15px/1.5 system-ui}
+dialog.kc-confirm-dialog::backdrop{background:#09263d88;backdrop-filter:blur(3px)}
+dialog.kc-confirm-dialog header{display:flex;align-items:center;gap:12px;margin-bottom:12px}
+dialog.kc-confirm-dialog header .kc-confirm-icon{display:grid;place-items:center;width:40px;height:40px;flex:0 0 40px;border-radius:12px;background:#fff0e6;color:#a93228;font-weight:800;font-size:18px}
+dialog.kc-confirm-dialog.is-activate header .kc-confirm-icon{background:#dbf4ef;color:#01675f}
+dialog.kc-confirm-dialog h2{margin:0;font-size:19px;color:#14384e}
+dialog.kc-confirm-dialog ul{margin:10px 0 14px;padding-left:20px;display:grid;gap:6px;font-size:14px;color:#28485f}
+dialog.kc-confirm-dialog .kc-phrase-box{background:#f4f8fb;border:1px solid #d2e0ea;border-radius:12px;padding:12px 14px;margin:12px 0}
+dialog.kc-confirm-dialog .kc-phrase-box label{display:grid;gap:6px;margin:0;font-size:13px;font-weight:700;color:#103658}
+dialog.kc-confirm-dialog .kc-phrase-box input{width:100%;min-height:44px;padding:8px 12px;border:1px solid #9eb8c9;border-radius:9px;font:600 15px system-ui;color:#0b315d;background:#fff}
+dialog.kc-confirm-dialog .kc-confirm-status{min-height:20px;margin:8px 0 0;font-size:13px;font-weight:600}
+dialog.kc-confirm-dialog .kc-confirm-status[data-error="true"]{color:#a32929}
+dialog.kc-confirm-dialog .kc-confirm-status[data-ok="true"]{color:#166534}
+dialog.kc-confirm-dialog footer{display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap;margin-top:16px}
+dialog.kc-confirm-dialog footer button{min-height:44px;padding:8px 16px;border-radius:10px;font:700 14px system-ui;cursor:pointer;border:1px solid #bbd1d4;background:#fff;color:#123950}
+dialog.kc-confirm-dialog footer button.kc-confirm-submit{background:#a93228;border-color:#a93228;color:#fff}
+dialog.kc-confirm-dialog.is-activate footer button.kc-confirm-submit{background:#006f6c;border-color:#006f6c;color:#fff}
+dialog.kc-confirm-dialog footer button.kc-confirm-submit:disabled{background:#dfe7eb;border-color:#c4d2d9;color:#5b6d7c;cursor:not-allowed}
+
 :root{--navy:#0b315d;--navy2:#082847;--teal:#10a9b0;--yellow:#f9c83e;--green:#39ad70;--coral:#ed6a61;--ink:#102a43;--muted:#65798b;--line:#dbe5ec;--bg:#f4f8fb;--white:#fff;--shadow:0 8px 24px rgba(14,49,85,.08)}
 #schoolCyclesRoot{background:var(--bg);color:var(--ink);font-family:Inter,Segoe UI,Roboto,Arial,sans-serif}
 body>header{background:var(--navy)}

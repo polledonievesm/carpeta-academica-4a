@@ -299,6 +299,9 @@ async function loadApp() {
     if (currentUser && !state.user) state.user = currentUser;
     saveBootstrapCache(data);
     renderAll();
+    if (window.CarpetaSchoolLogo && typeof window.CarpetaSchoolLogo.loadFromServer === 'function') {
+      window.CarpetaSchoolLogo.loadFromServer().catch(() => {});
+    }
     unlockTeacherApp();
     hideBoot();
     setLoading(false);

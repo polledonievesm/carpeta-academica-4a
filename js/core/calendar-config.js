@@ -265,7 +265,8 @@
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;">
           <button type="button" class="btn primary" onclick="window.showView?.('school-cycles')">Ir a Gestión de ciclos escolares</button>
         </div>
-      </div>`;
+      </div>${renderLogoSettingsCardHtml()}`;
+      bindLogoSettingsCard(root);
       return;
     }
     if (cfg.calendarPending) {
@@ -277,7 +278,8 @@
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;">
           <button type="button" class="btn primary" onclick="window.showView?.('school-cycles')">Agregar calendario después</button>
         </div>
-      </div>`;
+      </div>${renderLogoSettingsCardHtml()}`;
+      bindLogoSettingsCard(root);
       return;
     }
     const counts=schoolDays(cfg);
@@ -307,7 +309,8 @@
           <button type="button" id="calSaveBtn" class="btn primary">Preparar borrador en Evaluaciones</button>
           <button type="button" id="calResetBtn" class="btn">Ver fechas originales</button>
         </div>
-      </div>`;
+      </div>${renderLogoSettingsCardHtml()}`;
+    bindLogoSettingsCard(root);
 
     const msg=root.querySelector('#calValidationMsg');
     const prepare=root.querySelector('#calSaveBtn');
@@ -362,11 +365,355 @@
       msg.textContent='Solo vista previa. Ningún registro modificado.';
     };
   }
+  // ============================================================================
+  // BLOQUE A (29/12/2026) · CONTROLADOR CENTRALIZADO DE LOGOTIPO ESCOLAR OPCIONAL
+  // Almacenamiento privado en Google Drive. Sin logotipo -> en blanco sin marcos.
+  // ============================================================================
+  const LOGO_MAX_BYTES = 512000; // 500 KB
+  const LOGO_ALLOWED_MIMES = ['image/png', 'image/jpeg', 'image/webp'];
+  let logoState = {
+    loaded: false,
+    confirmedByServer: false,
+    hasLogo: false,
+    explicitNone: false,
+    fileId: '',
+    mimeType: '',
+    fileName: '',
+    bytes: 0,
+    dataUrl: '',
+    busy: false,
+    statusMsg: '',
+    statusError: false,
+    serverSupported: true
+  };
+
+  function escLogoAttr(str) {
+    return String(str == null ? '' : str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function formatLogoBytes(n) {
+    const num = Number(n || 0);
+    if (!num) return '';
+    return num >= 1024 ? (num / 1024).toFixed(1) + ' KB' : num + ' B';
+  }
+
+  function validateAndReadLogoFile(file) {
+    return new Promise((resolve, reject) => {
+      if (!file) return reject(new Error('Selecciona una imagen PNG, JPG o WebP.'));
+      const mime = String(file.type || '').toLowerCase();
+      if (!LOGO_ALLOWED_MIMES.includes(mime)) {
+        return reject(new Error('Formato no permitido. Usa únicamente PNG, JPG o WebP.'));
+      }
+      if (!file.size || file.size > LOGO_MAX_BYTES) {
+        return reject(new Error('La imagen supera el límite de 500 KB. Reduce su tamaño e intenta de nuevo.'));
+      }
+      const reader = new FileReader();
+      reader.onload = () => {
+        const dataUrl = String(reader.result || '');
+        if (!/^data:image\/(?:png|jpeg|webp);base64,/i.test(dataUrl)) {
+          return reject(new Error('No se pudo leer la imagen seleccionada.'));
+        }
+        resolve({
+          dataUrl,
+          mimeType: mime,
+          fileName: String(file.name || 'logotipo').slice(0, 120),
+          bytes: file.size
+        });
+      };
+      reader.onerror = () => reject(new Error('No se pudo leer el archivo seleccionado.'));
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function applySchoolLogoToDom() {
+    if (typeof document === 'undefined') return;
+    // 1. Barra superior docente: mostrar SOLO si hay logotipo; si no, eliminar sin dejar marco.
+    const topbar = document.querySelector('.topbar');
+    if (topbar) {
+      const existing = document.getElementById('teacherTopbarSchoolLogo');
+      if (logoState.hasLogo && logoState.dataUrl) {
+        let img = existing;
+        if (!img) {
+          img = document.createElement('img');
+          img.id = 'teacherTopbarSchoolLogo';
+          img.className = 'school-logo-topbar';
+          img.alt = 'Logotipo de la escuela';
+          img.setAttribute('data-school-logo', '1');
+          const contextEl = topbar.querySelector('.current-page-context');
+          if (contextEl) topbar.insertBefore(img, contextEl);
+          else topbar.prepend(img);
+        }
+        img.src = logoState.dataUrl;
+        img.hidden = false;
+        img.style.display = '';
+      } else if (existing) {
+        existing.remove();
+      }
+    }
+
+    // 2. Portal Familiar, acceso docente/familiar e inscripción: actualizar o dejar en blanco sin marcos.
+    const imgs = document.querySelectorAll('img[src*="school-logo"], img[data-school-logo="1"]');
+    imgs.forEach(img => {
+      if (img.id === 'teacherTopbarSchoolLogo') return;
+      if (logoState.hasLogo && logoState.dataUrl) {
+        img.setAttribute('data-school-logo', '1');
+        img.src = logoState.dataUrl;
+        img.hidden = false;
+        img.style.display = '';
+      } else if (logoState.confirmedByServer) {
+        img.setAttribute('data-school-logo', '1');
+        img.hidden = true;
+        img.style.display = 'none';
+      }
+    });
+
+    try {
+      window.dispatchEvent(new CustomEvent('carpeta-school-logo-changed', { detail: getLogoState() }));
+    } catch (_) {}
+  }
+
+  function getLogoState() {
+    return Object.assign({}, logoState);
+  }
+
+  function getLogoSrc(legacyFallbackSrc) {
+    if (logoState.hasLogo && logoState.dataUrl) return logoState.dataUrl;
+    if (logoState.confirmedByServer) return '';
+    return legacyFallbackSrc || '';
+  }
+
+  function getPrintLogoImgHtml(opts) {
+    const o = opts || {};
+    const src = getLogoSrc(o.legacyFallbackSrc || '');
+    if (!src) return '';
+    const alt = escLogoAttr(o.alt || 'Logotipo de la escuela');
+    const cls = o.className ? ' class="' + escLogoAttr(o.className) + '"' : '';
+    const width = o.width ? ' width="' + escLogoAttr(o.width) + '"' : '';
+    const height = o.height ? ' height="' + escLogoAttr(o.height) + '"' : '';
+    const style = o.style ? ' style="' + escLogoAttr(o.style) + '"' : ' style="max-height:48px;max-width:64px;width:auto;height:auto;object-fit:contain;display:block;border:0;"';
+    return '<img src="' + escLogoAttr(src) + '" alt="' + alt + '"' + cls + width + height + style + ' onerror="this.style.display=\'none\'">';
+  }
+
+  function applyServerLogoPayload(raw) {
+    const res = raw && raw.data && raw.data.ok === true ? raw.data : raw;
+    if (!res || res.ok !== true) return false;
+    logoState.loaded = true;
+    logoState.confirmedByServer = true;
+    logoState.serverSupported = true;
+    logoState.hasLogo = Boolean(res.hasLogo && res.dataUrl);
+    logoState.explicitNone = Boolean(res.explicitNone);
+    logoState.fileId = logoState.hasLogo ? String(res.fileId || '') : '';
+    logoState.mimeType = logoState.hasLogo ? String(res.mimeType || '') : '';
+    logoState.fileName = logoState.hasLogo ? String(res.fileName || '') : '';
+    logoState.bytes = logoState.hasLogo ? Number(res.bytes || 0) : 0;
+    logoState.dataUrl = logoState.hasLogo ? String(res.dataUrl || '') : '';
+    applySchoolLogoToDom();
+    renderCalendarSettingsUI();
+    return true;
+  }
+
+  async function loadSchoolLogoFromServer() {
+    if (typeof window.server !== 'function') return getLogoState();
+    const hasTeacherSession = typeof sessionToken === 'string' && sessionToken.trim().length > 0;
+    if (!hasTeacherSession) return getLogoState();
+    try {
+      const res = await window.server('getSchoolLogo');
+      applyServerLogoPayload(res);
+    } catch (err) {
+      const msg = String((err && err.message) || '');
+      if (/acción solicitada no está permitida|no está permitida/i.test(msg)) {
+        logoState.serverSupported = false;
+        logoState.loaded = true;
+      }
+    }
+    return getLogoState();
+  }
+
+  async function uploadSchoolLogoFile(file) {
+    const parsed = await validateAndReadLogoFile(file);
+    if (typeof window.server !== 'function') {
+      throw new Error('Conexión con Google Apps Script no disponible.');
+    }
+    logoState.busy = true;
+    logoState.statusError = false;
+    logoState.statusMsg = 'Guardando logotipo en Google Drive…';
+    renderCalendarSettingsUI();
+    try {
+      const res = await window.server('saveSchoolLogo', {
+        dataUrl: parsed.dataUrl,
+        mimeType: parsed.mimeType,
+        fileName: parsed.fileName
+      });
+      if (!applyServerLogoPayload(res) || !logoState.hasLogo) {
+        throw new Error('El servidor no confirmó el guardado del logotipo.');
+      }
+      logoState.statusError = false;
+      logoState.statusMsg = 'Logotipo guardado en Google Drive y aplicado en encabezados y reportes.';
+      return getLogoState();
+    } catch (err) {
+      const msg = String((err && err.message) || 'No se pudo guardar el logotipo.');
+      logoState.statusError = true;
+      logoState.statusMsg = /no está permitida/i.test(msg)
+        ? 'Actualiza el proyecto de Google Apps Script (Bloque A) para guardar el logotipo en Google Drive.'
+        : msg;
+      throw err;
+    } finally {
+      logoState.busy = false;
+      renderCalendarSettingsUI();
+    }
+  }
+
+  async function removeSchoolLogoFromServer() {
+    if (typeof window.server !== 'function') {
+      throw new Error('Conexión con Google Apps Script no disponible.');
+    }
+    logoState.busy = true;
+    logoState.statusError = false;
+    logoState.statusMsg = 'Quitando logotipo…';
+    renderCalendarSettingsUI();
+    try {
+      const res = await window.server('removeSchoolLogo');
+      if (!applyServerLogoPayload(res) || logoState.hasLogo) {
+        throw new Error('El servidor no confirmó la eliminación del logotipo.');
+      }
+      logoState.statusError = false;
+      logoState.statusMsg = 'Logotipo quitado. Los encabezados y reportes quedan en blanco, sin marcos.';
+      return getLogoState();
+    } catch (err) {
+      const msg = String((err && err.message) || 'No se pudo quitar el logotipo.');
+      logoState.statusError = true;
+      logoState.statusMsg = /no está permitida/i.test(msg)
+        ? 'Actualiza el proyecto de Google Apps Script (Bloque A) para gestionar el logotipo desde el servidor.'
+        : msg;
+      throw err;
+    } finally {
+      logoState.busy = false;
+      renderCalendarSettingsUI();
+    }
+  }
+
+  function syncFromFamilyPortalData(portalData) {
+    if (portalData && portalData.schoolLogo && portalData.schoolLogo.ok === true) {
+      applyServerLogoPayload(portalData.schoolLogo);
+    } else {
+      applySchoolLogoToDom();
+    }
+  }
+
+  function resetSchoolLogoSession() {
+    logoState = {
+      loaded: false,
+      confirmedByServer: false,
+      hasLogo: false,
+      explicitNone: false,
+      fileId: '',
+      mimeType: '',
+      fileName: '',
+      bytes: 0,
+      dataUrl: '',
+      busy: false,
+      statusMsg: '',
+      statusError: false,
+      serverSupported: true
+    };
+    const topLogo = typeof document !== 'undefined' ? document.getElementById('teacherTopbarSchoolLogo') : null;
+    if (topLogo) topLogo.remove();
+  }
+
+  function renderLogoSettingsCardHtml() {
+    const has = Boolean(logoState.hasLogo && logoState.dataUrl);
+    const metaInfo = has ? [logoState.fileName, formatLogoBytes(logoState.bytes)].filter(Boolean).join(' · ') : '';
+    const statusHtml = logoState.statusMsg
+      ? `<p role="status" id="schoolLogoSettingsStatus" style="margin:10px 0 0;font-size:13px;font-weight:600;color:${logoState.statusError ? '#a32929' : '#166534'};">${escLogoAttr(logoState.statusMsg)}</p>`
+      : `<p role="status" id="schoolLogoSettingsStatus" style="margin:10px 0 0;font-size:13px;"></p>`;
+    return `
+      <div class="panel" id="schoolLogoSettingsPanel" style="margin-top:16px;">
+        <h2 style="margin-top:0;">🏫 Logotipo de la escuela (opcional)</h2>
+        <p class="muted" style="margin-bottom:12px;">
+          Si tu escuela cuenta con logotipo, puedes subirlo aquí (PNG, JPG o WebP · máx. 500 KB) y se mostrará en el encabezado, Portal Familiar y reportes PDF. Si no se carga ninguno, el espacio permanece en blanco sin marcos.
+        </p>
+        ${has ? `<div class="school-logo-active-row" style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:12px;">
+          <img src="${escLogoAttr(logoState.dataUrl)}" alt="Logotipo de la escuela" style="max-height:56px;max-width:120px;width:auto;height:auto;object-fit:contain;display:block;border:0;">
+          <div style="min-width:0;">
+            <strong style="display:block;font-size:14px;">Logotipo activo en Google Drive</strong>
+            ${metaInfo ? `<span class="muted" style="font-size:12px;">${escLogoAttr(metaInfo)}</span>` : ''}
+          </div>
+        </div>` : `<p class="muted" style="margin:0 0 12px;font-size:13px;"><strong>Sin logotipo cargado</strong> · Los encabezados y reportes se muestran en blanco, sin marcos.</p>`}
+        <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
+          <label class="btn ${has ? '' : 'primary'}" style="display:inline-flex;align-items:center;justify-content:center;min-height:44px;cursor:pointer;margin:0;">
+            <span>${has ? 'Cambiar logotipo' : 'Subir logotipo (opcional)'}</span>
+            <input type="file" id="schoolLogoSettingsInput" accept="image/png,image/jpeg,image/webp" style="display:none;" ${logoState.busy ? 'disabled' : ''}>
+          </label>
+          ${has ? `<button type="button" id="schoolLogoSettingsRemoveBtn" class="btn danger" style="min-height:44px;" ${logoState.busy ? 'disabled' : ''}>Quitar logotipo</button>` : ''}
+        </div>
+        ${statusHtml}
+      </div>`;
+  }
+
+  function bindLogoSettingsCard(root) {
+    if (!root) return;
+    const inputEl = root.querySelector('#schoolLogoSettingsInput');
+    const removeBtn = root.querySelector('#schoolLogoSettingsRemoveBtn');
+    const statusEl = root.querySelector('#schoolLogoSettingsStatus');
+    if (inputEl) {
+      inputEl.onchange = async () => {
+        const file = inputEl.files && inputEl.files[0];
+        inputEl.value = '';
+        if (!file) return;
+        try {
+          await uploadSchoolLogoFile(file);
+        } catch (err) {
+          if (statusEl) {
+            statusEl.style.color = '#a32929';
+            statusEl.textContent = (err && err.message) || 'No se pudo cargar el logotipo.';
+          }
+        }
+      };
+    }
+    if (removeBtn) {
+      removeBtn.onclick = async () => {
+        if (!window.confirm('¿Quitar el logotipo de la escuela? Los encabezados y reportes quedarán en blanco, sin marcos.')) return;
+        try {
+          await removeSchoolLogoFromServer();
+        } catch (err) {
+          if (statusEl) {
+            statusEl.style.color = '#a32929';
+            statusEl.textContent = (err && err.message) || 'No se pudo quitar el logotipo.';
+          }
+        }
+      };
+    }
+  }
+
+  window.CarpetaSchoolLogo = {
+    MAX_BYTES: LOGO_MAX_BYTES,
+    ALLOWED_MIMES: LOGO_ALLOWED_MIMES.slice(),
+    getState: getLogoState,
+    hasLogo: () => Boolean(logoState.hasLogo && logoState.dataUrl),
+    getDataUrl: () => (logoState.hasLogo && logoState.dataUrl) ? logoState.dataUrl : '',
+    getLogoSrc,
+    getPrintLogoImgHtml,
+    validateAndReadFile: validateAndReadLogoFile,
+    loadFromServer: loadSchoolLogoFromServer,
+    uploadFile: uploadSchoolLogoFile,
+    removeLogo: removeSchoolLogoFromServer,
+    syncFromFamilyPortalData,
+    applyServerPayload: applyServerLogoPayload,
+    applyToDom: applySchoolLogoToDom,
+    reset: resetSchoolLogoSession
+  };
+
   if(typeof document!=='undefined'){
-    if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',renderCalendarSettingsUI);
-    else renderCalendarSettingsUI();
+    if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',()=>{renderCalendarSettingsUI();applySchoolLogoToDom();});
+    else {renderCalendarSettingsUI();applySchoolLogoToDom();}
     for(const event of ['carpeta-session-ended','carpeta-session-changed'])window.addEventListener(event,()=>{
-      currentConfig=JSON.parse(JSON.stringify(DEFAULT_CALENDAR_2026_2027));renderCalendarSettingsUI();
+      currentConfig=JSON.parse(JSON.stringify(DEFAULT_CALENDAR_2026_2027));
+      resetSchoolLogoSession();
+      renderCalendarSettingsUI();
     });
   }
 

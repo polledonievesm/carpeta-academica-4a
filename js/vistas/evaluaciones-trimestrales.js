@@ -15271,12 +15271,18 @@
       `;
     }).join('');
 
+    const evalPrintLogo = window.CarpetaSchoolLogo
+      ? window.CarpetaSchoolLogo.getPrintLogoImgHtml({ style: 'max-height:42px;max-width:56px;width:auto;height:auto;object-fit:contain;border:0;flex:0 0 auto;' })
+      : '';
     return `
       <div class="eval-print-sheet is-${orientation} ${isDense ? 'is-dense-35' : ''}" data-orientation="${orientation}" data-grade-type="${escapeHtml(gradeType)}">
         <header class="eval-print-header">
-          <div class="eval-print-header-main">
-            <div class="eval-print-school">${escapeHtml(meta.schoolName)}</div>
-            <div class="eval-print-title">Lista de Calificaciones · ${escapeHtml(meta.trimesterLabel)}</div>
+          <div class="eval-print-header-main" style="${evalPrintLogo ? 'display:flex;align-items:center;gap:10px;' : ''}">
+            ${evalPrintLogo}
+            <div>
+              <div class="eval-print-school">${escapeHtml(meta.schoolName)}</div>
+              <div class="eval-print-title">Lista de Calificaciones · ${escapeHtml(meta.trimesterLabel)}</div>
+            </div>
           </div>
           <div class="eval-print-status-tag ${allClosed ? 'is-definitive' : 'is-provisional'}">
             ${reportStatusLabel}

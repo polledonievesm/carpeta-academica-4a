@@ -1510,7 +1510,8 @@ function generateStudentRecordReport(studentId) {
   </div>
 
   <div class="header">
-    <div class="header-brand">
+    <div class="header-brand" style="display:flex;align-items:center;gap:12px;">
+      ${window.CarpetaSchoolLogo ? window.CarpetaSchoolLogo.getPrintLogoImgHtml({ style: 'max-height:48px;max-width:64px;width:auto;height:auto;object-fit:contain;border:0;flex:0 0 auto;' }) : ''}
       <div>
         <h1>IA Polledo · Carpeta Académica</h1>
         <p>Sistema Académico de Educación Primaria · 4.° Grado Grupo A</p>
@@ -2311,13 +2312,15 @@ window.printOfficialStudentRecordDocument = function(entry) {
       <div style="font-size: 12.5px; font-weight: 900; margin: 2px 0;">ESC. PRIM. FRANCISCO HOIL TORRES T.V.</div>
       <div style="font-size: 11px; font-weight: 700;">C.C.T. 23DPR0136V</div>
     </div>
-    <div style="width: 80px; text-align: right;">
-      <svg width="65" height="65" viewBox="0 0 100 100">
+    <div style="width: 80px; text-align: right; display:flex; justify-content:flex-end; align-items:center;">
+      ${window.CarpetaSchoolLogo && window.CarpetaSchoolLogo.hasLogo()
+        ? window.CarpetaSchoolLogo.getPrintLogoImgHtml({ style: 'max-height:64px;max-width:74px;width:auto;height:auto;object-fit:contain;border:0;' })
+        : `<svg width="65" height="65" viewBox="0 0 100 100">
         <circle cx="50" cy="50" r="42" fill="#991b1b"/>
         <text x="50" y="44" font-size="14" font-weight="900" text-anchor="middle" fill="#ffffff">QUINTANA</text>
         <text x="50" y="62" font-size="14" font-weight="900" text-anchor="middle" fill="#ffffff">ROO</text>
         <text x="50" y="75" font-size="6.5" font-weight="bold" text-anchor="middle" fill="#fde047">2022 | 2027</text>
-      </svg>
+      </svg>`}
     </div>
   </div>
 

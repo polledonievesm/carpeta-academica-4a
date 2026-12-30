@@ -927,12 +927,12 @@ function selectedDirectoryRows(){const selected=new Set($$('[data-directory-stud
 function selectedDirectoryFields(){return new Set($$('#directoryFieldChecks input:checked').map(input=>input.value))}
 function directoryReportHtml(rows,fields){
   const columns=[];if(fields.has('student'))columns.push(['Alumno',row=>row.student.name]);if(fields.has('tutor'))columns.push(['Tutor',row=>[row.profile.tutorApellidoPaterno,row.profile.tutorApellidoMaterno,row.profile.tutorNombres].filter(Boolean).join(' ')||'—']);if(fields.has('relation'))columns.push(['Parentesco',row=>row.profile.tutorParentesco||'—']);if(fields.has('phone'))columns.push(['Teléfono',row=>row.profile.tutorTelefono||'—']);if(fields.has('alternatePhone'))columns.push(['Teléfono alterno',row=>row.profile.tutorTelefonoAlterno||'—']);if(fields.has('address'))columns.push(['Domicilio',row=>directoryAddress(row.profile)||'—']);[1,2,3].forEach(number=>{if(fields.has('contact'+number))columns.push(['Persona de confianza '+number,row=>directoryContactValue(row.contacts[number-1])])});
-  if(!columns.length)return '<p>Selecciona por lo menos un dato.</p>';return `<div class="directory-print-head"><h1>Directorio familiar 4°A</h1><p>Escuela Primaria Francisco Hoil Torres T.V. · Ciclo 2026-2027</p></div><table class="directory-print-table"><thead><tr><th>Núm.</th>${columns.map(column=>`<th>${escapeHtml(column[0])}</th>`).join('')}</tr></thead><tbody>${rows.map((row,index)=>`<tr><td>${index+1}</td>${columns.map(column=>`<td>${escapeHtml(column[1](row))}</td>`).join('')}</tr>`).join('')}</tbody></table>`
+  if(!columns.length)return '<p>Selecciona por lo menos un dato.</p>';const logoHtml=window.CarpetaSchoolLogo?.getPrintLogoImgHtml({style:'max-height:42px;max-width:60px;object-fit:contain;border:0;flex:0 0 auto;'})||'';return `<div class="directory-print-head" style="display:flex;align-items:center;gap:10px;">${logoHtml}<div><h1>Directorio familiar 4°A</h1><p>Escuela Primaria Francisco Hoil Torres T.V. · Ciclo 2026-2027</p></div></div><table class="directory-print-table"><thead><tr><th>Núm.</th>${columns.map(column=>`<th>${escapeHtml(column[0])}</th>`).join('')}</tr></thead><tbody>${rows.map((row,index)=>`<tr><td>${index+1}</td>${columns.map(column=>`<td>${escapeHtml(column[1](row))}</td>`).join('')}</tr>`).join('')}</tbody></table>`
 }
 function previewDirectoryReport(){const rows=selectedDirectoryRows();if(!rows.length)return toast('Selecciona por lo menos un alumno.',true);const preview=$('#directoryReportPreview');preview.innerHTML=directoryReportHtml(rows,selectedDirectoryFields());preview.classList.remove('hidden-control');preview.scrollIntoView({behavior:'smooth'})}
 function printHtmlDocument(content,orientation='portrait'){const popup=window.open('','_blank');if(!popup)return toast('Permite las ventanas emergentes para imprimir.',true);popup.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Carpeta Académica</title><style>@page{size:letter ${orientation};margin:10mm}*{box-sizing:border-box}body{font-family:Arial,sans-serif;color:#102a43;font-size:9px;margin:0}h1{font-size:18px;margin:0 0 3px}h2{font-size:13px;margin:8px 0}p{margin:0 0 10px;color:#65798b}table{border-collapse:collapse;width:100%}th,td{border:1px solid #9fb1bd;padding:4px;vertical-align:top}th{background:#0b315d;color:#fff}.profile-grid{display:grid;grid-template-columns:1fr 1fr;gap:9px}.profile-box{border:1px solid #c6d4dd;border-radius:8px;padding:10px}.profile-box h2{font-size:13px;margin:0 0 6px}.profile-box p{margin:3px 0;color:#102a43}.grade-print-page{break-after:page;page-break-after:always;min-height:185mm}.grade-print-page:last-child{break-after:auto;page-break-after:auto}.grade-print-head{border-bottom:2px solid #0b315d;margin-bottom:7px}.grade-foot{margin-top:6px;font-size:8px}.no-print{display:none!important}</style></head><body>${content}</body></html>`);popup.document.close();popup.focus();setTimeout(()=>popup.print(),400)}
 function printDirectoryReport(){const rows=selectedDirectoryRows();if(!rows.length)return toast('Selecciona por lo menos un alumno.',true);printHtmlDocument(directoryReportHtml(rows,selectedDirectoryFields()),$('#directoryOrientation').value)}
-function directoryProfilePrintHtml(row){const p=row.profile||{};const contacts=row.contacts||[];const tutor=[p.tutorApellidoPaterno,p.tutorApellidoMaterno,p.tutorNombres].filter(Boolean).join(' ')||'Sin registrar';return `<h1>Ficha familiar</h1><p>${escapeHtml(row.student.name)} · 4°A · Ciclo 2026-2027</p><div class="profile-grid"><div class="profile-box"><h2>Tutor principal</h2><p><b>Nombre:</b> ${escapeHtml(tutor)}</p><p><b>Parentesco:</b> ${escapeHtml(p.tutorParentesco||'—')}</p><p><b>Teléfono:</b> ${escapeHtml(p.tutorTelefono||'—')}</p><p><b>Teléfono alterno:</b> ${escapeHtml(p.tutorTelefonoAlterno||'—')}</p></div><div class="profile-box"><h2>Domicilio</h2><p>${escapeHtml(directoryAddress(p)||'Sin registrar')}</p></div>${[0,1,2].map(index=>`<div class="profile-box"><h2>Persona de confianza ${index+1}</h2><p>${escapeHtml(directoryContactValue(contacts[index]))}</p></div>`).join('')}</div>`}
+function directoryProfilePrintHtml(row){const p=row.profile||{};const contacts=row.contacts||[];const tutor=[p.tutorApellidoPaterno,p.tutorApellidoMaterno,p.tutorNombres].filter(Boolean).join(' ')||'Sin registrar';const logoHtml=window.CarpetaSchoolLogo?.getPrintLogoImgHtml({style:'max-height:42px;max-width:60px;object-fit:contain;border:0;flex:0 0 auto;'})||'';return `<div style="display:flex;align-items:center;gap:10px;margin-bottom:6px;">${logoHtml}<div><h1>Ficha familiar</h1><p>${escapeHtml(row.student.name)} · 4°A · Ciclo 2026-2027</p></div></div><div class="profile-grid"><div class="profile-box"><h2>Tutor principal</h2><p><b>Nombre:</b> ${escapeHtml(tutor)}</p><p><b>Parentesco:</b> ${escapeHtml(p.tutorParentesco||'—')}</p><p><b>Teléfono:</b> ${escapeHtml(p.tutorTelefono||'—')}</p><p><b>Teléfono alterno:</b> ${escapeHtml(p.tutorTelefonoAlterno||'—')}</p></div><div class="profile-box"><h2>Domicilio</h2><p>${escapeHtml(directoryAddress(p)||'Sin registrar')}</p></div>${[0,1,2].map(index=>`<div class="profile-box"><h2>Persona de confianza ${index+1}</h2><p>${escapeHtml(directoryContactValue(contacts[index]))}</p></div>`).join('')}</div>`}
 function printDirectoryProfile(studentId){const row=state.directory?.rows.find(item=>String(item.student.id)===String(studentId));if(row)printHtmlDocument(directoryProfilePrintHtml(row),'portrait')}
 
 // ==========================================================================
@@ -972,11 +972,14 @@ var _officialFamilyPrint = function(credentials){
       ? '● Permanente · Sin caducidad'
       : ('Temporal hasta ' + escapeHtml(formatCancunDate(item.expiresAt)));
 
+    const credLogoHtml = window.CarpetaSchoolLogo
+      ? window.CarpetaSchoolLogo.getPrintLogoImgHtml({ legacyFallbackSrc: SCHOOL_LOGO_DATA_URI, alt: '', style: 'width:26px;height:26px;object-fit:contain;border:0;' })
+      : `<img src="${SCHOOL_LOGO_DATA_URI}" alt="" onerror="this.style.display='none'">`;
     return `
       <article class="credential" data-student="${escapeHtml(item.studentName)}">
         <div class="credential-title">ACCESO FAMILIAR</div>
         <header>
-          <img src="${SCHOOL_LOGO_DATA_URI}" alt="" onerror="this.style.display='none'">
+          ${credLogoHtml}
           <div>
             <b>${escapeHtml(school)}</b>
             <small>${escapeHtml(gradoGrupo)} · Ciclo escolar ${escapeHtml(cicloEscolar)}</small>
@@ -1575,6 +1578,9 @@ async function loadFamilyProfile(){
       familyRuntime.profile.loadedAt=Date.now();
       familyRuntime.profile.sessionKey=getActiveFamilySessionKey();
     }
+    if(window.CarpetaSchoolLogo&&typeof window.CarpetaSchoolLogo.syncFromFamilyPortalData==='function'){
+      window.CarpetaSchoolLogo.syncFromFamilyPortalData(familyPortalData);
+    }
     renderFamilyPortal();
     showFamilyPanel('familyAppPanel');
   }catch(error){
@@ -2164,8 +2170,11 @@ window.familyMessage = familyMessage;
       if (!brandWrap) {
         brandWrap = document.createElement('div');
         brandWrap.className = 'family-header-brand-wrap';
+        const familyLogoHtml = window.CarpetaSchoolLogo
+          ? window.CarpetaSchoolLogo.getPrintLogoImgHtml({ legacyFallbackSrc: 'school-logo.webp', width: 38, height: 38, style: 'width:38px;height:38px;object-fit:contain;border:0;' })
+          : '<img src="school-logo.webp" alt="Logo de la escuela" width="38" height="38">';
         brandWrap.innerHTML = `
-          <img src="school-logo.webp" alt="Logo de la escuela" width="38" height="38">
+          ${familyLogoHtml}
           <div class="family-header-titles">
             <span class="family-header-app-title">Carpeta Académica</span>
             <span class="family-header-sep">|</span>
@@ -2173,6 +2182,9 @@ window.familyMessage = familyMessage;
           </div>
         `;
         header.insertBefore(brandWrap, header.firstChild);
+        if (window.CarpetaSchoolLogo && typeof window.CarpetaSchoolLogo.applyToDom === 'function') {
+          window.CarpetaSchoolLogo.applyToDom();
+        }
       } else {
         const schoolNameEl = brandWrap.querySelector('.family-header-school-name');
         if (schoolNameEl) {
@@ -4857,7 +4869,7 @@ window.familyMessage = familyMessage;
               <h2>${escapeHtml(school.name || 'Escuela Primaria Francisco Hoil Torres T.V.')}</h2>
               <p>C.C.T. 23DPR0136V · CICLO ESCOLAR ${escapeHtml(cycleLabel)} · TURNO VESPERTINO</p>
             </div>
-            <img src="school-logo.webp" alt="Logo escolar" width="46" height="46">
+            ${window.CarpetaSchoolLogo ? window.CarpetaSchoolLogo.getPrintLogoImgHtml({ legacyFallbackSrc: 'school-logo.webp', alt: 'Logo escolar', width: 46, height: 46, style: 'width:46px;height:46px;object-fit:contain;border:0;' }) : '<img src="school-logo.webp" alt="Logo escolar" width="46" height="46">'}
           </div>
 
           <div class="family-report-sheet-banner">

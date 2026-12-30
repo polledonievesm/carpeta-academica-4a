@@ -541,7 +541,7 @@ function refreshCount(manual=false){
 
 
 let cur,d,saved,rev,busy,msg,archives,month,dirty,gen,epoch=0,event,editing,ready,wizardVisible=false,rosterReady=false,teacherLookupStarted=false
-let confirmedNoActive=false
+let confirmedNoActive=false,startNewCycleMode=false,draftLogoPayload=null,draftLogoMsg='',draftLogoErr=false,confirmCycleDialog=null
 /** Fase 2 · Consulta del ZIP histórico dentro de la vista docente habitual.
  * Los datos son memoria de la sesión; no usan localStorage ni el padrón activo.
  * La tabla se construye con textContent, nunca con HTML devuelto por el servidor.
@@ -703,7 +703,7 @@ let activeEditMode='',activeEditOpId=''
 
 function reset(){
 
- closeArchive52();confirmedNoActive=false;activeEditMode='';activeEditOpId='';releaseSource()
+ closeArchive52();closeConfirmDialog52();confirmedNoActive=false;startNewCycleMode=false;draftLogoPayload=null;draftLogoMsg='';draftLogoErr=false;activeEditMode='';activeEditOpId='';releaseSource()
 
  epoch++;wizardVisible=false;rosterReady=false;teacherLookupStarted=false;gen=session();d=saved=rev=event=null;editing=-1;month='';archives=[];busy=dirty=ready=false;msg=''
 
@@ -1052,11 +1052,13 @@ function panel(){
     <article><small>ARCHIVO HISTÓRICO · SOLO LECTURA</small><h3>Ciclos archivados</h3>${previous||'Sin ciclos archivados.'}</article></div>`
  }
 
- if(confirmedNoActive)return `<div class="kc-grid"><article><small>GESTIÓN DE CICLOS ESCOLARES</small><h2>Sin ciclo activo</h2><p>El ciclo anterior está archivado. El inicio de un nuevo ciclo permanece bloqueado durante la revisión.</p>${btn('reload','Consultar servidor')}</article><article><small>◷ ARCHIVO HISTÓRICO</small><h3>Ciclos archivados · Solo lectura</h3>${archives.length?archives.map((a,i)=>`<p>${esc(a.cycle)} · ${esc(a.gradeGroup||'Sin configurar')} ${btn('viewArchive'+i,'Consultar',true)}</p>`).join(''):'Sin ciclos archivados.'}</article></div>`
+ if(confirmedNoActive)return `<div class="kc-grid"><article><small>GESTIÓN DE CICLOS ESCOLARES</small><h2>Sin ciclo activo</h2><p>El ciclo anterior está archivado en modo solo lectura. Cuando conozcas tu escuela, grado y grupo, puedes iniciar el nuevo ciclo en un par limpio de libros de Google Sheets.</p><div class="kc-action-row">${btn('startNewCycle','Iniciar nuevo ciclo escolar',true)} ${btn('reload','Consultar servidor')}</div></article><article><small>◷ ARCHIVO HISTÓRICO</small><h3>Ciclos archivados · Solo lectura</h3>${archives.length?archives.map((a,i)=>`<p>${esc(a.cycle)} · ${esc(a.gradeGroup||'Sin configurar')} ${btn('viewArchive'+i,'Consultar',true)}</p>`).join(''):'Sin ciclos archivados.'}</article></div>`
 
  actual()
  const isolated=isIsolatedTestEnv()
  const calPending=!cur.start||!cur.end||cur.calendarPending
+ const logoApi=window.CarpetaSchoolLogo
+ const logoSt=logoApi?.getState?.()||{hasLogo:false}
 
  return `<div class="kc-grid"><article><small>● CICLO ACTUAL</small><h2>${esc(cur.cycle)} · ${esc(cur.gradeGroup||'Sin configurar')}</h2>
 
@@ -1065,8 +1067,9 @@ function panel(){
  <p>${calPending?'<strong>Calendario pendiente</strong>':fmt(cur.start)+' – '+fmt(cur.end)}</p>
  <p>${esc(cur.shift||'Turno pendiente')} · ${esc(cur.timeZone||'Zona horaria pendiente')}</p>
  <b><span id="kc-current-student-count">${currentStudentCount52()}</span> · ${esc(cur.officialDays??'—')} días de referencia</b>
+ <p>${logoSt.hasLogo?'Logotipo escolar activo en Google Drive.':'Sin logotipo escolar configurado (se muestra en blanco, sin marcos).'}</p>
  <p>${rev?'Datos consultados en el servidor de ciclos.':'Datos disponibles en esta sesión. Las fechas de referencia se revisan en Configuración.'}</p>
- ${btn('openCurrentSettings','Revisar calendario y periodos')} ${btn('openCurrentStudents','Ver lista de alumnos')}</article>
+ <div class="kc-action-row">${btn('openCurrentSettings','Revisar calendario y logotipo')} ${btn('openCurrentStudents','Ver lista de alumnos')} <button type="button" data-k="closeCycle" class="btn danger">Cerrar ciclo escolar</button></div></article>
 
  <article><small>→ PRÓXIMO CICLO</small><h2>${esc(saved?.cycle||M.fresh(cur.cycle).cycle)}</h2>
 
@@ -1086,9 +1089,17 @@ let eventPage=0,tabCal=0; function general(){
 
  const field=(k,i)=>input(k,fields[i],d[k],k==='grade'?['1.º','2.º','3.º','4.º','5.º','6.º']:k==='shift'?['Matutino','Vespertino','Tiempo completo','Otro']:'text')
  const groupFields=['teacher','shift','grade','group','timeZone']
+ const hasDraftLogo=Boolean(draftLogoPayload&&draftLogoPayload.dataUrl)
  return `<div class="generalBlocks"><section><strong>Escuela</strong><div class="general">${input("assignment","¿Dónde trabajarás?",d.assignment,["Misma escuela","Otra escuela","Por definir"])}${input('cycle','Ciclo propuesto',d.cycle).replace('<input ','<input readonly ')}
 
  ${M.fields.map((k,i)=>groupFields.includes(k)?'':field(k,i)).join('')}</div></section><section><strong>Grupo y docente</strong><div class="general">${groupFields.map(k=>field(k,M.fields.indexOf(k))).join('')}</div></section></div>
+
+ <section class="kc-logo-section"><strong>Logotipo de la escuela (opcional)</strong>
+ <p class="muted">Si la escuela cuenta con logotipo (PNG, JPG o WebP · máx. 500 KB), se guardará en Google Drive y aparecerá en encabezados, Portal Familiar y reportes PDF. Si no se carga ninguno, el espacio queda en blanco sin marcos.</p>
+ ${hasDraftLogo?`<img class="kc-logo-preview" src="${esc(draftLogoPayload.dataUrl)}" alt="Vista previa del logotipo de la escuela"><p class="muted">${esc(draftLogoPayload.fileName||'Logotipo seleccionado')}</p>`:`<p class="muted">Sin logotipo seleccionado · se mostrará en blanco, sin marcos.</p>`}
+ <div class="kc-action-row"><label class="btn ${hasDraftLogo?'':'primary'}" style="display:inline-flex;align-items:center;cursor:pointer;margin:0"><span>${hasDraftLogo?'Cambiar logotipo':'Subir logotipo (opcional)'}</span><input type="file" data-draft-logo accept="image/png,image/jpeg,image/webp" hidden style="display:none"></label>${hasDraftLogo?btn('clearDraftLogo','Quitar logotipo'):''}</div>
+ ${draftLogoMsg?`<p role="status" style="margin:6px 0 0;font-size:13px;font-weight:600;color:${draftLogoErr?'#a32929':'#166534'}">${esc(draftLogoMsg)}</p>`:''}
+ </section>
 
  <details ${d.assignment==="Misma escuela"?"":"hidden"}><summary>Recuperar información del ciclo actual</summary>${M.fields.filter(k=>cur[k]).map(k=>box(k,fields[M.fields.indexOf(k)]+' · '+cur[k],false)).join('')}${btn('copy','Copiar selección')}</details>`
 
@@ -1415,7 +1426,7 @@ function review(){
 
 
  <div class="summaryCards">${notes.map((txt,i)=>`<button type="button" data-k="go${i+1}" class="rowCheck ${i===3||i===2&&d.studentMode==='later'?'later':ready[i]?'ok':'todo'}"><strong>${names[i]} ›</strong><b>${i===3?'Opcional':i===2&&d.studentMode==='later'?'Para después':ready[i]?'✓ Listo':'Pendiente'}</b><span>${esc(txt)}</span></button>`).join('')}</div>
- <p id="why">${listo?(d.studentMode==='later'?'Puedes preparar el ciclo e inscribir después.':'Puedes marcar el ciclo como preparado.'):'Pulsa un pendiente para completarlo o continúa después en esta pestaña.'}</p><button aria-describedby="why" type="button" class="btn primary" data-k="prepare" ${listo?"":"disabled"}>Marcar como preparado</button> </div></div>`
+ <p id="why">${listo?(startNewCycleMode?'Todo listo para iniciar el nuevo ciclo en un par limpio de libros de Google Sheets.':d.studentMode==='later'?'Puedes preparar el ciclo e inscribir después.':'Puedes marcar el ciclo como preparado.'):'Pulsa un pendiente para completarlo o continúa después en esta pestaña.'}</p><div class="kc-action-row">${startNewCycleMode?`<button aria-describedby="why" type="button" class="btn primary" data-k="confirmStartNewCycle" ${listo?"":"disabled"}>Iniciar nuevo ciclo escolar</button>`:`<button aria-describedby="why" type="button" class="btn primary" data-k="prepare" ${listo?"":"disabled"}>Marcar como preparado</button>`}</div> </div></div>`
 
 }
 
@@ -1649,6 +1660,8 @@ function draw(){
  r.oninput=async e=>{if(e.target.hasAttribute("data-photo"))return;if(e.target.hasAttribute('data-school-source'))return;if(e.target.dataset.field==="assignment"){await change(e);draw();return}change(e);actualiza();if(d?.step===2)refreshCount()}
 
  r.onchange=e=>{if(e.target.hasAttribute('data-photo'))return photoList(e.target)
+
+  if(e.target.hasAttribute('data-draft-logo')){handleDraftLogoSelect52(e.target);return}
 
   if(e.target.hasAttribute('data-school-source')){loadSource(e.target.files[0]).catch(()=>ask('No se pudo abrir el calendario.'));return}
 
@@ -1936,9 +1949,197 @@ async function submitActiveCycleUpdate52(patch){
  }finally{if(stamp===epoch){busy=false;draw()}}
 }
 
+function closeConfirmDialog52(){
+ const dlg=confirmCycleDialog
+ confirmCycleDialog=null
+ if(dlg){if(dlg.open)dlg.close();dlg.remove()}
+}
+
+async function handleDraftLogoSelect52(inputEl){
+ const file=inputEl.files&&inputEl.files[0]
+ inputEl.value=''
+ if(!file)return
+ const api=window.CarpetaSchoolLogo
+ if(!api||typeof api.validateAndReadFile!=='function'){
+  draftLogoErr=true;draftLogoMsg='Validador de logotipo no disponible.';draw();return
+ }
+ try{
+  const parsed=await api.validateAndReadFile(file)
+  draftLogoPayload=parsed;draftLogoErr=false;draftLogoMsg='Logotipo listo para guardarse en el nuevo ciclo.'
+ }catch(err){
+  draftLogoErr=true;draftLogoMsg=(err&&err.message)||'Archivo de logotipo no válido.'
+ }
+ draw()
+}
+
+/**
+ * 29/12/2026 · Bloque A · Diálogo de confirmación escrita para cierre anual (CERRAR <ciclo>)
+ * o apertura de nuevo ciclo en libros limpios (INICIAR <ciclo>).
+ * Jamás simula éxito ni altera el estado local sin confirmación real del servidor (ok === true).
+ */
+function openTypedCycleDialog52(config){
+ if(!auth()||session()!==gen)return
+ closeConfirmDialog52()
+ const stamp=epoch, token=gen, oldFocus=document.activeElement
+ const phrase=String(config.phrase||'').trim()
+ const dlg=document.createElement('dialog')
+ confirmCycleDialog=dlg
+ dlg.className='kc-confirm-dialog'+(config.mode==='activate'?' is-activate':'')
+ dlg.setAttribute('aria-labelledby','kcConfirmTitle')
+ dlg.innerHTML=`<header><span class="kc-confirm-icon" aria-hidden="true">${config.mode==='activate'?'✓':'!'}</span><h2 id="kcConfirmTitle"></h2></header>
+ <p id="kcConfirmLead"></p>
+ <ul id="kcConfirmList"></ul>
+ <div class="kc-phrase-box">
+  <label for="kcConfirmInput">Para confirmar, escribe exactamente: <strong id="kcConfirmPhrase"></strong>
+   <input type="text" id="kcConfirmInput" autocomplete="off" spellcheck="false" placeholder="">
+  </label>
+  <p class="kc-confirm-status" id="kcConfirmStatus" role="status" aria-live="polite"></p>
+ </div>
+ <footer><button type="button" id="kcConfirmCancel">Cancelar</button><button type="button" id="kcConfirmSubmit" class="kc-confirm-submit" disabled></button></footer>`
+ const q=s=>dlg.querySelector(s)
+ q('#kcConfirmTitle').textContent=config.title
+ q('#kcConfirmLead').textContent=config.lead
+ for(const item of config.bullets){const li=document.createElement('li');li.textContent=item;q('#kcConfirmList').append(li)}
+ q('#kcConfirmPhrase').textContent=phrase
+ const inp=q('#kcConfirmInput'), submitBtn=q('#kcConfirmSubmit'), cancelBtn=q('#kcConfirmCancel'), st=q('#kcConfirmStatus')
+ inp.placeholder=phrase
+ submitBtn.textContent=config.submitLabel
+ let running=false
+ const setStatus=(text,isErr=false,isOk=false)=>{st.textContent=text;st.dataset.error=String(isErr);st.dataset.ok=String(isOk)}
+ const syncBtn=()=>{submitBtn.disabled=running||inp.value.trim()!==phrase}
+ inp.addEventListener('input',()=>{
+  syncBtn()
+  if(!running&&inp.value.trim()&&inp.value.trim()!==phrase)setStatus('Escribe exactamente: '+phrase,false,false)
+  else if(!running&&inp.value.trim()===phrase)setStatus('Frase de confirmación correcta.',false,true)
+  else if(!running)setStatus('')
+ })
+ cancelBtn.onclick=()=>{if(!running)dlg.close()}
+ dlg.onclose=()=>{
+  if(confirmCycleDialog===dlg)confirmCycleDialog=null
+  dlg.remove()
+  if(oldFocus?.isConnected&&auth()&&session()===token)oldFocus.focus({preventScroll:true})
+ }
+ submitBtn.onclick=async()=>{
+  if(running||inp.value.trim()!==phrase||stamp!==epoch||session()!==token||!auth())return
+  running=true;inp.disabled=true;cancelBtn.disabled=true;syncBtn()
+  setStatus(config.pendingLabel||'Comunicando con Google Apps Script…')
+  try{
+   const result=await config.onConfirm(phrase)
+   if(stamp!==epoch||session()!==token||!auth()){dlg.close();return}
+   setStatus(result?.message||'Operación confirmada en el servidor.',false,true)
+   await new Promise(r=>setTimeout(r,350))
+   dlg.close()
+   if(typeof config.onDone==='function')config.onDone(result)
+  }catch(err){
+   if(stamp!==epoch||session()!==token||!auth()){dlg.close();return}
+   const rawMsg=String((err&&err.message)||'No se pudo completar la operación en el servidor.')
+   const friendly=/bloqueada|MULTICICLO_ALLOW_TRANSITION|protegida|autorizada/i.test(rawMsg)
+    ?'Protección activa en el servidor: el cierre y la apertura anual están bloqueados durante el ciclo escolar vigente para evitar cambios accidentales. Ningún dato fue modificado.'
+    :rawMsg
+   setStatus(friendly,true,false)
+   running=false;inp.disabled=false;cancelBtn.disabled=false;syncBtn()
+  }
+ }
+ document.body.append(dlg)
+ dlg.showModal()
+ inp.focus()
+}
+
+function openCloseCycleDialog52(){
+ if(!cur||!cur.cycle||confirmedNoActive||cur.phase3Isolation===true)return
+ const cycle=cur.cycle
+ openTypedCycleDialog52({
+  mode:'close',
+  title:'Cerrar ciclo escolar '+cycle,
+  lead:'Esta acción prepara el cierre anual del ciclo '+cycle+' y lo archiva en modo de solo lectura.',
+  bullets:[
+   'Genera y verifica un respaldo ZIP completo en Google Drive (académico, asistencia, evaluaciones, directorio, pagos y fotos).',
+   'Archiva el ciclo '+cycle+' en modo solo lectura; podrás consultarlo después en Archivo histórico.',
+   'El cierre es independiente: no necesitas tener aún el calendario oficial ni los alumnos del próximo ciclo.',
+   'Cuando inicies el siguiente ciclo después, se creará un par limpio de libros de Google Sheets.'
+  ],
+  phrase:'CERRAR '+cycle,
+  submitLabel:'Confirmar cierre anual',
+  pendingLabel:'Verificando respaldo ZIP y archivando ciclo en el servidor…',
+  onConfirm:async(confirmation)=>{
+   const raw=await window.server('closeSchoolCycle',{cycle,confirmation})
+   const res=raw?.data&&raw.ok===undefined?raw.data:(raw?.data?.ok===true?raw.data:raw)
+   if(!res||res.ok!==true||res.status!=='Archivado'||res.verifiedInSheets!==true){
+    throw Error(res?.error||'El servidor no confirmó el cierre y archivado del ciclo.')
+   }
+   return {res,message:'Ciclo '+cycle+' archivado y verificado en Google Sheets.'}
+  },
+  onDone:()=>{
+   msg='Ciclo '+cycle+' cerrado y archivado en modo solo lectura.'
+   sync()
+  }
+ })
+}
+
+function openActivateNewCycleDialog52(){
+ if(!d||!startNewCycleMode)return
+ let normalized
+ try{
+  const prevCycle=(archives[archives.length-1]?.cycle)||cur?.cycle||'2026-2027'
+  normalized=M.normalize({...d,status:'Preparado'},prevCycle)
+ }catch(err){
+  return ask('Revisa los datos obligatorios antes de iniciar el nuevo ciclo.')
+ }
+ const cycle=normalized.cycle
+ openTypedCycleDialog52({
+  mode:'activate',
+  title:'Iniciar nuevo ciclo escolar '+cycle,
+  lead:'Se creará un par nuevo y limpio de Google Sheets en tu Drive para el ciclo '+cycle+'.',
+  bullets:[
+   'Se crean dos libros nuevos limpios: Académico/Asistencia (43 pestañas) y Pagos (7 pestañas).',
+   'Los libros del ciclo anterior permanecen intactos en Google Drive en modo solo lectura.',
+   'Se conservan únicamente tus credenciales docentes, la configuración institucional, el logotipo opcional y los catálogos que marcaste.',
+   normalized.calendarPending?'El calendario quedará pendiente y podrás cargarlo después sin copiar fechas anteriores.':'El calendario ingresado se guardará y verificará en el nuevo libro.',
+   normalized.studentMode==='later'?'La lista de alumnos quedará pendiente para inscribirlos después.':'Se cargarán únicamente los alumnos que seleccionaste o agregaste.'
+  ],
+  phrase:'INICIAR '+cycle,
+  submitLabel:'Crear libros e iniciar ciclo',
+  pendingLabel:'Creando y verificando los libros limpios del nuevo ciclo en Google Drive…',
+  onConfirm:async(confirmation)=>{
+   const raw=await window.server('activateSchoolCycle',{
+    cycle,
+    confirmation,
+    bookPerCycle:true,
+    draft:normalized,
+    logoPayload:draftLogoPayload?{dataUrl:draftLogoPayload.dataUrl,mimeType:draftLogoPayload.mimeType,fileName:draftLogoPayload.fileName}:null
+   })
+   const res=raw?.data&&raw.ok===undefined?raw.data:(raw?.data?.ok===true?raw.data:raw)
+   if(!res||res.ok!==true||res.verifiedInSheets!==true){
+    throw Error(res?.error||'El servidor no confirmó la creación del nuevo ciclo.')
+   }
+   return {res,message:'Ciclo '+cycle+' iniciado en un par limpio de libros de Google Sheets.'}
+  },
+  onDone:()=>{
+   startNewCycleMode=false;wizardVisible=false;d=null;dirty=false;draftLogoPayload=null
+   msg='Nuevo ciclo '+cycle+' iniciado y verificado en el servidor.'
+   sync()
+  }
+ })
+}
+
 async function action(k){
- if(['closeCycle','startNewCycle','confirmStartNewCycle'].includes(k))
-  return ask('El cierre y la apertura desde la web permanecen bloqueados hasta completar la integración.')
+ if(k==='closeCycle'){
+  if(cur?.phase3Isolation===true)return ask('El cierre desde la web permanece bloqueado durante la revisión aislada.')
+  return openCloseCycleDialog52()
+ }
+ if(k==='startNewCycle'){
+  if(!confirmedNoActive||cur?.phase3Isolation===true)return ask('Primero cierra y archiva el ciclo vigente para iniciar un nuevo ciclo escolar.')
+  const prevCycle=(archives[archives.length-1]?.cycle)||cur?.cycle||'2026-2027'
+  startNewCycleMode=true;wizardVisible=true;tabCal=0;eventPage=0;releaseSource()
+  d=M.fresh(prevCycle);clearEvent();month='';dirty=false;msg='';draw();return
+ }
+ if(k==='confirmStartNewCycle'){
+  if(!startNewCycleMode||cur?.phase3Isolation===true)return ask('El cierre y la apertura desde la web permanecen bloqueados durante la revisión aislada.')
+  return openActivateNewCycleDialog52()
+ }
+ if(k==='clearDraftLogo'){
+  draftLogoPayload=null;draftLogoMsg='Logotipo retirado del borrador. Se mostrará en blanco, sin marcos.';draftLogoErr=false;draw();return
+ }
  if(k==='editActiveCalendar'){
   if(!cur||cur.phase3Isolation!==true)return
   const baseCal=cur.calendar||{}
@@ -1991,6 +2192,7 @@ async function action(k){
  }
  if(k==='backToCurrent'){
   if(activeEditMode){activeEditMode='';activeEditOpId='';d=null;wizardVisible=false;draw();return}
+  if(startNewCycleMode){startNewCycleMode=false;d=null;wizardVisible=false;draw();return}
   flushDraft()
   wizardVisible=false
   draw()
@@ -2188,7 +2390,8 @@ function mount(){
 
  new MutationObserver(update).observe(sec,{attributes:true,attributeFilter:['class']})
 
- window.addEventListener('pagehide',()=>{closeArchive52();flushDraft()})
+ window.addEventListener('pagehide',()=>{closeArchive52();closeConfirmDialog52();flushDraft()})
+ window.addEventListener('carpeta-school-logo-changed',()=>{if(cyclesViewRoot()&&!wizardVisible&&!busy)draw()})
 
  update()
 
