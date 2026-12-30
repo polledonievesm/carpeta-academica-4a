@@ -87,11 +87,6 @@ function bindUI(){
   $('#evaluationList').addEventListener('change',updateClassEvaluation);
   $('#evaluationList').addEventListener('input',updateClassEvaluation);
   $('#loginForm').addEventListener('submit',login);
-  $('#backupFileInput')?.addEventListener('change', e => {
-    if (e.target.files && e.target.files[0]) {
-      window.restoreGroupBackupFromFile(e.target.files[0]);
-    }
-  });
   $('#paymentEventForm').addEventListener('submit',createPaymentEvent);
   $('#studentPaymentForm').addEventListener('submit',saveStudentPayment);
   $('#paymentCutForm').addEventListener('submit',savePaymentCut);
@@ -231,8 +226,8 @@ Object.assign(actions, {
     });
   },
   'sync-styles': (...args) => (window.syncLearningStyles || (typeof syncLearningStyles !== 'undefined' ? syncLearningStyles : null))?.(...args),
-  'open-payments': (...args) => (window.openPayments || (typeof openPayments !== 'undefined' ? openPayments : null))?.(...args),
-  'refresh-payments': (...args) => (window.loadPayments || (typeof loadPayments !== 'undefined' ? loadPayments : null))?.(...args),
+  'open-payments': () => (window.openPayments || (typeof openPayments !== 'undefined' ? openPayments : null))?.(),
+  'refresh-payments': () => (window.loadPayments || (typeof loadPayments !== 'undefined' ? loadPayments : null))?.(true),
   'sync-payment-students': (...args) => (window.syncPaymentStudents || (typeof syncPaymentStudents !== 'undefined' ? syncPaymentStudents : null))?.(...args),
   'toggle-payment-event-form': (...args) => (window.togglePaymentEventForm || (typeof togglePaymentEventForm !== 'undefined' ? togglePaymentEventForm : null))?.(...args),
   'open-payment-event': btn => (window.openPaymentEvent || (typeof openPaymentEvent !== 'undefined' ? openPaymentEvent : null))?.(btn.dataset.id),

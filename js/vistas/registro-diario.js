@@ -3825,8 +3825,9 @@ function showStudentBreakdownModal(type, classId) {
 }
 window.showStudentBreakdownModal = showStudentBreakdownModal;
 
+// 30/12/2026 · Auditoría integral · Preservar valores numéricos 0 (str ?? '') sin convertirlos en cadena vacía.
 function escapeHtml(str) {
-  return String(str || '').replace(/[&<>"']/g, m => ({
+  return String(str ?? '').replace(/[&<>"']/g, m => ({
     '&': '&amp;',
     '<': '&lt;',
     '>': '&gt;',

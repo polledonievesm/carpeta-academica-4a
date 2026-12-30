@@ -303,6 +303,11 @@ async function loadApp() {
       window.CarpetaSchoolLogo.loadFromServer().catch(() => {});
     }
     unlockTeacherApp();
+    // 30/12/2026 · REG-010 · Re-inicializar vista abierta por URL/recarga directa una vez autenticada la sesión.
+    const activeViewEl = document.querySelector('.view.active');
+    if (activeViewEl && activeViewEl.id && activeViewEl.id !== 'dashboard' && typeof showView === 'function') {
+      showView(activeViewEl.id, false);
+    }
     hideBoot();
     setLoading(false);
     setGasSyncStatus('synced', '✓ Conectado');
