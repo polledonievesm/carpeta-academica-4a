@@ -272,77 +272,114 @@ function isSessionError(message) {
  *   - 04/12/2026 (Seguridad Transversal): Verificación de generación de sesión y limpieza
  *     unificada mediante 'clearTeacherSession'.
  */
+let loadAppPromise = null;
+let loadAppGen = -1;
+
 async function loadApp() {
   const reqGen = (typeof getSessionGeneration === 'function') ? getSessionGeneration() : 0;
   const isCurrentGen = () => (typeof getSessionGeneration !== 'function') || getSessionGeneration() === reqGen;
 
+  // Evitar solicitudes simultáneas o ciclos repetidos dentro de la misma sesión
+  if (loadAppPromise && loadAppGen === reqGen) {
+    return loadAppPromise;
+  }
+
+  if (!state.bootstrapLoaded) {
+    if (typeof lockTeacherApp === 'function') lockTeacherApp();
+    showBoot('Cargando datos del grupo desde Google…', false);
+  }
   setGasSyncStatus('syncing', 'Conectando con Google…');
   let slowTimer = setTimeout(() => {
-    if (isCurrentGen()) setGasSyncStatus('slow', 'Google tarda más de lo habitual…');
-  }, 7000);
-  try {
-    let data;
-    try {
-      data = await server('getBootstrapDataLite');
-    } catch (error) {
-      if (!isCurrentGen()) return;
-      if (!/acción solicitada no está permitida/i.test(String(error.message || ''))) throw error;
-      data = await server('getBootstrapData');
-    }
-    clearTimeout(slowTimer);
-
-    // Descartar respuesta tardía perteneciente a una sesión cerrada o reemplazada
-    if (!isCurrentGen() || !sessionToken) return;
-
-    const currentUser = state.user;
-    Object.assign(state, data);
-    if (currentUser && !state.user) state.user = currentUser;
-    saveBootstrapCache(data);
-    renderAll();
-    if (window.CarpetaSchoolLogo && typeof window.CarpetaSchoolLogo.loadFromServer === 'function') {
-      window.CarpetaSchoolLogo.loadFromServer().catch(() => {});
-    }
-    unlockTeacherApp();
-    // 30/12/2026 · REG-010 · Re-inicializar vista abierta por URL/recarga directa una vez autenticada la sesión.
-    const activeViewEl = document.querySelector('.view.active');
-    if (activeViewEl && activeViewEl.id && activeViewEl.id !== 'dashboard' && typeof showView === 'function') {
-      showView(activeViewEl.id, false);
-    }
-    hideBoot();
-    setLoading(false);
-    setGasSyncStatus('synced', '✓ Conectado');
-    gasSyncFadeTimer = setTimeout(() => {
-      if (isCurrentGen()) setGasSyncStatus('hidden');
-    }, 2200);
-  } catch (e) {
-    clearTimeout(slowTimer);
-    if (!isCurrentGen()) return;
-    setLoading(false);
-    if (isSessionError(e.message)) {
-      if (typeof clearTeacherSession === 'function') {
-        clearTeacherSession({
-          reason: 'session_expired',
-          message: e.message,
-          showLoginModal: true,
-          reload: false
-        });
-      } else {
-        sessionToken = '';
-        if (typeof state !== 'undefined' && state) state.user = null;
-        if (typeof window !== 'undefined' && window.state) window.state.user = null;
-        if (typeof window.clearEvalSession === 'function') window.clearEvalSession({ reason: 'session_expired' });
-        try {
-          window.dispatchEvent(new CustomEvent('carpeta-session-ended', { detail: { reason: 'session_expired' } }));
-        } catch (_) {}
-        localStorage.removeItem(SESSION_KEY);
-        localStorage.removeItem(BOOTSTRAP_CACHE_KEY);
-        hideBoot();
-        setGasSyncStatus('hidden');
-        showLogin(e.message);
+    if (isCurrentGen()) {
+      setGasSyncStatus('slow', 'Google tarda más de lo habitual…');
+      if (!state.bootstrapLoaded) {
+        showBoot('Google tarda más de lo habitual en responder…', false);
       }
-    } else if (!/SESSION_STALE/i.test(String(e.message || ''))) {
-      setGasSyncStatus('error', '⚠️ Sin conexión · Reintentar', () => loadApp());
-      showBoot('No fue posible cargar los datos. Revisa tu conexión y vuelve a intentarlo.', true);
     }
-  }
+  }, 7000);
+
+  const run = (async () => {
+    try {
+      let data;
+      try {
+        data = await server('getBootstrapDataLite');
+      } catch (error) {
+        if (!isCurrentGen()) return;
+        if (!/acción solicitada no está permitida/i.test(String(error.message || ''))) throw error;
+        data = await server('getBootstrapData');
+      }
+      clearTimeout(slowTimer);
+
+      // Descartar respuesta tardía perteneciente a una sesión cerrada o reemplazada
+      if (!isCurrentGen() || !sessionToken) return;
+
+      const currentUser = state.user;
+      Object.assign(state, data);
+      state.bootstrapLoaded = true;
+      if (currentUser && !state.user) state.user = currentUser;
+      saveBootstrapCache(data);
+      renderAll();
+      if (window.CarpetaSchoolLogo && typeof window.CarpetaSchoolLogo.loadFromServer === 'function') {
+        window.CarpetaSchoolLogo.loadFromServer().catch(() => {});
+      }
+      unlockTeacherApp();
+      // 30/12/2026 · REG-011 · Re-inicializar vista abierta por URL/recarga directa una vez autenticada la sesión.
+      const activeViewEl = document.querySelector('.view.active');
+      if (activeViewEl && activeViewEl.id && activeViewEl.id !== 'dashboard' && typeof showView === 'function') {
+        showView(activeViewEl.id, false);
+      }
+      hideBoot();
+      setLoading(false);
+      setGasSyncStatus('synced', '✓ Conectado');
+      gasSyncFadeTimer = setTimeout(() => {
+        if (isCurrentGen()) setGasSyncStatus('hidden');
+      }, 2200);
+    } catch (e) {
+      clearTimeout(slowTimer);
+      if (!isCurrentGen()) return;
+      setLoading(false);
+      if (isSessionError(e.message)) {
+        if (typeof clearTeacherSession === 'function') {
+          clearTeacherSession({
+            reason: 'session_expired',
+            message: e.message,
+            showLoginModal: true,
+            reload: false
+          });
+        } else {
+          sessionToken = '';
+          if (typeof state !== 'undefined' && state) { state.user = null; state.bootstrapLoaded = false; }
+          if (typeof window !== 'undefined' && window.state) { window.state.user = null; window.state.bootstrapLoaded = false; }
+          if (typeof window.clearEvalSession === 'function') window.clearEvalSession({ reason: 'session_expired' });
+          try {
+            window.dispatchEvent(new CustomEvent('carpeta-session-ended', { detail: { reason: 'session_expired' } }));
+          } catch (_) {}
+          localStorage.removeItem(SESSION_KEY);
+          localStorage.removeItem(BOOTSTRAP_CACHE_KEY);
+          hideBoot();
+          setGasSyncStatus('hidden');
+          showLogin(e.message);
+        }
+      } else if (!/SESSION_STALE/i.test(String(e.message || ''))) {
+        const rawMsg = String(e && e.message || '').trim();
+        const isTimeout = /tard[oó] demasiado|timeout/i.test(rawMsg);
+        const userMsg = isTimeout
+          ? 'No se recibió respuesta del servidor de Google Apps Script (tiempo agotado). Verifica tu conexión o el despliegue de Apps Script y vuelve a intentarlo.'
+          : (rawMsg
+              ? `No fue posible cargar los datos del servidor: ${rawMsg}. Vuelve a intentarlo.`
+              : 'No fue posible cargar los datos. Revisa tu conexión o el servidor de Apps Script y vuelve a intentarlo.');
+        setGasSyncStatus('error', '⚠️ Error de servidor · Reintentar', () => loadApp());
+        showBoot(userMsg, true);
+      }
+    } finally {
+      if (loadAppPromise === run) {
+        loadAppPromise = null;
+        loadAppGen = -1;
+      }
+    }
+  })();
+
+  loadAppGen = reqGen;
+  loadAppPromise = run;
+  return run;
 }
