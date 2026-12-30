@@ -140,11 +140,26 @@ async function submitEnrollment(){
   try{const result=await enrollmentApi('submitEnrollment');enrollmentDraftData.enrollment=result.enrollment;familyMessage(result.message);await printEnrollment(false)}catch(error){familyMessage(error.message,true)}finally{setLoading(false)}
 }
 
+let _isEnrollmentAdminLoading=false;
 function openEnrollmentAdmin(){showView('enrollment-admin');loadEnrollmentAdmin(false)}
 async function loadEnrollmentAdmin(force=false){
-  if(enrollmentAdminData&&!force){renderEnrollmentAdmin();return}await runAction(async()=>{await syncSiteUrlSafely();enrollmentAdminData=await server('getEnrollmentAdminData');renderEnrollmentAdmin()})
+  if(enrollmentAdminData&&!force){renderEnrollmentAdmin();return}
+  if(_isEnrollmentAdminLoading)return;
+  const hasToken=(typeof sessionToken!=='undefined'&&Boolean(sessionToken))||Boolean(typeof window!=='undefined'&&window.sessionToken);
+  if(!hasToken)return;
+  _isEnrollmentAdminLoading=true;
+  try{await runAction(async()=>{enrollmentAdminData=await server('getEnrollmentAdminData');renderEnrollmentAdmin()})}
+  finally{_isEnrollmentAdminLoading=false}
 }
 function renderEnrollmentAdmin(){
+  if(!enrollmentAdminData){
+    const hasToken=(typeof sessionToken!=='undefined'&&Boolean(sessionToken))||Boolean(typeof window!=='undefined'&&window.sessionToken);
+    if(hasToken&&!_isEnrollmentAdminLoading){
+      if($('#enrollmentPeriods'))$('#enrollmentPeriods').innerHTML='<p class="muted">Cargando periodos de inscripción desde Google Sheets…</p>';
+      loadEnrollmentAdmin(false);
+    }
+    return;
+  }
   const stats=enrollmentAdminData?.stats||{};$('#enrollmentAdminStats').innerHTML=[['Fichas',stats.total||0],['Borradores',stats.drafts||0],['Enviadas',stats.submitted||0],['Aprobadas',stats.approved||0]].map(([label,value])=>`<div class="stat"><b>${value}</b><span>${label}</span></div>`).join('');
   $('#enrollmentPeriods').innerHTML=(enrollmentAdminData?.periods||[]).length?enrollmentAdminData.periods.map(period=>`<article class="enrollment-period-card"><div><span class="directory-state ${period.status==='ABIERTO'?'success':'muted-state'}">${escapeHtml(period.status)}</span><h3>${escapeHtml(period.name)}</h3><p>${escapeHtml([period.group,period.cycle,period.startDate&&'Desde '+formatDateShort(period.startDate),period.endDate&&'Hasta '+formatDateShort(period.endDate)].filter(Boolean).join(' · '))}</p></div><div class="button-row">${period.url?`<button class="btn primary small" data-action="copy-enrollment-link" data-url="${escapeHtml(period.url)}">Copiar enlace</button>`:''}<button class="btn small" data-action="toggle-enrollment-period" data-id="${escapeHtml(period.id)}" data-status="${period.status==='ABIERTO'?'CERRADO':'ABIERTO'}">${period.status==='ABIERTO'?'Cerrar':'Reabrir'}</button></div></article>`).join(''):'<p class="muted">Todavía no se ha creado un periodo de inscripción.</p>';renderEnrollmentAdminList();
 }
@@ -153,7 +168,7 @@ function renderEnrollmentAdminList(){
   $('#enrollmentAdminList').innerHTML=rows.length?rows.map(row=>`<article class="enrollment-admin-row"><div><span class="directory-state ${row.status==='APROBADA'?'success':row.status==='ENVIADA'?'warning':row.status==='REQUIERE_CORRECCION'?'danger':'muted-state'}">${escapeHtml(row.status.replaceAll('_',' '))}</span><h3>${escapeHtml(row.name)}</h3><p>${escapeHtml(row.curp||'CURP pendiente')} · ${escapeHtml(row.email)}</p><div class="enrollment-mini-progress"><i style="width:${row.percentage}%"></i></div></div><div><strong>${row.percentage}%</strong><button class="btn small" data-action="open-enrollment-detail" data-id="${escapeHtml(row.id)}">Abrir ficha</button></div></article>`).join(''):'<p class="muted">No se encontraron inscripciones.</p>';
 }
 function toggleEnrollmentPeriodForm(){$('#enrollmentPeriodFormPanel').classList.toggle('hidden-control')}
-async function createEnrollmentPeriod(event){event.preventDefault();const form=event.currentTarget;const payload=formData(form);await runAction(async()=>{const result=await server('createEnrollmentPeriod',payload);form.reset();$('#enrollmentPeriodFormPanel')?.classList.add('hidden-control');enrollmentAdminData=await server('getEnrollmentAdminData');renderEnrollmentAdmin();showDirectoryLink('Enlace general de inscripción','Envía el mismo enlace a todas las familias del grupo.',result.url);toast(result.message)})}
+async function createEnrollmentPeriod(event){event.preventDefault();const form=event.currentTarget;const payload=formData(form);await runAction(async()=>{await syncSiteUrlSafely();const result=await server('createEnrollmentPeriod',payload);form.reset();$('#enrollmentPeriodFormPanel')?.classList.add('hidden-control');enrollmentAdminData=await server('getEnrollmentAdminData');renderEnrollmentAdmin();showDirectoryLink('Enlace general de inscripción','Envía el mismo enlace a todas las familias del grupo.',result.url);toast(result.message)})}
 async function copyEnrollmentLink(url){try{await navigator.clipboard.writeText(url);toast('Enlace de inscripción copiado.')}catch(error){showDirectoryLink('Enlace de inscripción','Copia y envía este enlace a las familias.',url)}}
 async function toggleEnrollmentPeriod(id,status){if(!confirm(status==='CERRADO'?'¿Cerrar este periodo de inscripción?':'¿Reabrir este periodo?'))return;await runAction(async()=>{const result=await server('setEnrollmentPeriodStatus',id,status);enrollmentAdminData=await server('getEnrollmentAdminData');renderEnrollmentAdmin();toast(result.message)})}
 async function openEnrollmentAdminDetail(id){await runAction(async()=>{enrollmentAdminCurrent=await server('getEnrollmentAdminDetail',id);const data=enrollmentAdminCurrent.enrollment.data||{};$('#enrollmentAdminDialogTitle').textContent=[data.apellidoPaterno,data.apellidoMaterno,data.nombres].filter(Boolean).join(' ')||'Ficha de inscripción';$('#enrollmentAdminDetail').innerHTML=enrollmentDigitalCard(enrollmentAdminCurrent);$('#enrollmentAdminDialog').showModal()})}

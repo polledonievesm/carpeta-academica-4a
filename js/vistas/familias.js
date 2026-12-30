@@ -477,8 +477,8 @@ window.regenerateAllFamilyPasswordsNoExpiry = regenerateAllFamilyPasswordsNoExpi
    MÓDULO DE VISTA: FAMILIAS (DIRECTORIO, ACCESOS, PORTAL FAMILIAR Y AJUSTES)
    ========================================================================== */
 async function syncLearningStyles(){await runAction(async()=>{const r=await server('syncLearningStyles');state.students=r.students;state.config.estilosSpreadsheetId=state.config.estilosSpreadsheetId||'vinculado';renderStudents();renderStyles();renderAcademicOptions();toast(`${r.matched} resultado(s) VAK actualizados${r.unmatched.length?` · ${r.unmatched.length} sin coincidencia`:''}.`)})}
-function openDirectory(force=false){showView('directory');if(state.directory&&!force){renderDirectory();renderDirectoryBuilder();if(Date.now()-state.directoryLoadedAt>300000){fetchDirectoryAdminDataShared().then(()=>{renderDirectory();renderDirectoryBuilder()}).catch(err=>console.warn('Revalidación de directorio:',err))}return}loadDirectory(force)}
-async function loadDirectory(force=true){await runAction(async()=>{await syncSiteUrlSafely();await fetchDirectoryAdminDataShared({force});renderDirectory();renderDirectoryBuilder();$('#directoryNotice').innerHTML='<strong>Directorio protegido.</strong> Escribe al menos dos letras para buscar. Las familias solo consultan la ficha de su propio alumno.'})}
+function openDirectory(force=false){const alreadyActive=Boolean(document.getElementById('directory')?.classList.contains('active'));if(!alreadyActive){showView('directory');if(force)loadDirectory(true);return}if(state.directory&&!force){renderDirectory();renderDirectoryBuilder();if(Date.now()-state.directoryLoadedAt>300000){fetchDirectoryAdminDataShared().then(()=>{renderDirectory();renderDirectoryBuilder()}).catch(err=>console.warn('Revalidación de directorio:',err))}return}loadDirectory(force)}
+async function loadDirectory(force=true){if(_isFamilyDirectoryLoading)return;_isFamilyDirectoryLoading=true;try{await runAction(async()=>{await fetchDirectoryAdminDataShared({force});renderDirectory();renderDirectoryBuilder();$('#directoryNotice').innerHTML='<strong>Directorio protegido.</strong> Escribe al menos dos letras para buscar. Las familias solo consultan la ficha de su propio alumno.'})}finally{_isFamilyDirectoryLoading=false}}
 function openFamilyAccess(force=false){showView('family-access');if(state.directory&&!force){renderFamilyAccess();if(Date.now()-state.directoryLoadedAt>300000){fetchDirectoryAdminDataShared().then(()=>{renderFamilyAccess();renderDirectoryBuilder()}).catch(err=>console.warn('Revalidación de accesos familiares:',err))}return}loadFamilyAccess(force)}
 
 async function loadFamilyAccess(force=false){
@@ -503,7 +503,6 @@ async function loadFamilyAccess(force=false){
     `;
   }
   try {
-    await syncSiteUrlSafely();
     await fetchDirectoryAdminDataShared({ force });
     renderFamilyAccess();
     renderDirectoryBuilder();
@@ -841,7 +840,17 @@ function directoryRowMatches(row,query,status){
   return true;
 }
 function renderDirectory(){
-  if(!state.directory)return;const rows=state.directory.rows||[],query=$('#directorySearch').value.trim().toLowerCase(),status=$('#directoryStatus').value;
+  if(!state.directory){
+    const hasToken=(typeof sessionToken!=='undefined'&&Boolean(sessionToken))||Boolean(typeof window!=='undefined'&&window.sessionToken);
+    if(!hasToken){
+      if($('#directoryNotice'))$('#directoryNotice').textContent='Inicia sesión para consultar el Directorio familiar.';
+      return;
+    }
+    if($('#directoryList'))$('#directoryList').innerHTML='<div class="panel empty-history"><strong>Cargando directorio familiar…</strong><p>Consultando información del grupo en Google Sheets.</p></div>';
+    if(!_isFamilyDirectoryLoading)loadDirectory(false);
+    return;
+  }
+  const rows=state.directory.rows||[],query=$('#directorySearch').value.trim().toLowerCase(),status=$('#directoryStatus').value;
   const filtered=query.length>=2?rows.filter(row=>directoryRowMatches(row,query,status)):[];
   const complete=rows.filter(row=>row.complete).length,accounts=rows.filter(row=>row.account).length,pendingInvites=rows.filter(row=>row.invitation?.status==='PENDIENTE').length;
   $('#directoryStats').innerHTML=[['Alumnos',rows.length],['Fichas completas',complete],['Cuentas familiares',accounts],['Invitaciones vigentes',pendingInvites]].map(([label,value])=>`<div class="stat"><b>${value}</b><span>${escapeHtml(label)}</span></div>`).join('');
@@ -889,8 +898,8 @@ function directoryPayloadFromForm(form){
 function openDirectoryForm(studentId){const row=state.directory?.rows.find(item=>String(item.student.id)===String(studentId));if(!row)return;const viewDialog=$('#directoryViewDialog');if(viewDialog?.open)viewDialog.close();const form=$('#directoryForm');form.elements.studentId.value=row.student.id;$('#directoryDialogTitle').textContent=row.student.name;$('#directoryFormFields').innerHTML=directoryFieldsHtml(row);bindDirectoryNoExtraToggle($('#directoryFormFields'));$('#directoryDialog').showModal()}
 function viewDirectoryProfile(studentId){const row=state.directory?.rows.find(item=>String(item.student.id)===String(studentId));if(!row)return;$('#directoryViewContent').innerHTML=directoryProfileViewHtml(row);$('#directoryViewPrint').dataset.id=row.student.id;$('#directoryViewEdit').dataset.id=row.student.id;$('#directoryViewDialog').showModal()}
 async function saveDirectoryForm(e){e.preventDefault();const payload=directoryPayloadFromForm(e.currentTarget);await runAction(async()=>{const result=await server('saveDirectoryProfile',payload);invalidateDirectoryAdminCache();$('#directoryDialog').close();const index=state.directory.rows.findIndex(row=>String(row.student.id)===String(payload.studentId));if(index>=0){const old=state.directory.rows[index],data=result.data;state.directory.rows[index]=Object.assign({},old,{student:{id:old.student.id,name:[data.profile.alumnoApellidoPaterno,data.profile.alumnoApellidoMaterno,data.profile.alumnoNombres].filter(Boolean).join(' '),apellidoPaterno:data.profile.alumnoApellidoPaterno,apellidoMaterno:data.profile.alumnoApellidoMaterno,nombres:data.profile.alumnoNombres},profile:data.profile,contacts:data.contacts,noAdditionalContacts:Boolean(data.noAdditionalContacts),complete:data.complete})}renderDirectory();renderDirectoryBuilder();toast(result.message)})}
-async function generateGroupFamilyInvitation(){await runAction(async()=>{const result=await server('generateGroupInvitation');showDirectoryLink('Invitación grupal','Un solo enlace para las familias. Vence en 36 horas; cada familia debe confirmar los últimos cuatro dígitos del teléfono.',siteBaseUrl()+'?grupo='+encodeURIComponent(result.token));if(state.directory)state.directory.groupInvitation={expiresAt:result.expiresAt}})}
-async function generateFamilyInvitation(studentId){await runAction(async()=>{const result=await server('generateFamilyInvitation',studentId);const link=siteBaseUrl()+'?familia='+encodeURIComponent(result.token);showDirectoryLink('Invitación familiar',result.studentName+' · El enlace vence en 36 horas y solo puede utilizarse una vez.',link);await fetchDirectoryAdminDataShared({force:true,invalidate:true});renderDirectory()})}
+async function generateGroupFamilyInvitation(){await runAction(async()=>{await syncSiteUrlSafely();const result=await server('generateGroupInvitation');showDirectoryLink('Invitación grupal','Un solo enlace para las familias. Vence en 36 horas; cada familia debe confirmar los últimos cuatro dígitos del teléfono.',siteBaseUrl()+'?grupo='+encodeURIComponent(result.token));if(state.directory)state.directory.groupInvitation={expiresAt:result.expiresAt}})}
+async function generateFamilyInvitation(studentId){await runAction(async()=>{await syncSiteUrlSafely();const result=await server('generateFamilyInvitation',studentId);const link=siteBaseUrl()+'?familia='+encodeURIComponent(result.token);showDirectoryLink('Invitación familiar',result.studentName+' · El enlace vence en 36 horas y solo puede utilizarse una vez.',link);await fetchDirectoryAdminDataShared({force:true,invalidate:true});renderDirectory()})}
 async function revokeFamilyInvitation(studentId){if(!confirm('¿Cancelar la invitación vigente?'))return;await runAction(async()=>{const result=await server('revokeFamilyInvitation',studentId);await fetchDirectoryAdminDataShared({force:true,invalidate:true});renderDirectory();toast(result.message)})}
 async function generateFamilyReset(studentId){await runAction(async()=>{const result=await server('generateFamilyReset',studentId);showDirectoryLink('Restablecer contraseña','El enlace vence en 30 minutos y solo puede utilizarse una vez.',siteBaseUrl()+'?recuperar='+encodeURIComponent(result.token))})}
 
