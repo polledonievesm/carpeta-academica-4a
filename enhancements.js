@@ -336,6 +336,26 @@
         await originalLoadFamilyProfileV16();
         return;
       }
+      if (window.CarpetaSchoolLogo && typeof window.CarpetaSchoolLogo.syncFromFamilyPortalData === 'function') {
+        window.CarpetaSchoolLogo.syncFromFamilyPortalData(familyPortalData);
+      }
+      if (familyPortalData && familyPortalData.account && familyPortalData.account.onboardingRequired) {
+        if (!familyPortalData.profile) {
+          try {
+            const profData = await familyServer('getFamilyProfile');
+            if (profData) {
+              familyPortalData.profile = profData.profile || {};
+              familyPortalData.contacts = profData.contacts || [];
+              familyPortalData.noAdditionalContacts = Boolean(profData.noAdditionalContacts);
+              familyPortalData.complete = Boolean(profData.complete);
+              familyPortalData.account = profData.account || familyPortalData.account;
+            }
+          } catch (_) {}
+        }
+        renderFamilyOnboarding();
+        showFamilyPanel('familyOnboardingPanel');
+        return;
+      }
       renderFamilyPortal();
       renderFamilyPlanningPanel();
       showFamilyPanel('familyAppPanel');

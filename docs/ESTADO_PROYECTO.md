@@ -122,7 +122,25 @@ M-17 conserva la referencia histórica a v3.16. La copia auditada informa SW loc
   - `ZIP SHA-256`: `596B895DA74CA3B69F1A6ABFE1AB1A7BE3FE2FFA7C92ED194C58A6A68EAC8364`
   - `Multiciclo.gs`: `965D906DB621BEFBCA76500671AB6E7B1326A9B1EBFC05638D22C6CE65283C97` (`ZIP_MATCH=True`)
   - `AttendanceLegacy.gs`: `E531FAE14F80EE90E458FC855F8BD35660F811CF9D82544C62C6A4E2876F7B3D` (`ZIP_MATCH=True`)
-- **Pendiente de verificación real y autorización del propietario:**
-  - Comprobación en Google Sheets/Drive real (`ejecutarPruebaBloqueA` en Apps Script).
-  - Autorización expresa para publicar los cambios no destructivos del frontend en `main` (`sw.js v3.32`, excluyendo `config.js`, manteniendo intactos `index.html`, `2026-2027` y `MULTICICLO_ALLOW_TRANSITION = disabled`).
-  - Bloque B (primer acceso del Portal Familiar para cambio de contraseña, directorio familiar y opción sin contacto adicional) pendiente hasta aprobación del Bloque A.
+- **Publicado en `main` (GitHub Pages):** Commit `1f3745d` (`sw.js v3.32`, despliegue `#52648848841` → `completed · success`, live verificado: `sw v3.32=true`, `openCloseCycleDialog52=true`, `CarpetaSchoolLogo=true`, `config.js` de producción intacto).
+
+### Bloque B · Primer acceso obligatorio del Portal Familiar, directorio escolar y continuidad de alumnos (29/12/2026)
+- **Implementado y publicado en `main` (GitHub Pages, `sw.js v3.33`; producción intacta):**
+  1. **Primer acceso obligatorio (solo la primera vez) + distinción Nuevos vs Antiguos (`scratch/apps_script_vigente/DirectoryFamily.gs`, `js/vistas/familias.js`, `enhancements.js`):**
+     - `directoryFamilyLogin_` ya no borra `debeCambiarPassword` al iniciar sesión; `directoryOnboardingState_` distingue `first_access` (alumno nuevo: cambio obligatorio de contraseña temporal + llenado de directorio, correo opcional) de `confirm_data` (alumno antiguo continuando en un ciclo nuevo: conserva su contraseña actual y solo confirma o actualiza sus datos familiares) y deja pasar directo al portal una vez confirmado.
+     - La cuenta técnica `FAM-TECH-001` (`revisor.tecnico`) permanece exenta y sin bloqueos.
+     - `enhancements.js` (`loadFamilyProfile`) sincroniza el logotipo escolar del Portal Familiar y respeta el bloqueo obligatorio hacia `#familyOnboardingPanel`.
+  2. **Opción «Sin contacto adicional», prevención de duplicados y aviso de datos pendientes (`DirectoryFamily.gs`, `js/vistas/familias.js`, `css/familias.css`):**
+     - Control táctil **«No cuento con otra persona de contacto / No tengo más información»** guardado sin alterar columnas de Google Sheets (`DirectorioContactos`: `parentesco = 'SIN_CONTACTO_ADICIONAL'`, `nombres = 'Confirmado por la familia: sin contacto adicional'`).
+     - Aviso previo antes de guardar ante posibles duplicados del tutor principal en contactos o campos pendientes (con botones «Regresar y completar» y «Aceptar y guardar así»).
+     - El Directorio escolar del maestro (tarjeta, modal «Ver información», reporte e impresión) y la pestaña Familia muestran **«Confirmado por la familia: sin contacto adicional»** y marcan la ficha como **Completa** sin duplicados.
+  3. **Credenciales solo para alumnos nuevos y continuidad en libro nuevo por ciclo (`DirectoryFamily.gs`, `AttendanceLegacy.gs`, `Multiciclo.gs`):**
+     - `directoryGenerateCredentialsBatch_(studentIds, { onlyMissing: true })` crea credenciales temporales únicamente a los alumnos sin cuenta, conservando intactas las cuentas existentes.
+     - `mcBookCycle_CreateCleanPair_` traslada al libro del ciclo nuevo únicamente las cuentas activas y directorios de los alumnos antiguos expresamente seleccionados en la misma escuela (con `debeCambiarPassword: false` y `datosConfirmadosEn: ''`), dejando sin cuenta a los alumnos nuevos.
+- **Evidencia local verificada:**
+  - Sintaxis (`node --check` en `familias.js` y `enhancements.js` + `vm.Script` en `DirectoryFamily.gs`, `Multiciclo.gs`, `AttendanceLegacy.gs`): `PASS`.
+  - Regresiones completas: `verificar_fase5.cjs` (**10/10 PASS**), `verificar_bloqueA.cjs` (**8/8 PASS**, prefijo Fases 1–4B intacto y `verificar_cliente_vm.cjs` **7/7 PASS**).
+  - Suite funcional Bloque B (`verificar_bloqueB.cjs`): **6/6 PASS**.
+  - Chrome Headless CDP multidispositivo (`1366×768`, `768×1024`, `390×844` en `https://127.0.0.1:5500/`): **PASS DINÁMICO CON DATOS SINTÉTICOS** (`0` excepciones JS, `0` desbordamientos horizontales, botones ≥ `44 px` en móvil, 5 capturas PNG SHA-256 únicas inspeccionadas visualmente).
+- **Paquete unificado Apps Script (Bloques A y B):** `scratch/apps_script_vigente/Carpeta_Academica_Bloques_A_y_B.zip` (`Multiciclo.gs`, `AttendanceLegacy.gs`, `DirectoryFamily.gs` con SHA-256 verificados tras extracción).
+- **Estado de publicación:** Frontend del Bloque B publicado en `main` (`sw.js v3.33`); pendiente sustituir los 3 archivos de Apps Script en el servidor desde el ZIP unificado. Producción permanece intacta (`2026-2027` activo, `MULTICICLO_ALLOW_TRANSITION = disabled`).

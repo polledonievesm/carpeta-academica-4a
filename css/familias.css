@@ -6101,3 +6101,120 @@
   color: #102A43 !important;
   box-shadow: inset 0 0 0 1px #0F766E;
 }
+
+/* 29/12/2026 · Bloque B · Opción «Sin contacto adicional», aviso previo y primer acceso familiar */
+.directory-no-extra-box {
+  background: #f0f9f8;
+  border: 1px solid #b5dfd9;
+  border-radius: 12px;
+  padding: 12px 14px;
+  margin: 10px 0 14px;
+}
+.directory-no-extra-toggle {
+  display: flex !important;
+  align-items: flex-start;
+  gap: 12px;
+  margin: 0 !important;
+  min-height: 44px;
+  cursor: pointer;
+  color: #0b315d;
+}
+.directory-no-extra-toggle input[type="checkbox"] {
+  width: 22px;
+  height: 22px;
+  flex: 0 0 22px;
+  margin-top: 2px;
+  accent-color: #0f766e;
+}
+.directory-no-extra-toggle span {
+  display: grid;
+  gap: 3px;
+  font-size: 14px;
+  line-height: 1.4;
+}
+.directory-no-extra-toggle small {
+  font-weight: 500;
+  color: #3e5b70;
+  font-size: 12.5px;
+}
+.directory-no-extra-note {
+  margin: 10px 0 0;
+  padding: 8px 10px;
+  background: #e2f5ec;
+  border-radius: 8px;
+  color: #155c39;
+  font-size: 13px;
+  font-weight: 700;
+}
+.directory-no-extra-badge {
+  background: #e0f2fe !important;
+  color: #075985 !important;
+}
+.directory-no-extra-card {
+  grid-column: 1 / -1;
+  background: #f0f9ff !important;
+  border-color: #bae6fd !important;
+}
+dialog.family-confirm-dialog {
+  box-sizing: border-box;
+  width: min(500px, calc(100% - 24px));
+  max-height: 90vh;
+  overflow: auto;
+  border: none;
+  border-radius: 18px;
+  padding: 22px;
+  background: #fff;
+  color: #102a43;
+  box-shadow: 0 18px 60px rgba(9, 41, 62, 0.3);
+  font: 15px/1.5 system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+}
+dialog.family-confirm-dialog::backdrop {
+  background: rgba(9, 38, 61, 0.56);
+  backdrop-filter: blur(3px);
+}
+dialog.family-confirm-dialog header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+dialog.family-confirm-dialog .fam-confirm-icon {
+  width: 38px;
+  height: 38px;
+  flex: 0 0 38px;
+  border-radius: 12px;
+  background: #fef3c7;
+  color: #92400e;
+  display: grid;
+  place-items: center;
+  font-weight: 800;
+  font-size: 18px;
+}
+dialog.family-confirm-dialog h2 {
+  margin: 0;
+  font-size: 18px;
+  color: #0b315d;
+}
+dialog.family-confirm-dialog ul {
+  margin: 10px 0 14px;
+  padding-left: 20px;
+  display: grid;
+  gap: 6px;
+  font-size: 14px;
+  color: #334e68;
+}
+dialog.family-confirm-dialog footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 16px;
+}
+dialog.family-confirm-dialog footer button {
+  min-height: 44px;
+  padding: 8px 16px;
+  border-radius: 10px;
+  font-weight: 700;
+  font-size: 14px;
+  cursor: pointer;
+}

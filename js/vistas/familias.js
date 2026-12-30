@@ -109,8 +109,8 @@ function checkAndNotifyIncompleteFamilyProfile() {
   // No disparar aviso prematuro antes de que el perfil familiar haya sido cargado (Etapa 8.4.E)
   if (!data.profile || (typeof familyProfileLoading !== 'undefined' && familyProfileLoading)) return;
   const p = data.profile || {};
-  // Si ya tiene teléfono, domicilio y contacto de emergencia, o complete === true: NO mostrar pop up
-  const isComplete = Boolean(data.complete || (p.tutorTelefono && (p.tutorDomicilio || p.calle) && (p.contactoEmergenciaNombre || p.contactoEmergencia)));
+  // Si ya tiene teléfono, domicilio y contacto de emergencia (o confirmó sin contacto adicional), o complete === true: NO mostrar pop up
+  const isComplete = Boolean(data.complete || (p.tutorTelefono && (p.tutorDomicilio || p.calle || p.referencias) && (data.noAdditionalContacts || p.contactoEmergenciaNombre || p.contactoEmergencia || (Array.isArray(data.contacts) && data.contacts.some(c => c && c.nombres && c.telefono)))));
   if (isComplete) return;
 
   const dialog = document.getElementById('familyIncompleteNoticeDialog');
@@ -576,7 +576,7 @@ function applyFamilyCredentials(credentials){
     row.account=Object.assign({},row.account||{},{
       username:credential.username,
       active:true,
-      mustChangePassword:false,
+      mustChangePassword:credential.mustChangePassword !== false,
       temporaryPassword:credential.password,
       temporaryExpiresAt:credential.expiresAt || 0,
       accessRevoked:false,
@@ -641,7 +641,8 @@ async function generateSelectedFamilyAccess(){
   setFamilyCredentialsBusy(true);
   try {
     await runAction(async () => {
-      const result = await server('generateFamilyCredentialsBatch', targetIds);
+      const batchOpts = !isRegeneration ? { onlyMissing: true } : { onlyMissing: false };
+      const result = await server('generateFamilyCredentialsBatch', targetIds, batchOpts);
       if (!result || !result.credentials) {
         throw new Error('Google Sheets no confirmó el guardado de credenciales.');
       }
@@ -848,22 +849,46 @@ function renderDirectory(){
 }
 function directoryAdminCard(row){
   const p=row.profile||{},account=row.account,invite=row.invitation;const tutor=[p.tutorApellidoPaterno,p.tutorApellidoMaterno,p.tutorNombres].filter(Boolean).join(' ')||'Tutor sin registrar';
+  const noExtra=Boolean(row.noAdditionalContacts);
   const accountBadge=account?`<span class="directory-state ${account.active?'success':'danger'}">${account.active?'Cuenta activa':'Cuenta bloqueada'}</span>`:`<span class="directory-state muted-state">Sin cuenta</span>`;
   const formBadge=`<span class="directory-state ${row.complete?'success':'warning'}">${row.complete?'Ficha completa':'Ficha pendiente'}</span>`;
+  const noExtraBadge=noExtra?`<span class="directory-state directory-no-extra-badge">ℹ️ Sin contacto adicional (confirmado por familia)</span>`:'';
   const inviteText=invite?invite.status==='PENDIENTE'?`Invitación vigente hasta ${escapeHtml(formatCancunDateTime(invite.expiresAt))}`:`Invitación ${escapeHtml(invite.status.toLowerCase())}`:'Sin invitación';
   const accessActions=account?`<button class="btn primary small" data-action="generate-family-credentials" data-id="${row.student.id}">Regenerar usuario y contraseña</button><button class="btn small" data-action="generate-family-reset" data-id="${row.student.id}">Crear enlace de recuperación</button><button class="btn small" data-action="toggle-family-account" data-id="${row.student.id}" data-active="${!account.active}">${account.active?'Bloquear cuenta':'Desbloquear cuenta'}</button>`:`<button class="btn primary small" data-action="generate-family-credentials" data-id="${row.student.id}">Crear usuario y contraseña</button><button class="btn small" data-action="generate-family-invite" data-id="${row.student.id}">Invitación con correo</button>${invite?.status==='PENDIENTE'?`<button class="btn small" data-action="revoke-family-invite" data-id="${row.student.id}">Cancelar invitación</button>`:''}`;
-  return `<article class="directory-card"><div class="directory-card-main"><div class="directory-card-number">${escapeHtml(row.student.apellidoPaterno?.slice(0,1)||'A')}</div><div><h3>${escapeHtml(row.student.name)}</h3><p>${escapeHtml(tutor)}${p.tutorTelefono?' · '+escapeHtml(p.tutorTelefono):''}</p><small>${escapeHtml(inviteText)}</small></div></div><div class="directory-badges">${formBadge}${accountBadge}</div><div class="directory-actions">
+  return `<article class="directory-card"><div class="directory-card-main"><div class="directory-card-number">${escapeHtml(row.student.apellidoPaterno?.slice(0,1)||'A')}</div><div><h3>${escapeHtml(row.student.name)}</h3><p>${escapeHtml(tutor)}${p.tutorTelefono?' · '+escapeHtml(p.tutorTelefono):''}</p><small>${escapeHtml(inviteText)}</small></div></div><div class="directory-badges">${formBadge}${accountBadge}${noExtraBadge}</div><div class="directory-actions">
     ${p.tutorTelefono ? `<button type="button" class="btn small" data-action="send-whatsapp-student" data-id="${row.student.id}" data-phone="${escapeHtml(p.tutorTelefono)}" data-name="${escapeHtml(row.student.name)}" style="background:#25D366;border-color:#25D366;color:#ffffff;font-weight:700;display:inline-flex;align-items:center;gap:4px;">💬 WhatsApp</button>` : ''}<button class="btn small" data-action="view-directory" data-id="${row.student.id}">Ver información</button><button class="btn small" data-action="edit-directory" data-id="${row.student.id}">Editar información</button><button class="btn small" data-action="print-directory-profile" data-id="${row.student.id}">Imprimir ficha</button>${accessActions}<button class="btn danger small" data-action="delete-family-access" data-id="${row.student.id}">Borrar datos familiares</button><button class="btn danger small" data-action="directory-delete-student" data-id="${row.student.id}">Eliminar alumno</button></div></article>`;
 }
 function directoryOption(value,current){return `<option ${String(value)===String(current)?'selected':''}>${escapeHtml(value)}</option>`}
+const DIRECTORY_NO_ADDITIONAL_LABEL = 'Confirmado por la familia: sin contacto adicional';
+
 function directoryFieldsHtml(data,family=false){
-  const p=data.profile||{},contacts=data.contacts||[];const contact=(index)=>{const c=contacts[index]||{};return `<fieldset class="directory-contact"><legend>Persona de confianza ${index+1}${index?' (opcional)':''}</legend><input type="hidden" name="contact${index}Id" value="${escapeHtml(c.id||'')}"><div class="form-grid three"><label>Apellido paterno<input name="contact${index}ApellidoPaterno" value="${escapeHtml(c.apellidoPaterno||'')}"></label><label>Apellido materno<input name="contact${index}ApellidoMaterno" value="${escapeHtml(c.apellidoMaterno||'')}"></label><label>Nombre(s)<input name="contact${index}Nombres" value="${escapeHtml(c.nombres||'')}"></label></div><div class="form-grid two"><label>Parentesco<input name="contact${index}Parentesco" value="${escapeHtml(c.parentesco||'')}"></label><label>Teléfono<input name="contact${index}Telefono" inputmode="tel" value="${escapeHtml(c.telefono||'')}"></label></div></fieldset>`};
-  return `<div class="directory-student-banner"><span>Datos del alumno</span><div class="form-grid three"><label>Apellido paterno<input name="alumnoApellidoPaterno" value="${escapeHtml(p.alumnoApellidoPaterno||'')}" required></label><label>Apellido materno<input name="alumnoApellidoMaterno" value="${escapeHtml(p.alumnoApellidoMaterno||'')}"></label><label>Nombre(s)<input name="alumnoNombres" value="${escapeHtml(p.alumnoNombres||'')}" required></label></div><small>Las correcciones se aplican al directorio; la lista académica conserva el nombre oficial.</small></div><h3>Tutor principal</h3><div class="form-grid three"><label>Apellido paterno<input name="tutorApellidoPaterno" value="${escapeHtml(p.tutorApellidoPaterno||'')}" required></label><label>Apellido materno<input name="tutorApellidoMaterno" value="${escapeHtml(p.tutorApellidoMaterno||'')}"></label><label>Nombre(s)<input name="tutorNombres" value="${escapeHtml(p.tutorNombres||'')}" required></label></div><div class="form-grid three"><label>Parentesco<select name="tutorParentesco" required><option value="">Selecciona</option>${['Madre','Padre','Abuela','Abuelo','Hermana','Hermano','Tutora','Tutor','Otro'].map(value=>directoryOption(value,p.tutorParentesco)).join('')}</select></label><label>Teléfono principal<input name="tutorTelefono" inputmode="tel" value="${escapeHtml(p.tutorTelefono||'')}" required></label><label>Teléfono alterno<input name="tutorTelefonoAlterno" inputmode="tel" value="${escapeHtml(p.tutorTelefonoAlterno||'')}"></label></div><h3>Domicilio</h3><div class="form-grid three"><label>Calle<input name="calle" value="${escapeHtml(p.calle||'')}"></label><label>Número exterior<input name="numeroExterior" value="${escapeHtml(p.numeroExterior||'')}"></label><label>Número interior<input name="numeroInterior" value="${escapeHtml(p.numeroInterior||'')}"></label></div><div class="form-grid three"><label>Entre calles<input name="entreCalles" value="${escapeHtml(p.entreCalles||'')}"></label><label>Fraccionamiento o colonia<input name="colonia" value="${escapeHtml(p.colonia||'')}"></label><label>Región o Supermanzana<input name="region" value="${escapeHtml(p.region||'')}"></label></div><div class="form-grid two"><label>Código postal<input name="codigoPostal" inputmode="numeric" value="${escapeHtml(p.codigoPostal||'')}"></label><label>Referencias del domicilio<input name="referencias" value="${escapeHtml(p.referencias||'')}"></label></div><h3>Personas autorizadas o de confianza</h3>${contact(0)+contact(1)+contact(2)}${family?'<div class="family-save"><button class="btn primary" type="submit">Guardar información</button></div>':''}`;
+  const p=data.profile||{},contacts=data.contacts||[],noExtra=Boolean(data.noAdditionalContacts);
+  const contact=(index)=>{const c=contacts[index]||{};return `<fieldset class="directory-contact"><legend>Persona de confianza ${index+1}${index?' (opcional)':''}</legend><input type="hidden" name="contact${index}Id" value="${escapeHtml(c.id||'')}"><div class="form-grid three"><label>Apellido paterno<input name="contact${index}ApellidoPaterno" value="${escapeHtml(c.apellidoPaterno||'')}"></label><label>Apellido materno<input name="contact${index}ApellidoMaterno" value="${escapeHtml(c.apellidoMaterno||'')}"></label><label>Nombre(s)<input name="contact${index}Nombres" value="${escapeHtml(c.nombres||'')}"></label></div><div class="form-grid two"><label>Parentesco<input name="contact${index}Parentesco" value="${escapeHtml(c.parentesco||'')}"></label><label>Teléfono<input name="contact${index}Telefono" inputmode="tel" value="${escapeHtml(c.telefono||'')}"></label></div></fieldset>`};
+  return `<div class="directory-student-banner"><span>Datos del alumno</span><div class="form-grid three"><label>Apellido paterno<input name="alumnoApellidoPaterno" value="${escapeHtml(p.alumnoApellidoPaterno||'')}" required></label><label>Apellido materno<input name="alumnoApellidoMaterno" value="${escapeHtml(p.alumnoApellidoMaterno||'')}"></label><label>Nombre(s)<input name="alumnoNombres" value="${escapeHtml(p.alumnoNombres||'')}" required></label></div><small>Las correcciones se aplican al directorio; la lista académica conserva el nombre oficial.</small></div><h3>Tutor principal</h3><div class="form-grid three"><label>Apellido paterno<input name="tutorApellidoPaterno" value="${escapeHtml(p.tutorApellidoPaterno||'')}" required></label><label>Apellido materno<input name="tutorApellidoMaterno" value="${escapeHtml(p.tutorApellidoMaterno||'')}"></label><label>Nombre(s)<input name="tutorNombres" value="${escapeHtml(p.tutorNombres||'')}" required></label></div><div class="form-grid three"><label>Parentesco<select name="tutorParentesco" required><option value="">Selecciona</option>${['Madre','Padre','Abuela','Abuelo','Hermana','Hermano','Tutora','Tutor','Otro'].map(value=>directoryOption(value,p.tutorParentesco)).join('')}</select></label><label>Teléfono principal<input name="tutorTelefono" inputmode="tel" value="${escapeHtml(p.tutorTelefono||'')}" required></label><label>Teléfono alterno<input name="tutorTelefonoAlterno" inputmode="tel" value="${escapeHtml(p.tutorTelefonoAlterno||'')}"></label></div><h3>Domicilio</h3><div class="form-grid three"><label>Calle<input name="calle" value="${escapeHtml(p.calle||'')}"></label><label>Número exterior<input name="numeroExterior" value="${escapeHtml(p.numeroExterior||'')}"></label><label>Número interior<input name="numeroInterior" value="${escapeHtml(p.numeroInterior||'')}"></label></div><div class="form-grid three"><label>Entre calles<input name="entreCalles" value="${escapeHtml(p.entreCalles||'')}"></label><label>Fraccionamiento o colonia<input name="colonia" value="${escapeHtml(p.colonia||'')}"></label><label>Región o Supermanzana<input name="region" value="${escapeHtml(p.region||'')}"></label></div><div class="form-grid two"><label>Código postal<input name="codigoPostal" inputmode="numeric" value="${escapeHtml(p.codigoPostal||'')}"></label><label>Referencias del domicilio<input name="referencias" value="${escapeHtml(p.referencias||'')}"></label></div><h3>Personas autorizadas o de confianza</h3><div class="directory-no-extra-box"><label class="directory-no-extra-toggle"><input type="checkbox" name="noAdditionalContacts" data-no-additional-contacts="1" ${noExtra?'checked':''}><span><strong>No cuento con otra persona de contacto / No tengo más información</strong><small>Marca esta opción si solo existe el tutor principal (para evitar repetir tu mismo nombre o teléfono y avisar claramente al maestro en el directorio).</small></span></label><p class="directory-no-extra-note ${noExtra?'':'hidden-control'}" data-no-additional-note="1">✓ El maestro recibirá en el directorio: «${DIRECTORY_NO_ADDITIONAL_LABEL}».</p></div><div data-contacts-wrapper="1" class="${noExtra?'hidden-control':''}">${contact(0)+contact(1)+contact(2)}</div>${family?'<div class="family-save"><button class="btn primary" type="submit">Guardar información</button></div>':''}`;
 }
-function directoryPayloadFromForm(form){const data=formData(form);data.contacts=[0,1,2].map(index=>({id:data[`contact${index}Id`]||'',apellidoPaterno:data[`contact${index}ApellidoPaterno`]||'',apellidoMaterno:data[`contact${index}ApellidoMaterno`]||'',nombres:data[`contact${index}Nombres`]||'',parentesco:data[`contact${index}Parentesco`]||'',telefono:data[`contact${index}Telefono`]||''}));return data}
-function openDirectoryForm(studentId){const row=state.directory?.rows.find(item=>String(item.student.id)===String(studentId));if(!row)return;const viewDialog=$('#directoryViewDialog');if(viewDialog?.open)viewDialog.close();const form=$('#directoryForm');form.elements.studentId.value=row.student.id;$('#directoryDialogTitle').textContent=row.student.name;$('#directoryFormFields').innerHTML=directoryFieldsHtml(row);$('#directoryDialog').showModal()}
+function bindDirectoryNoExtraToggle(container){
+  if(!container||container.__noExtraBound)return;
+  container.__noExtraBound=true;
+  container.addEventListener('change',e=>{
+    const cb=e.target&&e.target.closest&&e.target.closest('input[data-no-additional-contacts="1"]');
+    if(!cb)return;
+    const on=Boolean(cb.checked);
+    const wrap=container.querySelector('[data-contacts-wrapper="1"]');
+    const note=container.querySelector('[data-no-additional-note="1"]');
+    if(wrap)wrap.classList.toggle('hidden-control',on);
+    if(note)note.classList.toggle('hidden-control',!on);
+  });
+}
+function directoryPayloadFromForm(form){
+  const data=formData(form);
+  const noExtra=Boolean(form.querySelector('input[name="noAdditionalContacts"]')?.checked);
+  data.noAdditionalContacts=noExtra;
+  data.contacts=noExtra?[]:[0,1,2].map(index=>({id:data[`contact${index}Id`]||'',apellidoPaterno:data[`contact${index}ApellidoPaterno`]||'',apellidoMaterno:data[`contact${index}ApellidoMaterno`]||'',nombres:data[`contact${index}Nombres`]||'',parentesco:data[`contact${index}Parentesco`]||'',telefono:data[`contact${index}Telefono`]||''}));
+  return data;
+}
+function openDirectoryForm(studentId){const row=state.directory?.rows.find(item=>String(item.student.id)===String(studentId));if(!row)return;const viewDialog=$('#directoryViewDialog');if(viewDialog?.open)viewDialog.close();const form=$('#directoryForm');form.elements.studentId.value=row.student.id;$('#directoryDialogTitle').textContent=row.student.name;$('#directoryFormFields').innerHTML=directoryFieldsHtml(row);bindDirectoryNoExtraToggle($('#directoryFormFields'));$('#directoryDialog').showModal()}
 function viewDirectoryProfile(studentId){const row=state.directory?.rows.find(item=>String(item.student.id)===String(studentId));if(!row)return;$('#directoryViewContent').innerHTML=directoryProfileViewHtml(row);$('#directoryViewPrint').dataset.id=row.student.id;$('#directoryViewEdit').dataset.id=row.student.id;$('#directoryViewDialog').showModal()}
-async function saveDirectoryForm(e){e.preventDefault();const payload=directoryPayloadFromForm(e.currentTarget);await runAction(async()=>{const result=await server('saveDirectoryProfile',payload);invalidateDirectoryAdminCache();$('#directoryDialog').close();const index=state.directory.rows.findIndex(row=>String(row.student.id)===String(payload.studentId));if(index>=0){const old=state.directory.rows[index],data=result.data;state.directory.rows[index]=Object.assign({},old,{student:{id:old.student.id,name:[data.profile.alumnoApellidoPaterno,data.profile.alumnoApellidoMaterno,data.profile.alumnoNombres].filter(Boolean).join(' '),apellidoPaterno:data.profile.alumnoApellidoPaterno,apellidoMaterno:data.profile.alumnoApellidoMaterno,nombres:data.profile.alumnoNombres},profile:data.profile,contacts:data.contacts,complete:data.complete})}renderDirectory();renderDirectoryBuilder();toast(result.message)})}
+async function saveDirectoryForm(e){e.preventDefault();const payload=directoryPayloadFromForm(e.currentTarget);await runAction(async()=>{const result=await server('saveDirectoryProfile',payload);invalidateDirectoryAdminCache();$('#directoryDialog').close();const index=state.directory.rows.findIndex(row=>String(row.student.id)===String(payload.studentId));if(index>=0){const old=state.directory.rows[index],data=result.data;state.directory.rows[index]=Object.assign({},old,{student:{id:old.student.id,name:[data.profile.alumnoApellidoPaterno,data.profile.alumnoApellidoMaterno,data.profile.alumnoNombres].filter(Boolean).join(' '),apellidoPaterno:data.profile.alumnoApellidoPaterno,apellidoMaterno:data.profile.alumnoApellidoMaterno,nombres:data.profile.alumnoNombres},profile:data.profile,contacts:data.contacts,noAdditionalContacts:Boolean(data.noAdditionalContacts),complete:data.complete})}renderDirectory();renderDirectoryBuilder();toast(result.message)})}
 async function generateGroupFamilyInvitation(){await runAction(async()=>{const result=await server('generateGroupInvitation');showDirectoryLink('Invitación grupal','Un solo enlace para las familias. Vence en 36 horas; cada familia debe confirmar los últimos cuatro dígitos del teléfono.',siteBaseUrl()+'?grupo='+encodeURIComponent(result.token));if(state.directory)state.directory.groupInvitation={expiresAt:result.expiresAt}})}
 async function generateFamilyInvitation(studentId){await runAction(async()=>{const result=await server('generateFamilyInvitation',studentId);const link=siteBaseUrl()+'?familia='+encodeURIComponent(result.token);showDirectoryLink('Invitación familiar',result.studentName+' · El enlace vence en 36 horas y solo puede utilizarse una vez.',link);await fetchDirectoryAdminDataShared({force:true,invalidate:true});renderDirectory()})}
 async function revokeFamilyInvitation(studentId){if(!confirm('¿Cancelar la invitación vigente?'))return;await runAction(async()=>{const result=await server('revokeFamilyInvitation',studentId);await fetchDirectoryAdminDataShared({force:true,invalidate:true});renderDirectory();toast(result.message)})}
@@ -911,28 +936,30 @@ function setDirectorySelection(checked){$$('[data-directory-student]').forEach(i
 function directoryAddress(profile){return [profile.calle,profile.numeroExterior&&'Núm. '+profile.numeroExterior,profile.numeroInterior&&'Int. '+profile.numeroInterior,profile.entreCalles&&'entre '+profile.entreCalles,profile.colonia,profile.region&&'Región/SM '+profile.region,profile.codigoPostal&&'C.P. '+profile.codigoPostal,profile.referencias].filter(Boolean).join(', ')}
 function directoryContactValue(contact){return contact?[[contact.apellidoPaterno,contact.apellidoMaterno,contact.nombres].filter(Boolean).join(' '),contact.parentesco,contact.telefono].filter(Boolean).join(' · '):'—'}
 function directoryProfileViewHtml(row){
-  const p=row.profile||{},contacts=row.contacts||[];
+  const p=row.profile||{},contacts=row.contacts||[],noExtra=Boolean(row.noAdditionalContacts);
   const tutor=[p.tutorApellidoPaterno,p.tutorApellidoMaterno,p.tutorNombres].filter(Boolean).join(' ')||'Sin registrar';
   const initial=(row.student.apellidoPaterno||row.student.name||'A').trim().charAt(0).toUpperCase();
-  const contactCards=[0,1,2].map(index=>{
-    const contact=contacts[index]||{};
-    const name=[contact.apellidoPaterno,contact.apellidoMaterno,contact.nombres].filter(Boolean).join(' ');
-    const contactInitial=(contact.nombres||contact.apellidoPaterno||String(index+1)).trim().charAt(0).toUpperCase();
-    const phoneHref=contact.telefono?`href="tel:${escapeHtml(contact.telefono.replace(/\s/g,''))}"`:'';
-    return `<article class="trusted-person-card ${name?'':'is-empty'}"><span class="trusted-avatar">${escapeHtml(contactInitial)}</span><div><h4>${escapeHtml(name||'Sin registrar')}</h4><p>${escapeHtml(contact.parentesco||'Persona de confianza')}</p><a ${phoneHref}>${contact.telefono?'☎ '+escapeHtml(contact.telefono):'Teléfono no registrado'}</a></div></article>`;
-  }).join('');
+  const contactCards=noExtra
+    ? `<article class="trusted-person-card directory-no-extra-card"><span class="trusted-avatar">ℹ️</span><div><h4>${escapeHtml(DIRECTORY_NO_ADDITIONAL_LABEL)}</h4><p>La familia confirmó expresamente que no cuenta con otra persona adicional para evitar duplicar datos del tutor principal.</p></div></article>`
+    : [0,1,2].map(index=>{
+        const contact=contacts[index]||{};
+        const name=[contact.apellidoPaterno,contact.apellidoMaterno,contact.nombres].filter(Boolean).join(' ');
+        const contactInitial=(contact.nombres||contact.apellidoPaterno||String(index+1)).trim().charAt(0).toUpperCase();
+        const phoneHref=contact.telefono?`href="tel:${escapeHtml(contact.telefono.replace(/\s/g,''))}"`:'';
+        return `<article class="trusted-person-card ${name?'':'is-empty'}"><span class="trusted-avatar">${escapeHtml(contactInitial)}</span><div><h4>${escapeHtml(name||'Sin registrar')}</h4><p>${escapeHtml(contact.parentesco||'Persona de confianza')}</p><a ${phoneHref}>${contact.telefono?'☎ '+escapeHtml(contact.telefono):'Teléfono no registrado'}</a></div></article>`;
+      }).join('');
   return `<section class="directory-view-hero"><button type="button" class="directory-view-close" aria-label="Cerrar" data-close="directoryViewDialog">×</button><div class="directory-view-eyebrow">DIRECTORIO FAMILIAR</div><div class="directory-view-identity"><span class="directory-view-avatar">${escapeHtml(initial)}</span><div><h2>${escapeHtml(row.student.name)}</h2><p>4° A · Ciclo 2026–2027</p><span class="directory-complete-badge ${row.complete?'':'pending'}">${row.complete?'✓ Ficha completa':'! Ficha pendiente'}</span></div></div></section><div class="directory-view-body"><div class="directory-view-summary"><article class="directory-info-card"><div class="directory-info-title"><span class="directory-info-icon">♟</span><h3>Tutor principal</h3></div><dl><dt>Nombre</dt><dd>${escapeHtml(tutor)}</dd><dt>Parentesco</dt><dd>${escapeHtml(p.tutorParentesco||'—')}</dd><dt>Teléfono</dt><dd>${escapeHtml(p.tutorTelefono||'—')}</dd><dt>Teléfono alterno</dt><dd>${escapeHtml(p.tutorTelefonoAlterno||'—')}</dd></dl></article><article class="directory-info-card"><div class="directory-info-title"><span class="directory-info-icon">⌖</span><h3>Domicilio</h3></div><p class="directory-address">${escapeHtml(directoryAddress(p)||'Domicilio no registrado')}</p></article></div><section class="trusted-people"><div class="directory-info-title"><span class="directory-info-icon">♟</span><div><h3>Personas autorizadas</h3><p>Personas que pueden recoger al alumno(a)</p></div></div><div class="trusted-person-grid">${contactCards}</div></section></div>`;
 }
 function selectedDirectoryRows(){const selected=new Set($$('[data-directory-student]:checked').map(input=>input.value));return (state.directory?.rows||[]).filter(row=>selected.has(String(row.student.id)))}
 function selectedDirectoryFields(){return new Set($$('#directoryFieldChecks input:checked').map(input=>input.value))}
 function directoryReportHtml(rows,fields){
-  const columns=[];if(fields.has('student'))columns.push(['Alumno',row=>row.student.name]);if(fields.has('tutor'))columns.push(['Tutor',row=>[row.profile.tutorApellidoPaterno,row.profile.tutorApellidoMaterno,row.profile.tutorNombres].filter(Boolean).join(' ')||'—']);if(fields.has('relation'))columns.push(['Parentesco',row=>row.profile.tutorParentesco||'—']);if(fields.has('phone'))columns.push(['Teléfono',row=>row.profile.tutorTelefono||'—']);if(fields.has('alternatePhone'))columns.push(['Teléfono alterno',row=>row.profile.tutorTelefonoAlterno||'—']);if(fields.has('address'))columns.push(['Domicilio',row=>directoryAddress(row.profile)||'—']);[1,2,3].forEach(number=>{if(fields.has('contact'+number))columns.push(['Persona de confianza '+number,row=>directoryContactValue(row.contacts[number-1])])});
+  const columns=[];if(fields.has('student'))columns.push(['Alumno',row=>row.student.name]);if(fields.has('tutor'))columns.push(['Tutor',row=>[row.profile.tutorApellidoPaterno,row.profile.tutorApellidoMaterno,row.profile.tutorNombres].filter(Boolean).join(' ')||'—']);if(fields.has('relation'))columns.push(['Parentesco',row=>row.profile.tutorParentesco||'—']);if(fields.has('phone'))columns.push(['Teléfono',row=>row.profile.tutorTelefono||'—']);if(fields.has('alternatePhone'))columns.push(['Teléfono alterno',row=>row.profile.tutorTelefonoAlterno||'—']);if(fields.has('address'))columns.push(['Domicilio',row=>directoryAddress(row.profile)||'—']);[1,2,3].forEach(number=>{if(fields.has('contact'+number))columns.push(['Persona de confianza '+number,row=>row.noAdditionalContacts?(number===1?DIRECTORY_NO_ADDITIONAL_LABEL:'—'):directoryContactValue(row.contacts[number-1])])});
   if(!columns.length)return '<p>Selecciona por lo menos un dato.</p>';const logoHtml=window.CarpetaSchoolLogo?.getPrintLogoImgHtml({style:'max-height:42px;max-width:60px;object-fit:contain;border:0;flex:0 0 auto;'})||'';return `<div class="directory-print-head" style="display:flex;align-items:center;gap:10px;">${logoHtml}<div><h1>Directorio familiar 4°A</h1><p>Escuela Primaria Francisco Hoil Torres T.V. · Ciclo 2026-2027</p></div></div><table class="directory-print-table"><thead><tr><th>Núm.</th>${columns.map(column=>`<th>${escapeHtml(column[0])}</th>`).join('')}</tr></thead><tbody>${rows.map((row,index)=>`<tr><td>${index+1}</td>${columns.map(column=>`<td>${escapeHtml(column[1](row))}</td>`).join('')}</tr>`).join('')}</tbody></table>`
 }
 function previewDirectoryReport(){const rows=selectedDirectoryRows();if(!rows.length)return toast('Selecciona por lo menos un alumno.',true);const preview=$('#directoryReportPreview');preview.innerHTML=directoryReportHtml(rows,selectedDirectoryFields());preview.classList.remove('hidden-control');preview.scrollIntoView({behavior:'smooth'})}
 function printHtmlDocument(content,orientation='portrait'){const popup=window.open('','_blank');if(!popup)return toast('Permite las ventanas emergentes para imprimir.',true);popup.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Carpeta Académica</title><style>@page{size:letter ${orientation};margin:10mm}*{box-sizing:border-box}body{font-family:Arial,sans-serif;color:#102a43;font-size:9px;margin:0}h1{font-size:18px;margin:0 0 3px}h2{font-size:13px;margin:8px 0}p{margin:0 0 10px;color:#65798b}table{border-collapse:collapse;width:100%}th,td{border:1px solid #9fb1bd;padding:4px;vertical-align:top}th{background:#0b315d;color:#fff}.profile-grid{display:grid;grid-template-columns:1fr 1fr;gap:9px}.profile-box{border:1px solid #c6d4dd;border-radius:8px;padding:10px}.profile-box h2{font-size:13px;margin:0 0 6px}.profile-box p{margin:3px 0;color:#102a43}.grade-print-page{break-after:page;page-break-after:always;min-height:185mm}.grade-print-page:last-child{break-after:auto;page-break-after:auto}.grade-print-head{border-bottom:2px solid #0b315d;margin-bottom:7px}.grade-foot{margin-top:6px;font-size:8px}.no-print{display:none!important}</style></head><body>${content}</body></html>`);popup.document.close();popup.focus();setTimeout(()=>popup.print(),400)}
 function printDirectoryReport(){const rows=selectedDirectoryRows();if(!rows.length)return toast('Selecciona por lo menos un alumno.',true);printHtmlDocument(directoryReportHtml(rows,selectedDirectoryFields()),$('#directoryOrientation').value)}
-function directoryProfilePrintHtml(row){const p=row.profile||{};const contacts=row.contacts||[];const tutor=[p.tutorApellidoPaterno,p.tutorApellidoMaterno,p.tutorNombres].filter(Boolean).join(' ')||'Sin registrar';const logoHtml=window.CarpetaSchoolLogo?.getPrintLogoImgHtml({style:'max-height:42px;max-width:60px;object-fit:contain;border:0;flex:0 0 auto;'})||'';return `<div style="display:flex;align-items:center;gap:10px;margin-bottom:6px;">${logoHtml}<div><h1>Ficha familiar</h1><p>${escapeHtml(row.student.name)} · 4°A · Ciclo 2026-2027</p></div></div><div class="profile-grid"><div class="profile-box"><h2>Tutor principal</h2><p><b>Nombre:</b> ${escapeHtml(tutor)}</p><p><b>Parentesco:</b> ${escapeHtml(p.tutorParentesco||'—')}</p><p><b>Teléfono:</b> ${escapeHtml(p.tutorTelefono||'—')}</p><p><b>Teléfono alterno:</b> ${escapeHtml(p.tutorTelefonoAlterno||'—')}</p></div><div class="profile-box"><h2>Domicilio</h2><p>${escapeHtml(directoryAddress(p)||'Sin registrar')}</p></div>${[0,1,2].map(index=>`<div class="profile-box"><h2>Persona de confianza ${index+1}</h2><p>${escapeHtml(directoryContactValue(contacts[index]))}</p></div>`).join('')}</div>`}
+function directoryProfilePrintHtml(row){const p=row.profile||{},contacts=row.contacts||[],noExtra=Boolean(row.noAdditionalContacts);const tutor=[p.tutorApellidoPaterno,p.tutorApellidoMaterno,p.tutorNombres].filter(Boolean).join(' ')||'Sin registrar';const logoHtml=window.CarpetaSchoolLogo?.getPrintLogoImgHtml({style:'max-height:42px;max-width:60px;object-fit:contain;border:0;flex:0 0 auto;'})||'';const contactBoxes=noExtra?`<div class="profile-box" style="grid-column:1/-1"><h2>Personas de confianza</h2><p>${escapeHtml(DIRECTORY_NO_ADDITIONAL_LABEL)}</p></div>`:[0,1,2].map(index=>`<div class="profile-box"><h2>Persona de confianza ${index+1}</h2><p>${escapeHtml(directoryContactValue(contacts[index]))}</p></div>`).join('');return `<div style="display:flex;align-items:center;gap:10px;margin-bottom:6px;">${logoHtml}<div><h1>Ficha familiar</h1><p>${escapeHtml(row.student.name)} · 4°A · Ciclo 2026-2027</p></div></div><div class="profile-grid"><div class="profile-box"><h2>Tutor principal</h2><p><b>Nombre:</b> ${escapeHtml(tutor)}</p><p><b>Parentesco:</b> ${escapeHtml(p.tutorParentesco||'—')}</p><p><b>Teléfono:</b> ${escapeHtml(p.tutorTelefono||'—')}</p><p><b>Teléfono alterno:</b> ${escapeHtml(p.tutorTelefonoAlterno||'—')}</p></div><div class="profile-box"><h2>Domicilio</h2><p>${escapeHtml(directoryAddress(p)||'Sin registrar')}</p></div>${contactBoxes}</div>`}
 function printDirectoryProfile(studentId){const row=state.directory?.rows.find(item=>String(item.student.id)===String(studentId));if(row)printHtmlDocument(directoryProfilePrintHtml(row),'portrait')}
 
 // ==========================================================================
@@ -1581,6 +1608,25 @@ async function loadFamilyProfile(){
     if(window.CarpetaSchoolLogo&&typeof window.CarpetaSchoolLogo.syncFromFamilyPortalData==='function'){
       window.CarpetaSchoolLogo.syncFromFamilyPortalData(familyPortalData);
     }
+    // 29/12/2026 · Bloque B · Primer acceso obligatorio (alumnos nuevos: cambiar contraseña + directorio;
+    // alumnos antiguos en nuevo ciclo: solo confirmar o actualizar datos). Solo ocurre una vez.
+    if(familyPortalData?.account?.onboardingRequired){
+      if(!familyPortalData.profile){
+        try{
+          const profData=await familyServer('getFamilyProfile');
+          if(profData){
+            familyPortalData.profile=profData.profile||{};
+            familyPortalData.contacts=profData.contacts||[];
+            familyPortalData.noAdditionalContacts=Boolean(profData.noAdditionalContacts);
+            familyPortalData.complete=Boolean(profData.complete);
+            familyPortalData.account=profData.account||familyPortalData.account;
+          }
+        }catch(_){}
+      }
+      renderFamilyOnboarding();
+      showFamilyPanel('familyOnboardingPanel');
+      return;
+    }
     renderFamilyPortal();
     showFamilyPanel('familyAppPanel');
   }catch(error){
@@ -1594,8 +1640,155 @@ async function loadFamilyProfile(){
     setLoading(false);
   }
 }
-function renderFamilyOnboarding(){const data=familyPortalData,form=$('#familyOnboardingForm'),account=data.account||{};$('#familyOnboardingStudent').textContent=data.student.name;form.elements.username.value=account.username||'';form.elements.email.value=account.email||'';form.elements.phone.value=account.phone||data.profile?.tutorTelefono||'';form.elements.password.value='';form.elements.passwordConfirmation.value='';form.elements.password.required=Boolean(account.mustChangePassword);form.elements.passwordConfirmation.required=Boolean(account.mustChangePassword);form.elements.password.closest('label').firstChild.textContent=account.mustChangePassword?'Nueva contraseña personal':'Nueva contraseña (opcional)';$('#familyOnboardingFields').innerHTML=directoryFieldsHtml(data,false)}
-async function completeFamilyOnboarding(e){e.preventDefault();const payload=directoryPayloadFromForm(e.currentTarget);familyMessage('Guardando y protegiendo la cuenta…');try{const result=await familyServer('completeFamilyOnboarding',payload);storeFamilySession(result.token,localStorage.getItem(FAMILY_REMEMBER_KEY)==='true');await loadFamilyProfile();familyMessage(result.message)}catch(error){familyMessage(error.message,true)}}
+/**
+ * 29/12/2026 · Bloque B · Diálogo de aviso previo antes de guardar datos familiares:
+ * detecta posibles duplicados del tutor principal en contactos y enumera datos pendientes,
+ * permitiendo confirmar «sin contacto adicional» para notificar claramente al maestro.
+ */
+function normalizeFamilyComparePhone(v){
+  const digits=String(v||'').replace(/\D/g,'');
+  return digits.length>=7?digits.slice(-10):digits;
+}
+function normalizeFamilyCompareName(a,b,c){
+  return [a,b,c].filter(Boolean).join(' ').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\s+/g,' ').trim();
+}
+function openFamilyDirectoryConfirmDialog({title,lead,items,primaryLabel,secondaryLabel,primaryValue}){
+  return new Promise(resolve=>{
+    const dlg=document.createElement('dialog');
+    dlg.className='family-confirm-dialog';
+    dlg.setAttribute('aria-labelledby','famConfirmTitle');
+    dlg.innerHTML=`<header><span class="fam-confirm-icon" aria-hidden="true">!</span><h2 id="famConfirmTitle"></h2></header><p id="famConfirmLead"></p><ul id="famConfirmList"></ul><footer><button type="button" id="famConfirmSecondary" class="btn"></button><button type="button" id="famConfirmPrimary" class="btn primary"></button></footer>`;
+    dlg.querySelector('#famConfirmTitle').textContent=title;
+    dlg.querySelector('#famConfirmLead').textContent=lead;
+    const ul=dlg.querySelector('#famConfirmList');
+    if(items&&items.length){
+      items.forEach(txt=>{const li=document.createElement('li');li.textContent=txt;ul.append(li);});
+    }else{ul.remove();}
+    const sec=dlg.querySelector('#famConfirmSecondary'), pri=dlg.querySelector('#famConfirmPrimary');
+    sec.textContent=secondaryLabel||'Regresar y completar';
+    pri.textContent=primaryLabel||'Aceptar y guardar así';
+    sec.onclick=()=>dlg.close('cancel');
+    pri.onclick=()=>dlg.close(primaryValue||'confirm');
+    dlg.onclose=()=>{const val=dlg.returnValue||'cancel';dlg.remove();resolve(val);};
+    document.body.append(dlg);
+    dlg.showModal();
+  });
+}
+async function confirmFamilyDirectorySubmission(payload){
+  const out=Object.assign({},payload);
+  const contacts=Array.isArray(out.contacts)?out.contacts:[];
+  const filledContacts=contacts.filter(c=>c&&(String(c.nombres||'').trim()||String(c.apellidoPaterno||'').trim()||String(c.telefono||'').trim()));
+  const validContacts=filledContacts.filter(c=>String(c.nombres||'').trim()&&String(c.telefono||'').trim());
+
+  // 1. Detectar si el padre repitió su propio nombre o teléfono como persona de confianza
+  if(!out.noAdditionalContacts&&filledContacts.length>0){
+    const tutorPhone=normalizeFamilyComparePhone(out.tutorTelefono);
+    const tutorName=normalizeFamilyCompareName(out.tutorApellidoPaterno,out.tutorApellidoMaterno,out.tutorNombres);
+    const hasDuplicate=filledContacts.some(c=>{
+      const cPhone=normalizeFamilyComparePhone(c.telefono);
+      const cName=normalizeFamilyCompareName(c.apellidoPaterno,c.apellidoMaterno,c.nombres);
+      return (tutorPhone&&cPhone&&tutorPhone===cPhone)||(tutorName&&cName&&tutorName===cName);
+    });
+    if(hasDuplicate){
+      const choice=await openFamilyDirectoryConfirmDialog({
+        title:'Contacto repetido con el tutor principal',
+        lead:'Detectamos que los datos de la persona adicional coinciden con los del tutor principal. Si no cuentas con otra persona de confianza, puedes avisarlo al maestro para evitar información duplicada en el directorio.',
+        items:['Al elegir «Sin contacto adicional», el maestro verá en tu ficha: «Confirmado por la familia: sin contacto adicional».'],
+        secondaryLabel:'Revisar mis datos',
+        primaryLabel:'Marcar sin contacto adicional y guardar',
+        primaryValue:'mark_none'
+      });
+      if(choice==='mark_none'){
+        out.noAdditionalContacts=true;
+        out.contacts=[];
+        return {proceed:true,payload:out};
+      }
+      return {proceed:false,payload:out};
+    }
+  }
+
+  // 2. Comprobar datos pendientes antes de guardar
+  const missing=[];
+  const missingContact=!out.noAdditionalContacts&&validContacts.length===0;
+  if(missingContact)missing.push('Persona autorizada o contacto de emergencia adicional (si no cuentas con nadie más, al aceptar se notificará al maestro en el directorio)');
+  if(!String(out.calle||'').trim()&&!String(out.referencias||'').trim())missing.push('Domicilio (calle o referencias)');
+  if(!String(out.colonia||'').trim())missing.push('Fraccionamiento o colonia');
+  if(!String(out.tutorTelefonoAlterno||'').trim())missing.push('Teléfono alterno del tutor');
+
+  if(missing.length>0){
+    const choice=await openFamilyDirectoryConfirmDialog({
+      title:'Queda información pendiente antes de guardar',
+      lead:'Detectamos datos que todavía no se han completado. ¿Deseas regresar a completarlos o guardar así?',
+      items:missing,
+      secondaryLabel:'Regresar y completar',
+      primaryLabel:'Aceptar y guardar así',
+      primaryValue:'save_anyway'
+    });
+    if(choice!=='save_anyway')return {proceed:false,payload:out};
+    if(missingContact){
+      out.noAdditionalContacts=true;
+      out.contacts=[];
+    }
+  }
+  return {proceed:true,payload:out};
+}
+
+function renderFamilyOnboarding(){
+  const data=familyPortalData,form=$('#familyOnboardingForm'),account=data.account||{};
+  const isFirstAccess=account.onboardingMode==='first_access'||Boolean(account.mustChangePassword);
+  $('#familyOnboardingStudent').textContent=data.student.name;
+  const panel=$('#familyOnboardingPanel');
+  if(panel){
+    const eyebrow=panel.querySelector('.family-onboarding-head .eyebrow');
+    const h1=panel.querySelector('.family-onboarding-head h1');
+    const note=panel.querySelector('.family-security-note');
+    if(eyebrow)eyebrow.textContent=isFirstAccess?'PRIMER ACCESO OBLIGATORIO':'CONFIRMACIÓN DE DATOS · NUEVO CICLO';
+    if(h1)h1.textContent=isFirstAccess?'Crea tu contraseña personal y completa tu directorio':'Confirma o actualiza la información de tu familia';
+    if(note)note.textContent=isFirstAccess
+      ?'Por seguridad, la contraseña temporal debe cambiarse en este primer acceso. Usa al menos 10 caracteres con mayúscula, minúscula, número y símbolo.'
+      :'Tu contraseña personal actual sigue vigente (solo llénala si deseas cambiarla). Revisa y confirma o actualiza los datos de tu directorio familiar.';
+  }
+  form.elements.username.value=account.username||'';
+  form.elements.email.value=account.email||'';
+  form.elements.email.required=false;
+  const emailLabel=form.elements.email.closest('label');
+  if(emailLabel&&emailLabel.firstChild)emailLabel.firstChild.textContent='Correo de recuperación (opcional)';
+  form.elements.phone.value=account.phone||data.profile?.tutorTelefono||'';
+  form.elements.password.value='';
+  form.elements.passwordConfirmation.value='';
+  form.elements.password.required=isFirstAccess;
+  form.elements.passwordConfirmation.required=isFirstAccess;
+  const pwLabel=form.elements.password.closest('label');
+  if(pwLabel&&pwLabel.firstChild)pwLabel.firstChild.textContent=isFirstAccess?'Nueva contraseña personal':'Nueva contraseña (opcional)';
+  $('#familyOnboardingFields').innerHTML=directoryFieldsHtml(data,false);
+  bindDirectoryNoExtraToggle($('#familyOnboardingFields'));
+  if(window.CarpetaSchoolLogo&&typeof window.CarpetaSchoolLogo.applyToDom==='function'){
+    window.CarpetaSchoolLogo.applyToDom();
+  }
+}
+
+async function completeFamilyOnboarding(e){
+  e.preventDefault();
+  const form=e.currentTarget;
+  const account=familyPortalData?.account||{};
+  const isFirstAccess=account.onboardingMode==='first_access'||Boolean(account.mustChangePassword);
+  const pw=String(form.elements.password?.value||'');
+  const pwConf=String(form.elements.passwordConfirmation?.value||'');
+  if(isFirstAccess||pw||pwConf){
+    const pwErr=validateFamilyPasswordClient(pw,pwConf);
+    if(pwErr)return familyMessage(pwErr,true);
+  }
+  const rawPayload=directoryPayloadFromForm(form);
+  const decision=await confirmFamilyDirectorySubmission(rawPayload);
+  if(!decision.proceed)return;
+  familyMessage('Guardando y protegiendo la cuenta…');
+  try{
+    const result=await familyServer('completeFamilyOnboarding',decision.payload);
+    storeFamilySession(result.token,localStorage.getItem(FAMILY_REMEMBER_KEY)==='true');
+    await loadFamilyProfile();
+    familyMessage(result.message);
+  }catch(error){familyMessage(error.message,true)}
+}
 function toggleFamilyPeriodControls(){const type=$('#familyPeriodType').value;$('#familyPeriodWeek').classList.toggle('hidden-control',type!=='week');$('#familyPeriodMonth').classList.toggle('hidden-control',type!=='month');$('#familyPeriodTrimester').classList.toggle('hidden-control',type!=='trimester');if(!$('#familyPeriodDate').value)$('#familyPeriodDate').value=todayCancun();if(!$('#familyPeriodMonthValue').value)$('#familyPeriodMonthValue').value=todayCancun().slice(0,7)}
 async function loadFamilyAcademic(){if(!familyPortalData)return;setLoading(true,'Actualizando el periodo…',()=>loadFamilyAcademic());try{const type=$('#familyPeriodType').value,reference=type==='week'?$('#familyPeriodDate').value:type==='month'?$('#familyPeriodMonthValue').value:'';familyPortalData.academic=await familyServer('getFamilyAcademicPeriodData',{type:type,reference:reference,trimester:Number($('#familyTrimester').value||1)});renderFamilyAcademic();showFamilyPanel('familyAppPanel')}catch(error){familyMessage(error.message,true)}finally{setLoading(false)}}
 async function showFamilyView(id){$$('.family-view').forEach(view=>view.classList.toggle('active',view.id===id));$$('[data-family-view]').forEach(button=>button.classList.toggle('active',button.dataset.familyView===id));window.scrollTo(0,0);if(id==='familyProfile'&&!familyPortalData?.profile)await loadFamilyDirectoryProfile();if(id==='familyAccount')renderFamilyAccount()}
@@ -1630,7 +1823,7 @@ function renderFamilyCycleSelector(data){
  }
 }
 
-function renderFamilyPortal(){const data=familyPortalData;if(!data)return;renderFamilyCycleSelector(data);$('#familyProfileStudent').textContent=data.student.name;$('#familyStudentMeta').textContent=[data.school.group,data.school.cycle].filter(Boolean).join(' · ');$('#familySchoolName').textContent=data.school.name||'Portal familiar';if(data.profile)$('#familyProfileForm').innerHTML=directoryFieldsHtml(data,true);else $('#familyProfileForm').innerHTML='<p class="muted">Abre esta pestaña para cargar los datos familiares.</p>';renderFamilyAccount();$('#familyTrimester').value=String(data.academic.trimester||1);toggleFamilyPeriodControls();renderFamilyAcademic();
+function renderFamilyPortal(){const data=familyPortalData;if(!data)return;renderFamilyCycleSelector(data);$('#familyProfileStudent').textContent=data.student.name;$('#familyStudentMeta').textContent=[data.school.group,data.school.cycle].filter(Boolean).join(' · ');$('#familySchoolName').textContent=data.school.name||'Portal familiar';if(data.profile){$('#familyProfileForm').innerHTML=directoryFieldsHtml(data,true);bindDirectoryNoExtraToggle($('#familyProfileForm'))}else $('#familyProfileForm').innerHTML='<p class="muted">Abre esta pestaña para cargar los datos familiares.</p>';renderFamilyAccount();$('#familyTrimester').value=String(data.academic.trimester||1);toggleFamilyPeriodControls();renderFamilyAcademic();
   checkAndNotifyIncompleteFamilyProfile();}
 function renderFamilyAcademic(){const academic=familyPortalData?.academic;if(!academic)return;const fields=academic.fields||[],summary=academic.taskSummary||{},periodLabel=academic.periodLabel||('Trimestre '+(academic.trimester||1));const grades=fields.map(field=>field.grade).filter(value=>value!=null),average=grades.length?grades.reduce((a,b)=>a+Number(b),0)/grades.length:null;const attendance=fields.map(field=>field.scores?.Asistencia).filter(value=>value!=null),attendanceScore=attendance.length?attendance.reduce((a,b)=>a+Number(b),0)/attendance.length:null;const conducts=fields.map(field=>field.scores?.Conducta).filter(value=>value!=null),conductScore=conducts.length?conducts.reduce((a,b)=>a+Number(b),0)/conducts.length:null,conduct=familyConductFace(conductScore);$('#familyUpdatedAt').textContent='Actualizado: '+formatCancunDateTime(academic.updatedAt,{dateStyle:'medium',timeStyle:'short'});$('#familyOverview').innerHTML=`<p class="family-period-label">${escapeHtml(periodLabel)}</p><div class="family-overview-grid"><article class="family-metric"><span>Tareas realizadas</span><strong>${summary.completed||0} de ${summary.total||0}</strong><div class="family-progress"><i style="width:${Math.min(summary.percentage||0,100)}%"></i></div><small>${summary.percentage||0}% de cumplimiento</small></article><article class="family-metric"><span>Promedio provisional</span><strong>${familyNumber(average)}</strong><small>Promedio de los 4 campos formativos</small></article><article class="family-metric"><span>Asistencia registrada</span><strong>${familyNumber(attendanceScore)}</strong><small>Componente actual de asistencia</small></article><article class="family-metric"><span>Conducta</span><strong>${conduct.face} ${conduct.label}</strong><small>${familyNumber(conductScore)} de 10</small></article></div><article class="family-info-note"><b>Información en proceso.</b> Los resultados cambian cuando el maestro agrega tareas, asistencias, participación, conducta o examen.</article><div class="family-field-preview">${fields.map(field=>`<article><span>${familyFieldIcon(field.name)}</span><div><h3>${escapeHtml(field.name)}</h3><p>${field.completed} de ${field.total} tareas · Calificación ${familyNumber(field.grade)}</p>${field.sources?.length>1?`<small>Matemático ${familyNumber(field.sources[0].grade)} · Científico ${familyNumber(field.sources[1].grade)}</small>`:''}</div></article>`).join('')}</div>`;$('#familyTasks').innerHTML=`<div class="family-page-title"><div><p class="eyebrow">${escapeHtml(periodLabel)}</p><h2>Tareas</h2></div><strong>${summary.completed||0} de ${summary.total||0}</strong></div><p class="muted">Se muestran tareas entregadas, incompletas, no entregadas y pendientes de evaluar. Matemático y Científico se reúnen en Saberes y Pensamiento Científico.</p><div class="family-task-fields">${fields.map((field,index)=>familyTaskFieldHtml(field,index)).join('')}</div>`;$('#familyGrades').innerHTML=familyGradesHtml(fields)}
 function familyTaskFieldHtml(field,index){const percentage=field.total?Math.round(field.completed*1000/field.total)/10:0;const sourceDetail=field.sources?.length>1?`<div class="family-source-pills">${field.sources.map(source=>`<span>${escapeHtml(source.name.replace('Saberes y Pensamiento ',''))}: ${source.completed}/${source.total}</span>`).join('')}</div>`:'';const pending=field.pending||[];return `<article class="family-task-card"><div class="family-task-head"><div class="family-field-icon">${familyFieldIcon(field.name)}</div><div><h3>${escapeHtml(field.name)}</h3><p><b>${field.completed} de ${field.total}</b> tareas realizadas · ${pending.length} pendientes</p></div></div><div class="family-progress"><i style="width:${percentage}%"></i></div>${sourceDetail}<button class="btn small" data-action="toggle-family-pending" data-index="${index}">${pending.length?'Ver pendientes':'Sin tareas pendientes'}</button><div id="familyPending${index}" class="family-pending-list hidden-control">${pending.length?pending.map(task=>`<div><span class="family-pending-state">${escapeHtml(task.status)}</span><h4>${escapeHtml(task.name)}</h4><p>${escapeHtml(formatDateShort(task.date))}${task.start?' · '+escapeHtml(formatTime(task.start)):''} · ${escapeHtml(task.source)}</p><small>${escapeHtml(task.project||'Sin proyecto')}</small></div>`).join(''):'<p>El alumno no tiene tareas pendientes en este campo.</p>'}</div></article>`}
@@ -1861,6 +2054,8 @@ async function loadFamilyDirectoryProfile(opts = {}) {
         familyPortalData.profile = data.profile || {};
         familyPortalData.tutor = familyPortalData.profile;
         familyPortalData.contacts = data.contacts || [];
+        familyPortalData.noAdditionalContacts = Boolean(data.noAdditionalContacts);
+        familyPortalData.complete = Boolean(data.complete);
         familyPortalData.account = data.account || familyPortalData.account;
         if (data.student && typeof data.student === 'object') {
           familyPortalData.student = Object.assign({}, familyPortalData.student, data.student);
@@ -1872,7 +2067,7 @@ async function loadFamilyDirectoryProfile(opts = {}) {
       familyProfileLoadError = null;
 
       const legacyForm = $('#familyProfileForm');
-      if (legacyForm) legacyForm.innerHTML = directoryFieldsHtml(familyPortalData, true);
+      if (legacyForm) { legacyForm.innerHTML = directoryFieldsHtml(familyPortalData, true); bindDirectoryNoExtraToggle(legacyForm); }
       renderFamilyAccount();
 
       // Actualización automática inmediata de la interfaz moderna sin requerir cambio de pestaña
@@ -1914,7 +2109,31 @@ window.loadFamilyDirectoryProfile = loadFamilyDirectoryProfile;
 
 function renderFamilyAccount(){if(!familyPortalData)return;const form=$('#familyAccountForm'),account=familyPortalData.account||{};if(!form)return;form.elements.username.value=account.username||'';form.elements.email.value=account.email||'';form.elements.phone.value=account.phone||familyPortalData.profile?.tutorTelefono||'';form.elements.password.value='';form.elements.passwordConfirmation.value=''}
 async function saveFamilyAccountSettings(e){e.preventDefault();const form=e.currentTarget,payload=formData(form);setLoading(true,'Guardando los cambios de la cuenta…');try{const result=await familyServer('saveFamilyAccountSettings',payload);storeFamilySession(result.token,localStorage.getItem(FAMILY_REMEMBER_KEY)==='true');familyPortalData.account=result.account;familyRuntime.profile.loadedAt=Date.now();renderFamilyAccount();familyRuntime.uiHooks.renderAccount?.();familyRuntime.uiHooks.ensureShell?.();familyMessage(result.message);toast(result.message)}catch(error){familyMessage(error.message,true)}finally{setLoading(false)}}
-async function saveFamilyProfile(e){e.preventDefault();const form=e.currentTarget,payload=directoryPayloadFromForm(form);setLoading(true,'Guardando los datos familiares…');try{const result=await familyServer('saveFamilyProfile',payload);const data=result.data||{};familyPortalData.profile=data.profile||familyPortalData.profile;familyPortalData.tutor=familyPortalData.profile;familyPortalData.contacts=data.contacts||familyPortalData.contacts;familyRuntime.profile.status='loaded';familyRuntime.profile.loadedAt=Date.now();$('#familyProfileForm').innerHTML=directoryFieldsHtml(familyPortalData,true);familyRuntime.uiHooks.renderProfile?.();familyRuntime.uiHooks.renderAccount?.();familyMessage('Los datos fueron guardados con éxito.');toast('Los datos fueron guardados con éxito.')}catch(error){familyMessage(error.message,true)}finally{setLoading(false)}}
+async function saveFamilyProfile(e){
+  e.preventDefault();
+  const form=e.currentTarget,rawPayload=directoryPayloadFromForm(form);
+  const decision=await confirmFamilyDirectorySubmission(rawPayload);
+  if(!decision.proceed)return;
+  setLoading(true,'Guardando los datos familiares…');
+  try{
+    const result=await familyServer('saveFamilyProfile',decision.payload);
+    const data=result.data||{};
+    familyPortalData.profile=data.profile||familyPortalData.profile;
+    familyPortalData.tutor=familyPortalData.profile;
+    familyPortalData.contacts=data.contacts||familyPortalData.contacts;
+    familyPortalData.noAdditionalContacts=Boolean(data.noAdditionalContacts);
+    familyPortalData.complete=Boolean(data.complete);
+    familyRuntime.profile.status='loaded';
+    familyRuntime.profile.loadedAt=Date.now();
+    $('#familyProfileForm').innerHTML=directoryFieldsHtml(familyPortalData,true);
+    bindDirectoryNoExtraToggle($('#familyProfileForm'));
+    familyRuntime.uiHooks.renderProfile?.();
+    familyRuntime.uiHooks.renderAccount?.();
+    familyMessage('Los datos fueron guardados con éxito.');
+    toast('Los datos fueron guardados con éxito.');
+  }catch(error){familyMessage(error.message,true)}
+  finally{setLoading(false)}
+}
 function resetFamilyIdleTimer(){
   if(typeof familyIdleTimer !== 'undefined' && familyIdleTimer) clearTimeout(familyIdleTimer);
   if(typeof familySessionToken === 'undefined' || !familySessionToken) return;
@@ -4239,9 +4458,16 @@ window.familyMessage = familyMessage;
         id: 5,
         title: 'Personas autorizadas',
         iconKey: 'shieldCheck',
-        isComplete: Boolean(!familyProfileLoading && !familyProfileLoadError && contacts && contacts.length > 0 && contacts[0].nombres && contacts[0].telefono),
+        isComplete: Boolean(!familyProfileLoading && !familyProfileLoadError && (familyPortalData.noAdditionalContacts || (contacts && contacts.length > 0 && contacts[0].nombres && contacts[0].telefono))),
         canEdit: true,
-        fields: [
+        fields: familyPortalData.noAdditionalContacts ? [
+          { label: 'Estado confirmado', val: DIRECTORY_NO_ADDITIONAL_LABEL, editVal: '', name: 'persona1Nombre' },
+          { label: 'Parentesco', val: '—', editVal: '', name: 'persona1Parentesco' },
+          { label: 'Teléfono', val: '—', editVal: '', name: 'persona1Tel', type: 'tel' },
+          { label: 'Persona autorizada 2 - Nombre', val: '—', editVal: '', name: 'persona2Nombre' },
+          { label: 'Persona autorizada 2 - Parentesco', val: '—', editVal: '', name: 'persona2Parentesco' },
+          { label: 'Persona autorizada 2 - Teléfono', val: '—', editVal: '', name: 'persona2Tel', type: 'tel' }
+        ] : [
           { label: 'Persona autorizada 1 - Nombre', val: contact1.nombres || 'Sin registrar', editVal: contact1.nombres || '', name: 'persona1Nombre' },
           { label: 'Persona autorizada 1 - Parentesco', val: contact1.parentesco || 'Sin registrar', editVal: contact1.parentesco || '', name: 'persona1Parentesco' },
           { label: 'Persona autorizada 1 - Teléfono', val: contact1.telefono ? getSafePhone(contact1.telefono) : 'Sin registrar', editVal: contact1.telefono || '', name: 'persona1Tel', type: 'tel' },
