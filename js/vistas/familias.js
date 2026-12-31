@@ -415,58 +415,115 @@ function generateFamilyQrSvg(text) {
   }
 }
 
+/**
+ * TÍTULO: Generación protegida de credenciales familiares en lote (sin sobrescrituras involuntarias)
+ * NOMBRE TÉCNICO: regenerateAllFamilyPasswordsNoExpiry
+ * FECHA DE CREACIÓN: Fecha histórica no verificada
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 30/12/2026
+ * QUÉ HACE: Genera credenciales en Google Sheets vía generateFamilyCredentialsBatch priorizando siempre
+ *           a los alumnos sin cuenta (onlyMissing: true) y exigiendo confirmación escrita REGENERAR TODAS
+ *           antes de sobrescribir contraseñas familiares existentes.
+ * PARA QUÉ SIRVE: Evitar cambios involuntarios de contraseña en cuentas familiares activas, tanto con
+ *                 Apps Script v51 (que ignora el 2.º argumento) como con Bloque B.
+ * POR QUÉ SE MODIFICÓ: Garantía obligatoria de protección de contraseñas existentes (auditoría 30/12/2026).
+ * PARÁMETROS: Ninguno.
+ * RESULTADO: Promise<void>.
+ * DEPENDENCIAS: fetchDirectoryAdminDataShared, server('generateFamilyCredentialsBatch'), applyFamilyCredentials, renderFamilyAccess.
+ * HISTORIAL:
+ *  - 30/12/2026 | Sustitución de saveFamilyCredentialsBatch inexistente por generateFamilyCredentialsBatch.
+ *  - 30/12/2026 | Protección anti-sobrescritura: exige directorio real cargado, prioriza solo faltantes y exige REGENERAR TODAS.
+ */
 async function regenerateAllFamilyPasswordsNoExpiry(){
   if (_isFamilyCredentialsOperationBusy) return;
 
-  if (!state.directory) state.directory = { rows: [] };
-  if (!state.directory.rows || !state.directory.rows.length) {
-    if (state.students && state.students.length) {
-      state.directory.rows = state.students.map((s, idx) => ({
-        student: {
-          id: s.id,
-          name: s.name || s.nombreCompleto || (typeof fullName === 'function' ? fullName(s) : '') || ('Alumno ' + (idx + 1)),
-          numeroLista: s.numeroLista || (idx + 1)
-        },
-        account: {}
-      }));
+  if (!state.directory || !state.directoryLoadedAt) {
+    try {
+      await fetchDirectoryAdminDataShared({ force: true });
+    } catch (err) {
+      toast('No se pudo verificar el directorio real en Google Sheets. No se modificó ninguna contraseña.', true);
+      return;
     }
   }
-  const rows = state.directory.rows || [];
+  const rows = state.directory?.rows || [];
   if (!rows.length) return toast('No hay alumnos registrados en el directorio.', true);
-  if (typeof confirm === 'function' && !confirm(`Se generarán contraseñas permanentes (SIN CADUCIDAD) para todos los alumnos (${rows.length}).\n\nLos nombres de usuario se mantendrán iguales y las contraseñas no expirarán.\n\n⚠️ Las contraseñas previas de los tutores dejarán de funcionar.\n\n¿Deseas continuar?`)) return;
+
+  const withoutAccount = rows.filter(r => !r.account || !r.account.username);
+  const withAccount = rows.filter(r => r.account && r.account.username);
+  let targetIds = [];
+  let onlyMissing = true;
+
+  if (withAccount.length > 0 && withoutAccount.length > 0) {
+    const onlyNew = typeof confirm === 'function' ? confirm(
+      `En el grupo hay ${withoutAccount.length} alumno(s) SIN cuenta y ${withAccount.length} alumno(s) que YA tienen cuenta familiar.\n\n` +
+      `¿Deseas generar ÚNICAMENTE las ${withoutAccount.length} credenciales faltantes sin afectar las contraseñas actuales?\n\n` +
+      `[Aceptar] = Solo alumnos sin cuenta (${withoutAccount.length}, recomendado)\n` +
+      `[Cancelar] = Ver opción para regenerar también cuentas existentes`
+    ) : true;
+    if (onlyNew) {
+      targetIds = withoutAccount.map(r => String(r.student.id));
+      onlyMissing = true;
+    } else {
+      const typed = typeof prompt === 'function' ? prompt(
+        `⚠️ ATENCIÓN: Vas a sobrescribir las contraseñas de ${withAccount.length} cuenta(s) familiar(es) existente(s) y crear ${withoutAccount.length} nueva(s).\n` +
+        `Las contraseñas actuales de los tutores dejarán de funcionar de inmediato.\n\n` +
+        `Para confirmar explícitamente escribe REGENERAR TODAS:`,
+        ''
+      ) : '';
+      if (String(typed || '').trim().toUpperCase() !== 'REGENERAR TODAS') {
+        toast('Operación cancelada. Las contraseñas familiares existentes permanecen intactas.');
+        return;
+      }
+      targetIds = rows.map(r => String(r.student.id));
+      onlyMissing = false;
+    }
+  } else if (withAccount.length > 0) {
+    const typed = typeof prompt === 'function' ? prompt(
+      `⚠️ Todos los alumnos (${withAccount.length}) ya tienen una cuenta familiar activa.\n` +
+      `Regenerar todas invalidará de inmediato las contraseñas actuales de los tutores.\n\n` +
+      `Si solo una familia olvidó su clave, usa «Administrar → Enviar recuperación por WhatsApp».\n\n` +
+      `Para sobrescribir TODAS las contraseñas escribe REGENERAR TODAS:`,
+      ''
+    ) : '';
+    if (String(typed || '').trim().toUpperCase() !== 'REGENERAR TODAS') {
+      toast('Operación cancelada. Las contraseñas familiares existentes permanecen intactas.');
+      return;
+    }
+    targetIds = rows.map(r => String(r.student.id));
+    onlyMissing = false;
+  } else {
+    if (typeof confirm === 'function' && !confirm(`Se crearán credenciales familiares en Google Sheets para los ${withoutAccount.length} alumno(s) sin cuenta. ¿Deseas continuar?`)) return;
+    targetIds = withoutAccount.map(r => String(r.student.id));
+    onlyMissing = true;
+  }
+
+  if (!targetIds.length) return;
 
   setFamilyCredentialsBusy(true);
   try {
     await runAction(async () => {
-      const credentials = [];
-      rows.forEach((row, idx) => {
-        const studentId = String(row.student.id);
-        const studentNum = row.student.numeroLista || (idx + 1);
-        const username = row.account?.username || ('fam_' + (row.student.nombres || row.student.name || 'alumno').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8) + studentNum);
-        const randomPin = Math.random().toString(36).substring(2, 6).toUpperCase();
-        const password = 'H4A' + studentNum + randomPin;
-
-        credentials.push({
-          studentId: studentId,
-          studentName: row.student.name,
-          username: username,
-          password: password,
-          expiresAt: 0
-        });
-      });
-
-      // Persistencia real y confirmación de Google Sheets antes de actualizar
-      if (typeof server === 'function') {
-        await server('saveFamilyCredentialsBatch', credentials);
+      const result = onlyMissing
+        ? await server('createMissingFamilyCredentialsBatch', targetIds)
+        : await server('generateFamilyCredentialsBatch', targetIds, { onlyMissing: false });
+      if (!result || !Array.isArray(result.credentials)) {
+        throw new Error('Google Sheets no confirmó el guardado de credenciales.');
       }
-      state.familyCredentials = credentials;
-      applyFamilyCredentials(credentials);
+      state.familyCredentials = result.credentials;
+      applyFamilyCredentials(result.credentials);
+      if (result.skippedExistingCount > 0) {
+        await fetchDirectoryAdminDataShared({ force: true, invalidate: true });
+      }
       renderFamilyAccess();
-      toast(`✓ Se generaron y guardaron ${credentials.length} contraseñas permanentes sin caducidad en Google Sheets.`);
+      toast(`✓ ${result.message || ('Se guardaron ' + result.credentials.length + ' credenciales en Google Sheets.')}`);
     });
   } catch(err) {
     console.error('Error al persistir lote en Google Sheets:', err);
-    toast(`⚠️ No se pudieron guardar las contraseñas en Google Sheets: ${err.message || 'Error de conexión'}. No se aplicaron cambios.`, true);
+    const isOldServer = /acción solicitada no está permitida/i.test(String(err?.message || ''));
+    toast(
+      isOldServer
+        ? '⚠️ La generación protegida solo de cuentas faltantes requiere actualizar el servidor de Apps Script (la versión activa actual no incluye createMissingFamilyCredentialsBatch). No se modificó ninguna contraseña.'
+        : `⚠️ No se pudieron guardar las contraseñas en Google Sheets: ${err.message || 'Error de conexión'}. No se aplicaron cambios.`,
+      true
+    );
   } finally {
     setFamilyCredentialsBusy(false);
   }
@@ -588,6 +645,14 @@ function applyFamilyCredentials(credentials){
 async function generateSelectedFamilyAccess(){
   if (_isFamilyCredentialsOperationBusy) return;
 
+  if (!state.directory || !state.directoryLoadedAt) {
+    try {
+      await fetchDirectoryAdminDataShared({ force: true });
+    } catch (err) {
+      return toast('No se pudo verificar el directorio real en Google Sheets. No se modificó ninguna contraseña.', true);
+    }
+  }
+
   const rows = selectedFamilyAccessRows();
   if(!rows.length) return toast('Selecciona por lo menos un alumno.', true);
 
@@ -611,25 +676,33 @@ async function generateSelectedFamilyAccess(){
       targetIds = withoutAccount.map(r => String(r.student.id));
       isRegeneration = false;
     } else {
-      const confirmRegen = confirm(
-        `⚠️ ATENCIÓN: Regenerar las ${withAccount.length} cuentas existentes creará nuevas contraseñas e INVALIDARÁ los accesos actuales de los tutores.\n\n` +
-        `¿Deseas regenerar las contraseñas de TODOS los ${rows.length} alumnos seleccionados?`
-      );
-      if (!confirmRegen) return;
+      const typed = typeof prompt === 'function' ? prompt(
+        `⚠️ ATENCIÓN: Regenerar las ${withAccount.length} cuentas existentes invalidará de inmediato las contraseñas actuales de los tutores.\n\n` +
+        `Para confirmar la regeneración de los ${rows.length} seleccionados, escribe REGENERAR:`,
+        ''
+      ) : '';
+      if (String(typed || '').trim().toUpperCase() !== 'REGENERAR') {
+        toast('Regeneración cancelada. Las contraseñas existentes permanecen intactas.');
+        return;
+      }
       targetIds = rows.map(r => String(r.student.id));
       isRegeneration = true;
     }
   } else if (withAccount.length > 0 && withoutAccount.length === 0) {
-    const ok = confirm(
-      `⚠️ ATENCIÓN: Los ${withAccount.length} alumnos seleccionados ya tienen credenciales.\n\n` +
-      `Regenerar creará nuevas contraseñas y las contraseñas anteriores dejarán de funcionar de inmediato para los tutores.\n\n` +
-      `¿Deseas continuar y regenerar las contraseñas seleccionadas?`
-    );
-    if (!ok) return;
+    const typed = typeof prompt === 'function' ? prompt(
+      `⚠️ ATENCIÓN: Los ${withAccount.length} alumno(s) seleccionado(s) ya tienen cuenta familiar.\n` +
+      `Regenerar invalidará de inmediato sus contraseñas actuales.\n\n` +
+      `Para confirmar, escribe REGENERAR:`,
+      ''
+    ) : '';
+    if (String(typed || '').trim().toUpperCase() !== 'REGENERAR') {
+      toast('Regeneración cancelada. Las contraseñas existentes permanecen intactas.');
+      return;
+    }
     targetIds = withAccount.map(r => String(r.student.id));
     isRegeneration = true;
   } else {
-    const ok = confirm(`Se crearán credenciales permanentes para los ${withoutAccount.length} alumnos seleccionados sin cuenta. ¿Continuar?`);
+    const ok = confirm(`Se crearán credenciales para los ${withoutAccount.length} alumno(s) seleccionado(s) sin cuenta. ¿Continuar?`);
     if (!ok) return;
     targetIds = withoutAccount.map(r => String(r.student.id));
     isRegeneration = false;
@@ -640,19 +713,29 @@ async function generateSelectedFamilyAccess(){
   setFamilyCredentialsBusy(true);
   try {
     await runAction(async () => {
-      const batchOpts = !isRegeneration ? { onlyMissing: true } : { onlyMissing: false };
-      const result = await server('generateFamilyCredentialsBatch', targetIds, batchOpts);
+      const result = !isRegeneration
+        ? await server('createMissingFamilyCredentialsBatch', targetIds)
+        : await server('generateFamilyCredentialsBatch', targetIds, { onlyMissing: false });
       if (!result || !result.credentials) {
         throw new Error('Google Sheets no confirmó el guardado de credenciales.');
       }
       state.familyCredentials = result.credentials || [];
       applyFamilyCredentials(state.familyCredentials);
+      if (result.skippedExistingCount > 0) {
+        await fetchDirectoryAdminDataShared({ force: true, invalidate: true });
+      }
       renderFamilyAccess();
       toast(`✓ ${result.message || (isRegeneration ? 'Contraseñas regeneradas y guardadas en Google Sheets.' : 'Credenciales creadas y guardadas en Google Sheets.')} Listas para imprimir.`);
     });
   } catch (err) {
     console.error('Error al generar credenciales en Google Sheets:', err);
-    toast(`⚠️ No se pudo guardar en Google Sheets: ${err.message || 'Error de conexión'}. La selección se conservó para reintentar.`, true);
+    const isOldServer = /acción solicitada no está permitida/i.test(String(err?.message || ''));
+    toast(
+      isOldServer
+        ? '⚠️ La generación protegida solo de cuentas faltantes requiere actualizar el servidor de Apps Script (la versión activa actual no incluye createMissingFamilyCredentialsBatch). No se modificó ninguna contraseña.'
+        : `⚠️ No se pudo guardar en Google Sheets: ${err.message || 'Error de conexión'}. La selección se conservó para reintentar.`,
+      true
+    );
   } finally {
     setFamilyCredentialsBusy(false);
   }
@@ -805,7 +888,22 @@ async function saveFamilyAccessRecovery(e){e.preventDefault();const form=e.curre
 
 async function regenerateCurrentFamilyAccess(){
   if(!currentFamilyAccessStudentId || _isFamilyCredentialsOperationBusy) return;
-  if(!confirm('Se generará una contraseña nueva y la anterior dejará de funcionar para el tutor. ¿Continuar?')) return;
+  const row = (state.directory?.rows || []).find(r => String(r.student.id) === String(currentFamilyAccessStudentId));
+  const hasAccount = Boolean(row?.account?.username);
+  if (hasAccount) {
+    const typed = typeof prompt === 'function' ? prompt(
+      `⚠️ Esta familia ya tiene cuenta (${row.account.username}). Regenerar la contraseña invalidará su clave actual.\n` +
+      `Sugerencia: también puedes enviar un enlace temporal de recuperación por WhatsApp.\n\n` +
+      `Para regenerar la contraseña escribe REGENERAR:`,
+      ''
+    ) : '';
+    if (String(typed || '').trim().toUpperCase() !== 'REGENERAR') {
+      toast('Regeneración cancelada. La contraseña actual permanece intacta.');
+      return;
+    }
+  } else if(!confirm('Se creará un acceso familiar para este alumno. ¿Continuar?')) {
+    return;
+  }
   setFamilyCredentialsBusy(true);
   try {
     await runAction(async () => {
@@ -907,11 +1005,20 @@ async function generateFamilyCredentials(studentId){
   if(_isFamilyCredentialsOperationBusy) return;
   const row = (state.directory?.rows || []).find(r => String(r.student.id) === String(studentId));
   const hasAccount = Boolean(row?.account?.username);
-  const msg = hasAccount
-    ? 'Se generará una contraseña nueva y la anterior dejará de funcionar para el tutor. ¿Continuar?'
-    : 'Se creará un nuevo acceso familiar permanente para este alumno. ¿Continuar?';
-
-  if(!confirm(msg)) return;
+  if (hasAccount) {
+    const typed = typeof prompt === 'function' ? prompt(
+      `⚠️ ${row.student.name} ya tiene cuenta familiar (${row.account.username}).\n` +
+      `Regenerar invalidará de inmediato la contraseña actual del tutor.\n\n` +
+      `Si deseas confirmar, escribe REGENERAR:`,
+      ''
+    ) : '';
+    if (String(typed || '').trim().toUpperCase() !== 'REGENERAR') {
+      toast('Regeneración cancelada. La contraseña actual permanece intacta.');
+      return;
+    }
+  } else if(!confirm('Se creará un nuevo acceso familiar para este alumno. ¿Continuar?')) {
+    return;
+  }
   setFamilyCredentialsBusy(true);
   try {
     await runAction(async () => {
@@ -966,7 +1073,7 @@ function directoryReportHtml(rows,fields){
   if(!columns.length)return '<p>Selecciona por lo menos un dato.</p>';const logoHtml=window.CarpetaSchoolLogo?.getPrintLogoImgHtml({style:'max-height:42px;max-width:60px;object-fit:contain;border:0;flex:0 0 auto;'})||'';return `<div class="directory-print-head" style="display:flex;align-items:center;gap:10px;">${logoHtml}<div><h1>Directorio familiar 4°A</h1><p>Escuela Primaria Francisco Hoil Torres T.V. · Ciclo 2026-2027</p></div></div><table class="directory-print-table"><thead><tr><th>Núm.</th>${columns.map(column=>`<th>${escapeHtml(column[0])}</th>`).join('')}</tr></thead><tbody>${rows.map((row,index)=>`<tr><td>${index+1}</td>${columns.map(column=>`<td>${escapeHtml(column[1](row))}</td>`).join('')}</tr>`).join('')}</tbody></table>`
 }
 function previewDirectoryReport(){const rows=selectedDirectoryRows();if(!rows.length)return toast('Selecciona por lo menos un alumno.',true);const preview=$('#directoryReportPreview');preview.innerHTML=directoryReportHtml(rows,selectedDirectoryFields());preview.classList.remove('hidden-control');preview.scrollIntoView({behavior:'smooth'})}
-function printHtmlDocument(content,orientation='portrait'){const popup=window.open('','_blank');if(!popup)return toast('Permite las ventanas emergentes para imprimir.',true);popup.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Carpeta Académica</title><style>@page{size:letter ${orientation};margin:10mm}*{box-sizing:border-box}body{font-family:Arial,sans-serif;color:#102a43;font-size:9px;margin:0}h1{font-size:18px;margin:0 0 3px}h2{font-size:13px;margin:8px 0}p{margin:0 0 10px;color:#65798b}table{border-collapse:collapse;width:100%}th,td{border:1px solid #9fb1bd;padding:4px;vertical-align:top}th{background:#0b315d;color:#fff}.profile-grid{display:grid;grid-template-columns:1fr 1fr;gap:9px}.profile-box{border:1px solid #c6d4dd;border-radius:8px;padding:10px}.profile-box h2{font-size:13px;margin:0 0 6px}.profile-box p{margin:3px 0;color:#102a43}.grade-print-page{break-after:page;page-break-after:always;min-height:185mm}.grade-print-page:last-child{break-after:auto;page-break-after:auto}.grade-print-head{border-bottom:2px solid #0b315d;margin-bottom:7px}.grade-foot{margin-top:6px;font-size:8px}.no-print{display:none!important}</style></head><body>${content}</body></html>`);popup.document.close();popup.focus();setTimeout(()=>popup.print(),400)}
+function printHtmlDocument(content,orientation='portrait'){const popup=window.open('','_blank');if(!popup)return toast('Permite las ventanas emergentes para imprimir.',true);popup.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Portafolio Docente</title><style>@page{size:letter ${orientation};margin:10mm}*{box-sizing:border-box}body{font-family:Arial,sans-serif;color:#102a43;font-size:9px;margin:0}h1{font-size:18px;margin:0 0 3px}h2{font-size:13px;margin:8px 0}p{margin:0 0 10px;color:#65798b}table{border-collapse:collapse;width:100%}th,td{border:1px solid #9fb1bd;padding:4px;vertical-align:top}th{background:#073242;color:#fff}.profile-grid{display:grid;grid-template-columns:1fr 1fr;gap:9px}.profile-box{border:1px solid #c6d4dd;border-radius:8px;padding:10px}.profile-box h2{font-size:13px;margin:0 0 6px}.profile-box p{margin:3px 0;color:#102a43}.grade-print-page{break-after:page;page-break-after:always;min-height:185mm}.grade-print-page:last-child{break-after:auto;page-break-after:auto}.grade-print-head{border-bottom:2px solid #073242;margin-bottom:7px}.grade-foot{margin-top:6px;font-size:8px}.no-print{display:none!important}</style></head><body>${content}</body></html>`);popup.document.close();popup.focus();setTimeout(()=>popup.print(),400)}
 function printDirectoryReport(){const rows=selectedDirectoryRows();if(!rows.length)return toast('Selecciona por lo menos un alumno.',true);printHtmlDocument(directoryReportHtml(rows,selectedDirectoryFields()),$('#directoryOrientation').value)}
 function directoryProfilePrintHtml(row){const p=row.profile||{},contacts=row.contacts||[],noExtra=Boolean(row.noAdditionalContacts);const tutor=[p.tutorApellidoPaterno,p.tutorApellidoMaterno,p.tutorNombres].filter(Boolean).join(' ')||'Sin registrar';const logoHtml=window.CarpetaSchoolLogo?.getPrintLogoImgHtml({style:'max-height:42px;max-width:60px;object-fit:contain;border:0;flex:0 0 auto;'})||'';const contactBoxes=noExtra?`<div class="profile-box" style="grid-column:1/-1"><h2>Personas de confianza</h2><p>${escapeHtml(DIRECTORY_NO_ADDITIONAL_LABEL)}</p></div>`:[0,1,2].map(index=>`<div class="profile-box"><h2>Persona de confianza ${index+1}</h2><p>${escapeHtml(directoryContactValue(contacts[index]))}</p></div>`).join('');return `<div style="display:flex;align-items:center;gap:10px;margin-bottom:6px;">${logoHtml}<div><h1>Ficha familiar</h1><p>${escapeHtml(row.student.name)} · 4°A · Ciclo 2026-2027</p></div></div><div class="profile-grid"><div class="profile-box"><h2>Tutor principal</h2><p><b>Nombre:</b> ${escapeHtml(tutor)}</p><p><b>Parentesco:</b> ${escapeHtml(p.tutorParentesco||'—')}</p><p><b>Teléfono:</b> ${escapeHtml(p.tutorTelefono||'—')}</p><p><b>Teléfono alterno:</b> ${escapeHtml(p.tutorTelefonoAlterno||'—')}</p></div><div class="profile-box"><h2>Domicilio</h2><p>${escapeHtml(directoryAddress(p)||'Sin registrar')}</p></div>${contactBoxes}</div>`}
 function printDirectoryProfile(studentId){const row=state.directory?.rows.find(item=>String(item.student.id)===String(studentId));if(row)printHtmlDocument(directoryProfilePrintHtml(row),'portrait')}
@@ -2404,7 +2511,7 @@ window.familyMessage = familyMessage;
         brandWrap.innerHTML = `
           ${familyLogoHtml}
           <div class="family-header-titles">
-            <span class="family-header-app-title">Carpeta Académica</span>
+            <span class="family-header-app-title">Portafolio Docente</span>
             <span class="family-header-sep">|</span>
             <span class="family-header-school-name" title="${escapeHtml(schoolName)}">${escapeHtml(schoolName)}</span>
           </div>

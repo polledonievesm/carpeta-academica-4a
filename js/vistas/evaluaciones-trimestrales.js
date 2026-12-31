@@ -2032,8 +2032,11 @@
       document.body.classList.remove('eval-view-active');
       if (contextEl) {
         const meta = contextEl.querySelector('.top-meta');
-        if (meta && meta.textContent === EVAL_HEADER_SUBTITLE) {
-          meta.textContent = 'Carpeta Académica';
+        if (meta && !meta.id) meta.id = 'topbarIdentityMeta';
+        if (typeof window.PortafolioIdentity?.applyToDom === 'function') {
+          window.PortafolioIdentity.applyToDom();
+        } else if (meta && meta.textContent === EVAL_HEADER_SUBTITLE) {
+          meta.textContent = 'Portafolio Docente';
         }
       }
       if (actionsRow && pageHead && actionsRow.parentElement !== pageHead) {
@@ -2047,7 +2050,7 @@
     document.body.classList.add('eval-view-active');
     if (contextEl) {
       if (contextEl.querySelector('.topbar-eyebrow')) {
-        contextEl.innerHTML = `<strong id="currentViewTitle">Evaluaciones Trimestrales</strong><span class="top-meta">${EVAL_HEADER_SUBTITLE}</span>`;
+        contextEl.innerHTML = `<strong id="currentViewTitle">Evaluaciones Trimestrales</strong><span id="topbarIdentityMeta" class="top-meta">${EVAL_HEADER_SUBTITLE}</span>`;
       } else {
         const title = document.getElementById('currentViewTitle');
         if (title) title.textContent = 'Evaluaciones Trimestrales';

@@ -69,6 +69,7 @@ function bindUI(){
     }
   });
   $('#sidebarBackdrop')?.addEventListener('click', closeMobileSidebarNav);
+  initUserDropdownMenu();
   $('#studentSearch').addEventListener('input',renderStudents);
   $('#projectSearch').addEventListener('input',renderProjects);
   $('#projectStatus').addEventListener('change',renderProjects);
@@ -370,8 +371,10 @@ Object.assign(actions, {
   'scan-duplicates': () => {
     toast('Escaneando registros... No se detectaron duplicados en el grupo.');
   },
-  'download-backup': () => window.downloadGroupBackup && window.downloadGroupBackup(),
-  'restore-backup-file': () => $('#backupFileInput')?.click(),
+  'restore-backup-file': btn => {
+    const input = $('#backupFileInput');
+    if (input && btn !== input) input.click();
+  },
 
   // Reportes semanales
   'weekly-report-select-all': () => {
@@ -396,6 +399,9 @@ function showView(id, pushHistory = true){
   }
 
   $$('.view').forEach(v=>v.classList.toggle('active',v.id===id));
+  // 31/12/2026 · Etapa B · Limpiar avisos de error arrastrados desde otra ventana al navegar.
+  if (typeof window.clearViewSyncAlert === 'function') window.clearViewSyncAlert(id);
+  if (typeof window.clearErrorToast === 'function') window.clearErrorToast();
   $$('.nav-item').forEach(b=>{
     const isActive=b.dataset.view===id;
     b.classList.toggle('active',isActive);
@@ -421,15 +427,22 @@ function showView(id, pushHistory = true){
       else if (id === 'daily' && typeof openClassForm === 'function') openClassForm();
       else if (id === 'observations' && window.loadObservations) window.loadObservations();
       else if (id === 'pda-observations' && window.openPdaObservations) window.openPdaObservations();
-      else if (id === 'settings' && window.updateSettingsStats) window.updateSettingsStats();
+      else if (id === 'attendance-reports' && typeof window.ensureAttendanceCycleLoaded === 'function') window.ensureAttendanceCycleLoaded();
+      else if (id === 'drafts' && typeof window.updateDraftBadge === 'function') window.updateDraftBadge();
+      else if (id === 'settings') {
+        if (window.updateSettingsStats) window.updateSettingsStats();
+        if (window.CarpetaCalendarConfig && typeof window.CarpetaCalendarConfig.renderUI === 'function') window.CarpetaCalendarConfig.renderUI();
+      }
     } catch (err) {
       console.warn('Inicialización de vista ' + id + ':', err);
     } finally {
       window._isNavigatingView = false;
     }
   }
+  closeUserDropdownMenu(false);
   const title=$('#currentViewTitle');
-  if(title)title.textContent=VIEW_TITLES[id]||'Carpeta Académica';
+  if(title)title.textContent=VIEW_TITLES[id]||'Portafolio Docente';
+  window.PortafolioIdentity?.applyToDom?.();
   $('#sidebar')?.classList.remove('open');
   $('#sidebarBackdrop')?.classList.remove('active');
 
@@ -443,3 +456,136 @@ function showView(id, pushHistory = true){
 
   window.scrollTo(0,0);
 }
+
+/**
+ * TÍTULO: Controlador accesible del menú desplegable de usuario en barra superior
+ * NOMBRE TÉCNICO: initUserDropdownMenu / closeUserDropdownMenu
+ * FECHA DE CREACIÓN: 31/12/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 31/12/2026
+ * QUÉ HACE:
+ *   Abre/cierra el menú de usuario al pulsar el avatar sin cerrar sesión automáticamente,
+ *   comprueba cambios o borradores pendientes reales en cada apertura, gestiona teclado
+ *   (Escape, flechas, Tab) y clic exterior, y conecta el botón explícito «Cerrar sesión».
+ */
+function renderUserMenuUnsavedStatus() {
+  const statusEl = $('#userMenuUnsavedStatus');
+  if (!statusEl) return;
+  const check = (typeof window.getRealUnsavedChangesStatus === 'function')
+    ? window.getRealUnsavedChangesStatus()
+    : { checked: false, count: 0, details: [] };
+  if (!check.checked) {
+    statusEl.className = 'user-menu-status is-unchecked';
+    statusEl.textContent = 'Estado de cambios locales no comprobado (sin sesión activa).';
+    return;
+  }
+  if (check.count > 0) {
+    statusEl.className = 'user-menu-status is-pending';
+    statusEl.textContent = `${check.count} pendiente(s) por guardar: ${check.details.join(' · ')}`;
+  } else {
+    statusEl.className = 'user-menu-status is-clean';
+    statusEl.textContent = 'Comprobado ahora: sin borradores locales pendientes';
+  }
+}
+
+function closeUserDropdownMenu(returnFocus = false) {
+  const btn = $('#userMenuBtn');
+  const menu = $('#userMenuDropdown');
+  if (!menu || !btn) return;
+  const wasOpen = !menu.classList.contains('hidden-control');
+  menu.classList.add('hidden-control');
+  btn.setAttribute('aria-expanded', 'false');
+  if (wasOpen && returnFocus) {
+    try { btn.focus(); } catch (_) {}
+  }
+}
+
+function openUserDropdownMenu() {
+  const btn = $('#userMenuBtn');
+  const menu = $('#userMenuDropdown');
+  if (!menu || !btn) return;
+  window.PortafolioIdentity?.applyToDom?.();
+  renderUserMenuUnsavedStatus();
+  menu.classList.remove('hidden-control');
+  btn.setAttribute('aria-expanded', 'true');
+}
+
+function initUserDropdownMenu() {
+  const wrap = $('#userMenuWrap');
+  const btn = $('#userMenuBtn');
+  const menu = $('#userMenuDropdown');
+  if (!wrap || !btn || !menu || btn.dataset.menuBound === '1') return;
+  btn.dataset.menuBound = '1';
+
+  btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const isOpen = !menu.classList.contains('hidden-control');
+    if (isOpen) closeUserDropdownMenu(false);
+    else openUserDropdownMenu();
+  });
+
+  btn.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' ') {
+      if (menu.classList.contains('hidden-control')) {
+        e.preventDefault();
+        openUserDropdownMenu();
+        const firstItem = menu.querySelector('[role="menuitem"]');
+        if (firstItem) firstItem.focus();
+      }
+    }
+  });
+
+  menu.addEventListener('keydown', (e) => {
+    const items = [...menu.querySelectorAll('[role="menuitem"]')].filter(el => !el.disabled && el.offsetParent !== null);
+    if (!items.length) return;
+    const idx = items.indexOf(document.activeElement);
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      closeUserDropdownMenu(true);
+    } else if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      items[(idx + 1) % items.length].focus();
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      items[(idx - 1 + items.length) % items.length].focus();
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      items[0].focus();
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      items[items.length - 1].focus();
+    }
+  });
+
+  document.addEventListener('click', (e) => {
+    if (menu.classList.contains('hidden-control')) return;
+    if (!wrap.contains(e.target)) closeUserDropdownMenu(false);
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !menu.classList.contains('hidden-control')) {
+      e.preventDefault();
+      closeUserDropdownMenu(true);
+    }
+  });
+
+  $('#userMenuSettingsBtn')?.addEventListener('click', () => {
+    closeUserDropdownMenu(false);
+    showView('settings');
+  });
+
+  $('#userMenuLogoutBtn')?.addEventListener('click', () => {
+    closeUserDropdownMenu(false);
+    const fn = window.logout || (typeof logout !== 'undefined' ? logout : null);
+    if (typeof fn === 'function') fn(true);
+  });
+
+  window.addEventListener('carpeta-session-changed', () => {
+    window.PortafolioIdentity?.applyToDom?.();
+    if (!menu.classList.contains('hidden-control')) renderUserMenuUnsavedStatus();
+  });
+  window.addEventListener('drafts-updated', () => {
+    if (!menu.classList.contains('hidden-control')) renderUserMenuUnsavedStatus();
+  });
+}
+window.closeUserDropdownMenu = closeUserDropdownMenu;
+window.openUserDropdownMenu = openUserDropdownMenu;

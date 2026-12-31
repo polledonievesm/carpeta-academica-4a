@@ -284,6 +284,9 @@ function ocrBytes325(name){const el=document.getElementById('asset-'+name);if(!e
 function jsURL(data){return URL.createObjectURL(new Blob([data],{type:'text/javascript'}))}
 async function ocr325(img,onTick){
  if(!document.getElementById('asset-worker')){
+  if(typeof window!=='undefined'&&(!window.Tesseract||typeof window.Tesseract.recognize!=='function')&&typeof window.ensureTesseractLoaded==='function'){
+   try{await window.ensureTesseractLoaded()}catch(_){}
+  }
   if(typeof window!=='undefined'&&window.Tesseract&&typeof window.Tesseract.recognize==='function'){
    const runOne=async(item,idx,total)=>{
     const input=item instanceof Blob?item:new Blob([item],{type:'image/png'})
@@ -342,13 +345,18 @@ async function read325(file,notify){
    if(document.getElementById('asset-pdf')&&document.getElementById('asset-pdfworker')){
     u=jsURL(ocrBytes325('pdf'));wu=jsURL(ocrBytes325('pdfworker'))
     pdf=await import(u);pdf.GlobalWorkerOptions.workerSrc=wu
-   }else if(typeof window!=='undefined'&&window.pdfjsLib){
-    pdf=window.pdfjsLib
-    if(pdf.GlobalWorkerOptions&&!pdf.GlobalWorkerOptions.workerSrc){
-     pdf.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js'
-    }
    }else{
-    throw Error('Lector PDF no disponible')
+    if(typeof window!=='undefined'&&!window.pdfjsLib&&typeof window.ensurePdfJsLoaded==='function'){
+     try{await window.ensurePdfJsLoaded()}catch(_){}
+    }
+    if(typeof window!=='undefined'&&window.pdfjsLib){
+     pdf=window.pdfjsLib
+     if(pdf.GlobalWorkerOptions&&!pdf.GlobalWorkerOptions.workerSrc){
+      pdf.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js'
+     }
+    }else{
+     throw Error('Lector PDF no disponible')
+    }
    }
    job=pdf.getDocument({data:bytes,isEvalSupported:false,useSystemFonts:true,enableXfa:false,maxImageSize:40000000})
    job.onPassword=()=>job.destroy()
@@ -541,7 +549,7 @@ function refreshCount(manual=false){
 
 
 let cur,d,saved,rev,busy,msg,archives,month,dirty,gen,epoch=0,event,editing,ready,wizardVisible=false,rosterReady=false,teacherLookupStarted=false
-let confirmedNoActive=false,startNewCycleMode=false,draftLogoPayload=null,draftLogoMsg='',draftLogoErr=false,confirmCycleDialog=null
+let confirmedNoActive=false,startNewCycleMode=false,draftLogoPayload=null,draftLogoMsg='',draftLogoErr=false,confirmCycleDialog=null,serverUnsupported=false
 /** Fase 2 · Consulta del ZIP histórico dentro de la vista docente habitual.
  * Los datos son memoria de la sesión; no usan localStorage ni el padrón activo.
  * La tabla se construye con textContent, nunca con HTML devuelto por el servidor.
@@ -703,7 +711,7 @@ let activeEditMode='',activeEditOpId=''
 
 function reset(){
 
- closeArchive52();closeConfirmDialog52();confirmedNoActive=false;startNewCycleMode=false;draftLogoPayload=null;draftLogoMsg='';draftLogoErr=false;activeEditMode='';activeEditOpId='';releaseSource()
+ closeArchive52();closeConfirmDialog52();confirmedNoActive=false;startNewCycleMode=false;draftLogoPayload=null;draftLogoMsg='';draftLogoErr=false;activeEditMode='';activeEditOpId='';serverUnsupported=false;releaseSource()
 
  epoch++;wizardVisible=false;rosterReady=false;teacherLookupStarted=false;gen=session();d=saved=rev=event=null;editing=-1;month='';archives=[];busy=dirty=ready=false;msg=''
 
@@ -1073,15 +1081,15 @@ function panel(){
 
  <article><small>→ PRÓXIMO CICLO</small><h2>${esc(saved?.cycle||M.fresh(cur.cycle).cycle)}</h2>
 
- <p>${saved?esc(saved.status)+' · Paso '+saved.step+' de 5':rev?'Sin borrador':'Sin consulta confirmada'}</p>
+ <p>${saved?esc(saved.status)+' · Paso '+saved.step+' de 5':rev?'Sin borrador':serverUnsupported?'Pendiente de activar el módulo multiciclo en el servidor':'Sin consulta confirmada'}</p>
 
- ${btn('start',(d||saved)?'Continuar preparación':'Preparar próximo ciclo',true)} ${saved?btn('delete','Eliminar borrador'):''} ${btn('reload','Consultar servidor')}</article>
+ ${btn('start',(d||saved)?'Continuar preparación':'Preparar próximo ciclo',true)} ${saved?btn('delete','Eliminar borrador'):''} ${btn('reload',serverUnsupported?'Volver a comprobar servidor':'Consultar servidor')}</article>
 
  <article><small>↓ EXPORTACIÓN DOCENTE</small><h3>Lista y calendario</h3><p>Solo los datos visibles y el calendario de referencia. No restaura el ciclo. ${isolated?'Entorno aislado de prueba.':'Cierre bloqueado.'}</p>
 
  ${['PDF','XLSX','JSON','ZIP'].map(k=>btn('file'+k,k)).join(' ')} ${btn('verify','Verificar ZIP parcial')}${btn('backupReadiness','Comprobar libros de respaldo')} ${btn('downloadBackup','Descargar respaldo escolar (ZIP)')}<p id="kc-backup-status" role="status"></p><input type="file" hidden id="kc-zip" accept=".zip"></article>
 
- <article><small>◷ ARCHIVO HISTÓRICO</small><h3>Índice de ciclos</h3>${archives.length?archives.map((a,i)=>`<p>${esc(a.cycle)} · ${esc(a.gradeGroup||'Sin configurar')} · Solo lectura ${btn('viewArchive'+i,'Consultar')}</p>`).join(''):rev?'Sin ciclos archivados.':'Historial sin consultar.'}</article></div>`
+ <article><small>◷ ARCHIVO HISTÓRICO</small><h3>Índice de ciclos</h3>${archives.length?archives.map((a,i)=>`<p>${esc(a.cycle)} · ${esc(a.gradeGroup||'Sin configurar')} · Solo lectura ${btn('viewArchive'+i,'Consultar')}</p>`).join(''):rev?'Sin ciclos archivados.':serverUnsupported?'Disponible al activar el módulo multiciclo en Apps Script (el ciclo vigente sigue protegido).':'Historial sin consultar.'}</article></div>`
 
 }
 
@@ -1824,24 +1832,49 @@ async function request(name,payload){
   saved=!confirmedNoActive&&!cur?.phase3Isolation&&res.nextCycleDraft?M.normalize(res.nextCycleDraft,cur.cycle):null
 
   rev=res.revision
+  serverUnsupported=false
 
   d=null;dirty=false;msg=read?'Consulta completa':saved?'Borrador verificado en el servidor.':'Borrador eliminado.'
 
  }catch(err){
 
   if(stamp!==epoch)return
-
-  msg=payload||rev?'No se pudo confirmar el cambio. Conserva tu edición y revisa posibles cambios en otro dispositivo.':'Sin conexión verificada a v52. Modo temporal · se pierde al recargar.'
+  const rawErr=String((err&&err.message)||err||'')
+  const isUnsupported=/acci[oó]n\s+solicitada\s+no\s+est[aá]\s+permitida|no\s+reconocida|no\s+disponible|unknown action/i.test(rawErr)
+  const isSessionErr=/sesi[oó]n|venci[oó]/i.test(rawErr)
+  if(isUnsupported&&!payload){
+   serverUnsupported=true
+   const activeCycleLabel=cur?.cycle?' ('+cur.cycle+')':''
+   msg='Las funciones de gestión multiciclo aún no están disponibles en la versión actual del servidor. Tu ciclo escolar vigente'+activeCycleLabel+' continúa activo y protegido; puedes preparar un borrador local temporal en esta sesión mientras se actualiza el servidor.'
+  }else if(isSessionErr){
+   msg='Tu sesión venció. Inicia sesión nuevamente para consultar Gestión de ciclos escolares.'
+  }else{
+   msg=payload||rev?'No se pudo confirmar el cambio. Conserva tu edición y revisa posibles cambios en otro dispositivo.':'No se pudo conectar con el servicio de ciclos en el servidor. Puedes revisar tu conexión o trabajar un borrador temporal en esta sesión.'
+  }
 
  }finally{if(stamp===epoch){busy=false;draw()}}
 
 }
 
-async function sync(){
+async function sync(manual=false){
 
  if(!auth()||busy||d)return false
 
  if(gen!==session())reset()
+
+ if(!manual&&(serverUnsupported||window.CarpetaSyncState?.isActionUnsupported?.('getSchoolCyclesState'))){
+  serverUnsupported=true
+  ready=true
+  const activeCycleLabel=cur?.cycle?' ('+cur.cycle+')':''
+  if(!msg)msg='Las funciones de gestión multiciclo aún no están disponibles en la versión actual del servidor. Tu ciclo escolar vigente'+activeCycleLabel+' continúa activo y protegido; puedes preparar un borrador local temporal en esta sesión mientras se actualiza el servidor.'
+  draw()
+  return false
+ }
+
+ if(manual){
+  serverUnsupported=false
+  window.CarpetaSyncState?.clearUnsupportedAction?.('getSchoolCyclesState')
+ }
 
  if(saved&&!rev&&!await askWith('Descartar','¿Descartar la copia temporal y consultar el servidor?'))return false
 
@@ -2227,7 +2260,7 @@ async function action(k){
 
  if(k==='start')return start()
 
- if(k==='reload')return sync()
+ if(k==='reload')return sync(true)
 
  if(k==='downloadBackup')return downloadBackup92L()
  if(k==='backupReadiness')return checkBackup92L(root().querySelector('[data-k=backupReadiness]'))

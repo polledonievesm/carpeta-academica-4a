@@ -1,9 +1,15 @@
 /* ==========================================================================
    MÓDULO DE VISTA: EVALUACIÓN, CALIFICACIONES, TRIMESTRES Y REPORTES CONSOLIDADOS
+   Última modificación: 31/12/2026 (Etapa B: evitar showView cíclico y carreras en revalidación)
    ========================================================================== */
-function openGrades(){showView('grades');loadGrades(false)}
+let gradeReportReqSeq = 0;
+function openGrades(){
+  const alreadyActive = Boolean(document.getElementById('grades')?.classList.contains('active'));
+  if (!alreadyActive && typeof showView === 'function') showView('grades');
+  loadGrades(false);
+}
 async function loadGrades(force=false){if(state.grades&&!force){renderGradeOptions();return}await runAction(async()=>{state.grades=await server('getGradesInitialData');renderGradeOptions()})}
-function renderGradeOptions(){const select=$('#gradeSubject');const current=select.value;select.innerHTML='<option value="">Selecciona</option>'+state.grades.subjects.map(s=>`<option>${escapeHtml(s.nombre)}</option>`).join('');if([...select.options].some(o=>o.value===current))select.value=current}
+function renderGradeOptions(){const select=$('#gradeSubject');if(!select)return;const current=select.value;const list=(state.grades&&Array.isArray(state.grades.subjects))?state.grades.subjects:(Array.isArray(state.subjects)?state.subjects:[]);select.innerHTML='<option value="">Selecciona</option>'+list.map(s=>`<option>${escapeHtml(s.nombre||s.name||'')}</option>`).join('');if([...select.options].some(o=>o.value===current))select.value=current}
 async function loadGradeWeights(){const trimester=$('#gradeTrimester').value,subject=$('#gradeSubject').value;if(!subject)return toast('Selecciona un campo formativo.',true);await runAction(async()=>{state.gradeWeights=await server('getGradeWeights',trimester,subject);renderGradeWeights();$('#gradeWeightsPanel').classList.remove('hidden-control')})}
 function renderGradeWeights(){const host=$('#gradeWeightsList');host.innerHTML='';state.gradeWeights.forEach(addGradeCriterion);updateGradeWeightTotal()}
 function addGradeCriterion(row={}){const automatic=['Tareas','Asistencia','Participación','Conducta','Puntualidad'];const wrapper=document.createElement('div');wrapper.className='grade-weight-row';wrapper.dataset.id=row.id||'';wrapper.innerHTML=`<input class="input" data-grade-name value="${escapeHtml(row.criterio||'')}" placeholder="Nombre del criterio"><select data-grade-type><option value="MANUAL">Captura manual</option><option value="AUTOMATICO">Cálculo automático</option></select><input data-grade-percent type="number" min="0" max="100" step="0.5" value="${row.porcentaje??0}"><span>%</span><button type="button" class="btn danger small" data-action="remove-grade-criterion">Quitar</button>`;wrapper.querySelector('[data-grade-type]').value=row.tipo||(automatic.includes(row.criterio)?'AUTOMATICO':'MANUAL');$('#gradeWeightsList').appendChild(wrapper);updateGradeWeightTotal()}
@@ -13,6 +19,9 @@ async function saveGradeWeights(){const payload={trimester:Number($('#gradeTrime
 async function generateGradeReport(force=false){
   const trimester=$('#gradeTrimester').value,subject=$('#gradeSubject').value;
   if(!subject)return toast('Selecciona un campo formativo.',true);
+  const reqSeq = ++gradeReportReqSeq;
+  const reqGen = typeof getSessionGeneration === 'function' ? getSessionGeneration() : 0;
+  const isCurrentReq = () => reqSeq === gradeReportReqSeq && (typeof getSessionGeneration !== 'function' || getSessionGeneration() === reqGen);
   const cacheKey=`${trimester}_${subject}`;
   const cached=gradeReportCache.get(cacheKey);
   if(cached&&!force){
@@ -25,8 +34,10 @@ async function generateGradeReport(force=false){
     $('#gradeReportPanel').classList.remove('grade-report-empty');
     $('#gradeReportPanel').innerHTML=gradeReportHtml(state.gradeReport,true);
     server('getQuarterlyGradeReport',trimester,subject).then(report=>{
+      if(!isCurrentReq())return;
       gradeReportCache.set(cacheKey,report);
-      if(state.gradeReport&&String(state.gradeReport.trimester)===String(trimester)&&state.gradeReport.subject===subject){
+      const gradesActive = Boolean(document.getElementById('grades')?.classList.contains('active'));
+      if(gradesActive&&state.gradeReport&&String(state.gradeReport.trimester)===String(trimester)&&state.gradeReport.subject===subject){
         state.gradeReport=report;
         state.gradeWeights=report.weights;
         renderGradeWeights();
@@ -37,7 +48,9 @@ async function generateGradeReport(force=false){
     return;
   }
   await runAction(async()=>{
-    state.gradeReport=await server('getQuarterlyGradeReport',trimester,subject);
+    const report=await server('getQuarterlyGradeReport',trimester,subject);
+    if(!isCurrentReq())return;
+    state.gradeReport=report;
     gradeReportCache.set(cacheKey,state.gradeReport);
     state.gradeWeights=state.gradeReport.weights;
     renderGradeWeights();

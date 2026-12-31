@@ -260,32 +260,34 @@
     if (cfg.noActiveCycle) {
       root.innerHTML = `
       <div class="panel" style="margin-top:16px;">
-        <h2 style="margin-top:0;">📅 Sin ciclo escolar activo</h2>
+        <h2 style="margin-top:0;">Sin ciclo escolar activo</h2>
         <p class="muted">El ciclo anterior fue archivado y aún no se ha iniciado el nuevo ciclo escolar. No se muestran fechas del ciclo anterior.</p>
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;">
           <button type="button" class="btn primary" onclick="window.showView?.('school-cycles')">Ir a Gestión de ciclos escolares</button>
         </div>
-      </div>${renderLogoSettingsCardHtml()}`;
+      </div>${renderTeacherIdentityCardHtml()}${renderLogoSettingsCardHtml()}`;
+      bindTeacherIdentityCard(root);
       bindLogoSettingsCard(root);
       return;
     }
     if (cfg.calendarPending) {
       root.innerHTML = `
       <div class="panel" style="margin-top:16px;">
-        <h2 style="margin-top:0;">📅 Calendario Escolar (${cfg.cycle}) — Calendario pendiente</h2>
+        <h2 style="margin-top:0;">Calendario Escolar (${cfg.cycle}) — Calendario pendiente</h2>
         <p class="muted">Este ciclo aún no tiene calendario oficial cargado. No se copian fechas del ciclo anterior.</p>
         <p>Las operaciones que no dependen del calendario (alumnos, expedientes, proyectos, directorio y pagos) siguen habilitadas; las asistencias, evaluaciones trimestrales y reportes fechados se activarán al cargar el calendario.</p>
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;">
           <button type="button" class="btn primary" onclick="window.showView?.('school-cycles')">Agregar calendario después</button>
         </div>
-      </div>${renderLogoSettingsCardHtml()}`;
+      </div>${renderTeacherIdentityCardHtml()}${renderLogoSettingsCardHtml()}`;
+      bindTeacherIdentityCard(root);
       bindLogoSettingsCard(root);
       return;
     }
     const counts=schoolDays(cfg);
     root.innerHTML = `
       <div class="panel" style="margin-top:16px;">
-        <h2 style="margin-top:0;">📅 Calendario Escolar y Periodos de Evaluación (${cfg.cycle})</h2>
+        <h2 style="margin-top:0;">Calendario Escolar y Periodos de Evaluación (${cfg.cycle})</h2>
         <p class="muted">Entidad: ${cfg.entity} · Días lectivos de referencia: ${counts.reduce((a,b)=>a+b,0)} · T1, T2 y T3: ${counts.join(" / ")} · Zona horaria: ${cfg.timeZone}</p>
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin:12px 0;">
           <div><label>Inicio Ciclo<input type="date" readonly id="calCycleStart" class="input" value="${cfg.cycleStart}"></label></div>
@@ -309,7 +311,8 @@
           <button type="button" id="calSaveBtn" class="btn primary">Preparar borrador en Evaluaciones</button>
           <button type="button" id="calResetBtn" class="btn">Ver fechas originales</button>
         </div>
-      </div>${renderLogoSettingsCardHtml()}`;
+      </div>${renderTeacherIdentityCardHtml()}${renderLogoSettingsCardHtml()}`;
+    bindTeacherIdentityCard(root);
     bindLogoSettingsCard(root);
 
     const msg=root.querySelector('#calValidationMsg');
@@ -520,12 +523,18 @@
     if (typeof window.server !== 'function') return getLogoState();
     const hasTeacherSession = typeof sessionToken === 'string' && sessionToken.trim().length > 0;
     if (!hasTeacherSession) return getLogoState();
+    // 31/12/2026 · Etapa B · Evitar consultas repetidas a getSchoolLogo cuando la versión desplegada (ej. v51) ya informó que no la soporta.
+    if (window.CarpetaSyncState?.isActionUnsupported?.('getSchoolLogo')) {
+      logoState.serverSupported = false;
+      logoState.loaded = true;
+      return getLogoState();
+    }
     try {
       const res = await window.server('getSchoolLogo');
       applyServerLogoPayload(res);
     } catch (err) {
       const msg = String((err && err.message) || '');
-      if (/acción solicitada no está permitida|no está permitida/i.test(msg)) {
+      if (/acción solicitada no está permitida|no está permitida|no disponible|unknown action/i.test(msg)) {
         logoState.serverSupported = false;
         logoState.loaded = true;
       }
@@ -624,6 +633,86 @@
     if (topLogo) topLogo.remove();
   }
 
+  function renderTeacherIdentityCardHtml() {
+    const info = window.PortafolioIdentity?.get?.() || {
+      teacherOfficial: '',
+      teacherVisible: 'Docente',
+      hasCustomVisible: false,
+      gradeGroup: '',
+      cycle: '',
+      summaryLine: ''
+    };
+    const localVal = window.PortafolioIdentity?.readLocalVisibleName?.() || (info.hasCustomVisible ? info.teacherVisible : '');
+    return `
+      <div class="panel" id="teacherIdentitySettingsPanel" style="margin-top:16px;">
+        <h2 style="margin-top:0;">Identidad visible del docente (Portafolio Docente)</h2>
+        <p class="muted" style="margin-bottom:12px;">
+          Configura cómo aparece tu nombre en la interfaz sin modificar tu nombre oficial para boletas y reportes. Esta preferencia es opcional, compatible con el servidor actual, corresponde únicamente a esta cuenta y a este navegador, y <strong>no se sincroniza automáticamente entre dispositivos</strong> ni modifica Google Sheets.
+        </p>
+        <div class="form-grid two" style="margin-bottom:12px;">
+          <label>Nombre oficial (documentos y reportes)
+            <input type="text" class="input" id="teacherOfficialReadonly" readonly value="${escLogoAttr(info.teacherOfficial || 'Sin registrar en servidor')}">
+          </label>
+          <label>Nombre visible en interfaz (campo opcional docenteVisible)
+            <input type="text" class="input" id="teacherVisibleInput" maxlength="80" placeholder="Ej. Nombre y apellido visible" value="${escLogoAttr(localVal)}">
+          </label>
+        </div>
+        <div class="identity-preview-strip" id="teacherIdentityPreview" style="margin-bottom:12px;padding:10px 14px;border-radius:10px;background:rgba(144,213,195,0.22);border:1px solid #90D5C3;color:#073242;font-size:13px;">
+          <strong>Vista previa en barra superior:</strong> <span id="teacherIdentityPreviewText">${escLogoAttr(info.summaryLine || 'PORTAFOLIO DOCENTE')}</span>
+        </div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
+          <button type="button" id="saveTeacherVisibleBtn" class="btn primary" style="min-height:44px;">Guardar nombre visible</button>
+          <button type="button" id="resetTeacherVisibleBtn" class="btn" style="min-height:44px;">Usar nombre oficial</button>
+        </div>
+        <p role="status" id="teacherIdentityStatus" style="margin:10px 0 0;font-size:13px;font-weight:600;"></p>
+      </div>`;
+  }
+
+  function bindTeacherIdentityCard(root) {
+    if (!root) return;
+    const input = root.querySelector('#teacherVisibleInput');
+    const saveBtn = root.querySelector('#saveTeacherVisibleBtn');
+    const resetBtn = root.querySelector('#resetTeacherVisibleBtn');
+    const statusEl = root.querySelector('#teacherIdentityStatus');
+    const previewEl = root.querySelector('#teacherIdentityPreviewText');
+    if (input && previewEl) {
+      input.oninput = () => {
+        const info = window.PortafolioIdentity?.get?.() || {};
+        const typed = String(input.value || '').trim() || info.teacherOfficial || 'Docente';
+        previewEl.textContent = [typed, info.gradeGroup, info.cycle ? ('Ciclo escolar ' + info.cycle) : ''].filter(Boolean).join(' · ');
+      };
+    }
+    if (saveBtn && input) {
+      saveBtn.onclick = () => {
+        const res = window.PortafolioIdentity?.saveLocalVisibleName?.(input.value);
+        if (statusEl) {
+          statusEl.style.color = res && res.ok ? '#073242' : '#a32929';
+          statusEl.textContent = res && res.ok
+            ? (res.value ? `Nombre visible aplicado: ${res.value}. El nombre oficial permanece intacto.` : 'Se restableció el nombre oficial configurado.')
+            : ((res && res.reason) || 'No se pudo actualizar el nombre visible.');
+        }
+        if (previewEl) {
+          const info = window.PortafolioIdentity?.get?.() || {};
+          previewEl.textContent = info.summaryLine || 'PORTAFOLIO DOCENTE';
+        }
+      };
+    }
+    if (resetBtn && input) {
+      resetBtn.onclick = () => {
+        input.value = '';
+        const res = window.PortafolioIdentity?.saveLocalVisibleName?.('');
+        if (statusEl) {
+          statusEl.style.color = '#073242';
+          statusEl.textContent = res && res.ok ? 'Se muestra nuevamente el nombre oficial configurado.' : 'No se pudo restablecer.';
+        }
+        if (previewEl) {
+          const info = window.PortafolioIdentity?.get?.() || {};
+          previewEl.textContent = info.summaryLine || 'PORTAFOLIO DOCENTE';
+        }
+      };
+    }
+  }
+
   function renderLogoSettingsCardHtml() {
     const has = Boolean(logoState.hasLogo && logoState.dataUrl);
     const metaInfo = has ? [logoState.fileName, formatLogoBytes(logoState.bytes)].filter(Boolean).join(' · ') : '';
@@ -632,7 +721,7 @@
       : `<p role="status" id="schoolLogoSettingsStatus" style="margin:10px 0 0;font-size:13px;"></p>`;
     return `
       <div class="panel" id="schoolLogoSettingsPanel" style="margin-top:16px;">
-        <h2 style="margin-top:0;">🏫 Logotipo de la escuela (opcional)</h2>
+        <h2 style="margin-top:0;">Logotipo de la escuela (opcional)</h2>
         <p class="muted" style="margin-bottom:12px;">
           Si tu escuela cuenta con logotipo, puedes subirlo aquí (PNG, JPG o WebP · máx. 500 KB) y se mostrará en el encabezado, Portal Familiar y reportes PDF. Si no se carga ninguno, el espacio permanece en blanco sin marcos.
         </p>

@@ -1,6 +1,6 @@
 /* ==========================================================================
    HOJA DE ESTILOS: PASE DE LISTA (MÓDULO DE ASISTENCIA DIARIA)
-   Paleta: Azul marino (#073B61), Turquesa (#0F766E / #0D9488), Fondo (#F8FAFC)
+   Paleta: Azul marino (#073242), Turquesa (#0F766E / #0D9488), Fondo (#F8FAFC)
    ========================================================================== */
 
 #attendance {
@@ -32,7 +32,7 @@
 #attendance .attendance-title {
   font-size: 24px;
   font-weight: 800;
-  color: #073B61;
+  color: #073242;
   margin: 0;
   line-height: 1.2;
 }
@@ -381,7 +381,7 @@
   align-items: center;
   gap: 8px;
   padding: 7px 10px;
-  background: #073B61;
+  background: #073242;
   color: #ffffff;
   font-size: 11px;
   font-weight: 800;
@@ -994,14 +994,14 @@
 .attendance-month-label {
   font-weight: 700;
   font-size: 13px;
-  color: #073b61;
+  color: #073242;
 }
 
 .attendance-month-select {
   padding: 6px 12px;
   font-size: 13px;
   font-weight: 700;
-  color: #073b61;
+  color: #073242;
   border: 1.5px solid #cbd5e1;
   border-radius: 8px;
   background: #ffffff;
@@ -1081,7 +1081,7 @@
   border-radius: 8px;
   border: 1.5px solid #cbd5e1;
   background: #f8fafc;
-  color: #073b61;
+  color: #073242;
   cursor: pointer;
   transition: all 0.15s ease;
 }
@@ -1215,7 +1215,7 @@
   display: block;
   font-size: 13px;
   font-weight: 800;
-  color: #073b61;
+  color: #073242;
   line-height: 1.1;
 }
 
@@ -1460,7 +1460,7 @@
 }
 
 .attendance-monthly-table .th-name {
-  color: #073b61;
+  color: #073242;
   font-weight: 800;
 }
 
@@ -1990,7 +1990,7 @@ body.attendance-expanded-mode .attendance-monthly-footer {
 .attendance-no-class-modal-card .modal-title {
   font-size: 17px;
   font-weight: 800;
-  color: #073b61;
+  color: #073242;
   margin: 0;
 }
 

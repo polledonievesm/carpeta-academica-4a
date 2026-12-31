@@ -1,12 +1,12 @@
 {
-  "name": "Carpeta Académica 4.° A - IA Polledo",
-  "short_name": "IA Polledo",
-  "description": "Sistema de gestión escolar docente, registro diario, asistencia y evaluación formativa",
+  "name": "Portafolio Docente — IA Polledo",
+  "short_name": "Portafolio",
+  "description": "Portafolio Docente: gestión escolar, registro diario, asistencia, evaluación formativa y comunicación familiar",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#073B61",
-  "theme_color": "#073B61",
+  "background_color": "#073242",
+  "theme_color": "#073242",
   "orientation": "any",
   "icons": [
     {

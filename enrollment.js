@@ -141,16 +141,31 @@ async function submitEnrollment(){
 }
 
 let _isEnrollmentAdminLoading=false;
-function openEnrollmentAdmin(){showView('enrollment-admin');loadEnrollmentAdmin(false)}
+function openEnrollmentAdmin(){
+  const alreadyActive=Boolean(document.getElementById('enrollment-admin')?.classList.contains('active'));
+  if(!alreadyActive && typeof showView==='function')showView('enrollment-admin');
+  loadEnrollmentAdmin(false);
+}
 async function loadEnrollmentAdmin(force=false){
   if(enrollmentAdminData&&!force){renderEnrollmentAdmin();return}
   if(_isEnrollmentAdminLoading)return;
   const hasToken=(typeof sessionToken!=='undefined'&&Boolean(sessionToken))||Boolean(typeof window!=='undefined'&&window.sessionToken);
   if(!hasToken)return;
+  const reqGen=typeof getSessionGeneration==='function'?getSessionGeneration():0;
   _isEnrollmentAdminLoading=true;
-  try{await runAction(async()=>{enrollmentAdminData=await server('getEnrollmentAdminData');renderEnrollmentAdmin()})}
+  try{
+    await runAction(async()=>{
+      const data=await server('getEnrollmentAdminData');
+      if(typeof getSessionGeneration==='function'&&getSessionGeneration()!==reqGen)return;
+      enrollmentAdminData=data;
+      renderEnrollmentAdmin();
+    });
+  }
   finally{_isEnrollmentAdminLoading=false}
 }
+['carpeta-session-ended','carpeta-session-changed'].forEach(ev=>{
+  if(typeof window!=='undefined')window.addEventListener(ev,()=>{enrollmentAdminData=null;enrollmentAdminCurrent=null;_isEnrollmentAdminLoading=false;});
+});
 function renderEnrollmentAdmin(){
   if(!enrollmentAdminData){
     const hasToken=(typeof sessionToken!=='undefined'&&Boolean(sessionToken))||Boolean(typeof window!=='undefined'&&window.sessionToken);

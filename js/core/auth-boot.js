@@ -100,6 +100,7 @@ async function login(e) {
     submitBtn.disabled = true;
     submitBtn.textContent = 'Comprobando acceso…';
   }
+  const authStartedAt = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
   setGasSyncStatus('syncing', 'Iniciando sesión…');
   try {
     const rawUsername = String(form.elements.username.value || '').trim();
@@ -107,6 +108,8 @@ async function login(e) {
 
     // Descartar respuesta tardía si la sesión fue invalidada o si inició otro intento de acceso
     if (!isCurrentLoginGen()) return;
+    const authElapsedMs = Math.max(0, ((typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now()) - authStartedAt);
+    window.CarpetaPerfCenter?.recordAuthDuration?.(authElapsedMs);
 
     const resolvedUsername = String(r.username || r.usuario || rawUsername || '').trim();
     const userPayload = resolvedUsername
@@ -187,7 +190,15 @@ async function login(e) {
  *     pestañas ('broadcast: true') conservando borradores aislados por usuario.
  */
 function logout(confirmFirst = true) {
-  if (confirmFirst && !confirm('¿Cerrar la sesión de Carpeta Académica?')) return;
+  if (confirmFirst) {
+    const unsaved = (typeof window.getRealUnsavedChangesStatus === 'function')
+      ? window.getRealUnsavedChangesStatus()
+      : { checked: false, count: 0, details: [] };
+    const msg = (unsaved.checked && unsaved.count > 0)
+      ? `Tienes ${unsaved.count} cambio(s) o borrador(es) pendiente(s) (${unsaved.details.join(', ')}). Tus borradores aislados se conservarán en este equipo.\n\n¿Deseas cerrar la sesión de Portafolio Docente?`
+      : '¿Cerrar la sesión de Portafolio Docente?';
+    if (!confirm(msg)) return;
+  }
   if (typeof clearTeacherSession === 'function') {
     clearTeacherSession({ reason: 'logout', showLoginModal: false, reload: true, broadcast: true });
     return;
@@ -298,6 +309,7 @@ async function loadApp() {
     }
   }, 7000);
 
+  const bootStartedAt = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
   const run = (async () => {
     try {
       let data;
@@ -319,6 +331,8 @@ async function loadApp() {
       if (currentUser && !state.user) state.user = currentUser;
       saveBootstrapCache(data);
       renderAll();
+      const bootElapsedMs = Math.max(0, ((typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now()) - bootStartedAt);
+      window.CarpetaPerfCenter?.recordBootstrapDuration?.(bootElapsedMs);
       if (window.CarpetaSchoolLogo && typeof window.CarpetaSchoolLogo.loadFromServer === 'function') {
         window.CarpetaSchoolLogo.loadFromServer().catch(() => {});
       }

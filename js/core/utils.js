@@ -492,7 +492,10 @@ async function runAction(fn){
         localStorage.removeItem(BOOTSTRAP_CACHE_KEY);
         showLogin(e.message);
       }
-    }else toast(friendlySaveError(e.message),true);
+    }else{
+      const isWriteErr=Boolean(window.CarpetaSyncState&&typeof window.CarpetaSyncState.getSnapshot==='function'&&window.CarpetaSyncState.getSnapshot().activeError?.isWrite);
+      toast(friendlySaveError(e.message),true,{stickySave:isWriteErr});
+    }
     return false;
   }finally{
     setLoading(false);
@@ -566,14 +569,236 @@ function setLoading(v,message='Cargando información…',retry=null){
   loadingShowTimer=setTimeout(()=>overlay.classList.remove('hidden-control'),550);
   loadingSlowTimer=setTimeout(()=>{overlay.classList.remove('hidden-control');$('#operationLoaderStatus').textContent='Google está tardando más de lo habitual. Puedes esperar o volver a intentar.';if(lastActionRetry)retryButton?.classList.remove('hidden-control')},14000)
 }
-function toast(msg,error=false){const t=$('#toast');t.textContent=msg;t.style.background=error?'#9f2d2d':'';t.classList.add('show');setTimeout(()=>t.classList.remove('show'),5000)}
+let toastHideTimer = 0;
+function toast(msg,error=false,options={}){const t=$('#toast');if(!t)return;clearTimeout(toastHideTimer);t.textContent=msg;t.dataset.isError=error?'1':'0';t.dataset.isSaveError=(error&&options&&options.stickySave)?'1':'0';t.style.background=error?'#9f2d2d':'';t.classList.add('show');toastHideTimer=setTimeout(()=>{t.classList.remove('show');t.dataset.isError='0';t.dataset.isSaveError='0'},options&&options.stickySave?7500:5000)}
+function clearErrorToast(){const t=$('#toast');if(t&&t.dataset.isError==='1'&&t.dataset.isSaveError!=='1'){clearTimeout(toastHideTimer);t.classList.remove('show');t.dataset.isError='0'}}
+if(typeof window!=='undefined')window.clearErrorToast=clearErrorToast;
 function escapeHtml(v){return String(v??'').replace(/[&<>'"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[c]))}
 window.sanitizeFormulaInput = sanitizeFormulaInput;
 window.sanitizePayload = sanitizePayload;
 window.getDraftStorageContext = getDraftStorageContext;
 window.getScopedDraftKey = getScopedDraftKey;
+window.getAuthenticatedDraftIdentity = getAuthenticatedDraftIdentity;
+window.getDraftAcademicScope = getDraftAcademicScope;
+window.normalizeDraftScopeSegment = normalizeDraftScopeSegment;
 window.saveDraftRecord = saveDraftRecord;
 window.readDraft = readDraft;
 window.writeDraft = writeDraft;
 window.clearDraft = clearDraft;
 window.markDraftState = markDraftState;
+
+// ============================================================================
+// SECCIÓN 5: IDENTIDAD DINÁMICA DE PORTAFOLIO DOCENTE Y DETECCIÓN DE CAMBIOS
+// ============================================================================
+
+const DOCENTE_VISIBLE_STORAGE_PREFIX = 'portafolio_docente_visible_v1::';
+
+/**
+ * TÍTULO: Resolución de clave local aislada por usuario para nombre visible
+ * NOMBRE TÉCNICO: getVisibleTeacherStorageKey
+ * FECHA DE CREACIÓN: 31/12/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 31/12/2026
+ * QUÉ HACE: Devuelve una clave aislada por identidad autenticada para almacenar
+ *           la preferencia local opcional de 'docenteVisible' sin alterar producción.
+ * PARÁMETROS: Ninguno.
+ * RESULTADO: @return {string|null} Clave aislada o null si no hay sesión autenticada.
+ */
+function getVisibleTeacherStorageKey() {
+  const userId = getAuthenticatedDraftIdentity();
+  return userId ? (DOCENTE_VISIBLE_STORAGE_PREFIX + userId) : null;
+}
+
+/**
+ * TÍTULO: Resolución dinámica de identidad docente y contexto escolar activo
+ * NOMBRE TÉCNICO: PortafolioIdentity
+ * FECHA DE CREACIÓN: 31/12/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 31/12/2026
+ * QUÉ HACE:
+ *   Obtiene dinámicamente el nombre visible del docente (campo opcional docenteVisible o
+ *   nombre oficial configurado sin inventar apellidos ni abreviaturas), inicial para avatar,
+ *   grado/grupo y ciclo escolar activo. Actualiza barra superior, menú de usuario y textos.
+ * PARA QUÉ SIRVE:
+ *   Permitir que Portafolio Docente se adapte a cualquier maestro, escuela, grado y ciclo
+ *   sin valores fijos en el código y sin sobrescribir el nombre oficial de reportes.
+ * DEPENDENCIAS: state, window.CarpetaCalendarConfig, localStorage, getAuthenticatedDraftIdentity.
+ */
+const PortafolioIdentity = (function () {
+  function readLocalVisibleName() {
+    try {
+      const k = getVisibleTeacherStorageKey();
+      if (!k) return '';
+      return String(localStorage.getItem(k) || '').trim();
+    } catch (_) {
+      return '';
+    }
+  }
+
+  function saveLocalVisibleName(name) {
+    const clean = String(name || '').trim().slice(0, 80);
+    const k = getVisibleTeacherStorageKey();
+    if (!k) return { ok: false, reason: 'Sin sesión docente activa.' };
+    try {
+      if (clean) localStorage.setItem(k, clean);
+      else localStorage.removeItem(k);
+    } catch (_) {
+      return { ok: false, reason: 'No se pudo escribir en el almacenamiento local.' };
+    }
+    if (typeof state !== 'undefined' && state && state.config && typeof state.config === 'object') {
+      if (clean) state.config.docenteVisible = clean;
+      else delete state.config.docenteVisible;
+    }
+    applyToDom();
+    if (typeof renderGreeting === 'function') {
+      try { renderGreeting(); } catch (_) {}
+    }
+    return { ok: true, value: clean };
+  }
+
+  function computeInitial(displayName) {
+    const stripped = String(displayName || '')
+      .trim()
+      .replace(/^(?:prof(?:\.|esor(?:a)?)?|mtro\.?|mtra\.?|lic\.?|docente)\s+/i, '')
+      .trim();
+    const source = stripped || String(displayName || '').trim();
+    const match = source.match(/[A-Za-zÁÉÍÓÚÑáéíóúñ]/);
+    return match ? match[0].toUpperCase() : 'D';
+  }
+
+  function get() {
+    const st = (typeof state !== 'undefined' && state) ? state : (window.state || {});
+    const cfg = (st && st.config && typeof st.config === 'object') ? st.config : {};
+    const cal = (typeof window !== 'undefined' && window.CarpetaCalendarConfig && typeof window.CarpetaCalendarConfig.getConfig === 'function')
+      ? window.CarpetaCalendarConfig.getConfig()
+      : null;
+
+    const teacherOfficial = String(cfg.docente || cfg.maestro || cfg.profesor || '').trim();
+    const serverVisible = String(cfg.docenteVisible || '').trim();
+    const localVisible = readLocalVisibleName();
+    const userFallback = String((st.user && (st.user.nombre || st.user.username)) || '').trim();
+    const teacherVisible = serverVisible || localVisible || teacherOfficial || userFallback || 'Docente';
+    const hasCustomVisible = Boolean(serverVisible || localVisible);
+
+    const gradeGroup = String(cfg.gradoGrupo || cfg.group || cfg.grupo || '').trim();
+    const noActiveCycle = Boolean(cal && cal.noActiveCycle);
+    // Priorizar el ciclo realmente configurado del docente (cfg.cicloEscolar) antes del
+    // valor por defecto del calendario local, evitando arrastrar ciclos anteriores al cambiar de docente.
+    const cycle = noActiveCycle
+      ? ''
+      : String(cfg.cicloEscolar || cfg.cycle || (cal && cal.cycle && !cal.noActiveCycle ? cal.cycle : '')).trim();
+    const school = String(cfg.escuela || '').trim();
+    const rawRole = String((st.user && st.user.role) || 'docente').toLowerCase();
+    const roleLabel = rawRole.includes('famil') ? 'Familia' : 'Docente';
+
+    return {
+      appName: 'PORTAFOLIO DOCENTE',
+      teacherOfficial,
+      teacherVisible,
+      hasCustomVisible,
+      initial: computeInitial(teacherVisible),
+      gradeGroup,
+      cycle,
+      school,
+      roleLabel,
+      summaryLine: [teacherVisible, gradeGroup, cycle ? ('Ciclo escolar ' + cycle) : ''].filter(Boolean).join(' · ')
+    };
+  }
+
+  function applyToDom() {
+    if (typeof document === 'undefined') return get();
+    const info = get();
+    const topMeta = document.getElementById('topbarIdentityMeta');
+    if (topMeta) {
+      topMeta.textContent = info.summaryLine || info.appName;
+      topMeta.title = info.summaryLine || info.appName;
+    }
+    const avatarInit = document.getElementById('userAvatarInitial');
+    if (avatarInit) avatarInit.textContent = info.initial;
+    const avatarLg = document.getElementById('userMenuAvatarLg');
+    if (avatarLg) avatarLg.textContent = info.initial;
+    const menuName = document.getElementById('userMenuName');
+    if (menuName) menuName.textContent = info.teacherVisible;
+    const menuRole = document.getElementById('userMenuRole');
+    if (menuRole) menuRole.textContent = info.roleLabel;
+    const menuMeta = document.getElementById('userMenuMeta');
+    if (menuMeta) {
+      const metaParts = [info.gradeGroup, info.cycle ? ('Ciclo ' + info.cycle) : ''].filter(Boolean);
+      menuMeta.textContent = metaParts.join(' · ');
+      menuMeta.style.display = metaParts.length ? '' : 'none';
+    }
+    const menuBtn = document.getElementById('userMenuBtn');
+    if (menuBtn) {
+      menuBtn.setAttribute('aria-label', `Menú de usuario: ${info.teacherVisible}`);
+      menuBtn.title = `${info.teacherVisible} (${info.roleLabel})`;
+    }
+    const settingsCycle = document.getElementById('settingsCycleLabel');
+    if (settingsCycle) settingsCycle.textContent = info.cycle || 'Sin ciclo configurado';
+    const settingsGroup = document.getElementById('settingsGroupLabel');
+    if (settingsGroup) settingsGroup.textContent = info.gradeGroup || 'Sin grupo configurado';
+    return info;
+  }
+
+  return {
+    get,
+    applyToDom,
+    saveLocalVisibleName,
+    readLocalVisibleName,
+    computeInitial
+  };
+})();
+
+/**
+ * TÍTULO: Comprobación real de cambios o borradores locales sin guardar
+ * NOMBRE TÉCNICO: getRealUnsavedChangesStatus
+ * FECHA DE CREACIÓN: 31/12/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 31/12/2026
+ * QUÉ HACE: Inspecciona en tiempo real los borradores aislados (DRAFT_KEYS), borradores de
+ *           jornada en memoria, avisos activos de evaluaciones y errores de guardado pendientes.
+ * PARA QUÉ SIRVE: Mostrar en el menú de usuario y al cerrar sesión un estado verificado
+ *                 realmente (nunca un texto fijo sin comprobar).
+ * RESULTADO: @return {{ checked: boolean, count: number, details: string[] }}
+ */
+function getRealUnsavedChangesStatus() {
+  try {
+    const hasSession = Boolean(getAuthenticatedDraftIdentity());
+    if (!hasSession) {
+      return { checked: false, count: 0, details: [] };
+    }
+    const details = [];
+    const draftLabels = {
+      project: 'Borrador de proyecto',
+      classRecord: 'Borrador de registro de clase',
+      instrument: 'Borrador de instrumento',
+      createBatch: 'Borrador de jornada'
+    };
+    const keysObj = (typeof DRAFT_KEYS !== 'undefined' && DRAFT_KEYS) ? DRAFT_KEYS : (window.DRAFT_KEYS || {});
+    Object.entries(draftLabels).forEach(([prop, label]) => {
+      const k = keysObj[prop];
+      if (k && typeof readDraft === 'function' && readDraft(k)) {
+        details.push(label);
+      }
+    });
+    if (typeof window !== 'undefined' && window.dailyState && Array.isArray(window.dailyState.createDraftActivities) && window.dailyState.createDraftActivities.length > 0) {
+      if (!details.includes('Borrador de jornada')) details.push(`Jornada (${window.dailyState.createDraftActivities.length})`);
+    }
+    if (typeof document !== 'undefined') {
+      const evalUnsaved = document.getElementById('evalUnsavedNotice');
+      if (evalUnsaved && evalUnsaved.style.display !== 'none' && !evalUnsaved.classList.contains('hidden-control')) {
+        details.push('Configuración de evaluaciones sin guardar');
+      }
+      const evalActUnsaved = document.getElementById('evalActUnsavedNotice');
+      if (evalActUnsaved && evalActUnsaved.style.display !== 'none' && !evalActUnsaved.classList.contains('hidden-control')) {
+        details.push('Selección de actividades sin guardar');
+      }
+    }
+    const syncSnap = window.CarpetaSyncState?.getSnapshot?.();
+    if (syncSnap && syncSnap.activeError && syncSnap.activeError.isWrite) {
+      details.push('Guardado pendiente de confirmar');
+    }
+    return { checked: true, count: details.length, details };
+  } catch (_) {
+    return { checked: false, count: 0, details: [] };
+  }
+}
+
+window.PortafolioIdentity = PortafolioIdentity;
+window.getRealUnsavedChangesStatus = getRealUnsavedChangesStatus;

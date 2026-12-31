@@ -130,7 +130,10 @@ function processRawTextToStudents(rawText) {
 async function extractTextFromPdf(file) {
   const arrayBuffer = await file.arrayBuffer();
 
-  // Intento 1: Usar PDF.js si está cargado
+  // Intento 1: Cargar PDF.js bajo demanda (Etapa F §8) y extraer texto estructurado
+  if (typeof window.pdfjsLib === 'undefined' && typeof window.ensurePdfJsLoaded === 'function') {
+    try { await window.ensurePdfJsLoaded(); } catch (loadErr) { console.warn('No se pudo cargar PDF.js bajo demanda, usando extractor de respaldo:', loadErr.message); }
+  }
   if (typeof window.pdfjsLib !== 'undefined') {
     try {
       const pdf = await window.pdfjsLib.getDocument({ data: arrayBuffer }).promise;
@@ -193,8 +196,14 @@ async function extractTextFromPdf(file) {
  * Extractor OCR desde Foto o Imagen tomada con celular
  */
 async function extractTextFromPhoto(file, onProgress) {
+  if (typeof window.Tesseract === 'undefined' && typeof window.ensureTesseractLoaded === 'function') {
+    if (typeof onProgress === 'function') onProgress(5);
+    try {
+      await window.ensureTesseractLoaded();
+    } catch (_) {}
+  }
   if (typeof window.Tesseract === 'undefined') {
-    throw new Error('El motor de reconocimiento óptico (OCR) aún no se ha descargado o estás sin conexión. Puedes pegar la lista en la pestaña "Pegar texto directo".');
+    throw new Error('El motor de reconocimiento óptico (OCR) no se pudo descargar o estás sin conexión. Puedes pegar la lista en la pestaña "Pegar texto directo".');
   }
 
   const result = await window.Tesseract.recognize(file, 'spa', {

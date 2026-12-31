@@ -151,6 +151,7 @@ const DRAFT_KEYS = Object.freeze({
   instrument: 'carpeta_academica_draft_instrument_v1',
   createBatch: 'carpeta_academica_draft_create_batch_v1'
 });
+if (typeof window !== 'undefined') window.DRAFT_KEYS = DRAFT_KEYS;
 const pendingRequests = new Map();
 const inFlightServerCalls = new Map();
 const draftTimers = new Map();
@@ -170,7 +171,260 @@ let loadingShowTimer = 0;
 let loadingSlowTimer = 0;
 let activeLoadingCount = 0;
 let lastActionRetry = null;
-let gasSyncFadeTimer = null, syncFailureJ=false;
+let gasSyncFadeTimer = null, gasSyncSlowTimer = null, syncFailureJ = false;
+let syncFailureKindJ = 'none', syncFailureViewJ = '', syncBannerViewId = '', syncBannerStickyWrite = false;
+const SLOW_QUERY_THRESHOLD_MS = 7000;
+
+// 31/12/2026 · Etapa F (corrección residual REG-019) · Estado concurrente coherente por tipo de solicitud,
+// seguimiento independiente de consultas obligatorias vs. opcionales y 6 categorías explícitas de error.
+const OPTIONAL_SERVER_PROBE_ACTIONS = new Set([
+  'getSchoolLogo',
+  'getSchoolCyclesState',
+  'getSchoolCycleBackupReadiness'
+]);
+const unsupportedServerActions = new Set();
+const activeServerRequests = new Map(); // key -> { action, isOptional, isWrite, originView, startedAt, slowMarked }
+let activeBatchError = null; // { kind, action, message, originView, isWrite, isOptional, at }
+
+const syncConnectionState = {
+  status: 'idle', // 'idle'|'loading'|'loading_optional'|'ok'|'slow'|'network_error'|'timeout'|'session_expired'|'permission_denied'|'action_unavailable'|'server_error'|'save_error'|'pending_sync'|'empty_confirmed'
+  lastAction: '',
+  lastOkAt: 0,
+  lastOkAction: '',
+  lastErrorAt: 0,
+  lastErrorKind: '',
+  lastErrorAction: '',
+  lastErrorMessage: '',
+  lastDurationMs: null,
+  recentDurationsMs: [],
+  serverReachable: null,
+  activeViewId: 'dashboard'
+};
+
+function isWriteServerAction(actionName) {
+  return /^(save|create|update|delete|remove|close|activate|publish|reopen|sync|revoke|generate|set|approve|review|submit|upload|mark|authorize|register|reset|complete|add)/i.test(String(actionName || '').trim());
+}
+
+function getActiveViewIdSafely() {
+  try {
+    const activeEl = typeof document !== 'undefined' ? document.querySelector('.view.active') : null;
+    return activeEl && activeEl.id ? String(activeEl.id) : 'dashboard';
+  } catch (_) {
+    return 'dashboard';
+  }
+}
+
+/**
+ * TÍTULO: Clasificador semántico de errores RPC (6 categorías diferenciadas)
+ * NOMBRE TÉCNICO: classifyServerErrorKind
+ * FECHA DE CREACIÓN: 31/12/2026
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 31/12/2026
+ * QUÉ HACE: Distingue acción no implementada, permiso denegado, sesión vencida,
+ *           tiempo agotado, fallo de conexión y error interno del servidor.
+ * PARA QUÉ SIRVE: Evitar confundir fallos de permisos/red con acciones no implementadas
+ *                 y asegurar que errores reales en sondas opcionales nunca se oculten.
+ * PARÁMETROS: @param {Error|string} error Error capturado.
+ * RESULTADO: @return {'action_unavailable'|'permission_denied'|'session_expired'|'timeout'|'network_error'|'server_error'}
+ */
+function classifyServerErrorKind(error) {
+  const msg = String((error && error.message) || error || '').trim();
+  if (/SESSION_STALE|sesi[oó]n|inicia sesi[oó]n|venci[oó]|expir[oó]|token inv[aá]lido/i.test(msg) || (typeof isSessionError === 'function' && isSessionError(msg))) {
+    return 'session_expired';
+  }
+  if (/sin permiso|no tienes permiso|permiso denegado|acceso denegado|no autorizado|solo docente|solo maestros|forbidden|unauthorized|bloquead[oa] por el docente|acceso.*revocad|operaci[oó]n protegida|cierre.*bloquead/i.test(msg)) {
+    return 'permission_denied';
+  }
+  if (/acci[oó]n\s+solicitada\s+no\s+est[aá]\s+permitida|acci[oó]n.*no.*(reconocida|soportada|implementada|v[aá]lida|disponible)|unknown action|unsupported action|not implemented/i.test(msg)) {
+    return 'action_unavailable';
+  }
+  if (/tard[oó] demasiado|timeout|tiempo de espera/i.test(msg)) {
+    return 'timeout';
+  }
+  if (/failed to fetch|networkerror|err_network|sin conexi[oó]n|error de conexi[oó]n|error de red|offline|dns/i.test(msg)) {
+    return 'network_error';
+  }
+  return 'server_error';
+}
+
+function getInFlightBreakdown_() {
+  let mandatory = 0;
+  let optional = 0;
+  let anyMandatorySlow = false;
+  let earliestMandatoryStart = Infinity;
+  activeServerRequests.forEach((meta) => {
+    if (meta.isOptional) {
+      optional += 1;
+    } else {
+      mandatory += 1;
+      if (meta.slowMarked) anyMandatorySlow = true;
+      if (meta.startedAt < earliestMandatoryStart) earliestMandatoryStart = meta.startedAt;
+    }
+  });
+  return { mandatory, optional, anyMandatorySlow, earliestMandatoryStart };
+}
+
+function scheduleMandatorySlowTimer_(reqGen) {
+  clearTimeout(gasSyncSlowTimer);
+  gasSyncSlowTimer = null;
+  const info = getInFlightBreakdown_();
+  if (info.mandatory === 0) return;
+  const now = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+  const remaining = Math.max(50, SLOW_QUERY_THRESHOLD_MS - (now - info.earliestMandatoryStart));
+  gasSyncSlowTimer = setTimeout(() => {
+    if (reqGen !== sessionGeneration) return;
+    const nowCheck = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+    let marked = false;
+    activeServerRequests.forEach((meta) => {
+      if (!meta.isOptional && (nowCheck - meta.startedAt) >= (SLOW_QUERY_THRESHOLD_MS - 100)) {
+        meta.slowMarked = true;
+        marked = true;
+      }
+    });
+    if (marked) {
+      recomputeSyncConnectionStatus_();
+      const curView = getActiveViewIdSafely();
+      let relevantSlow = false;
+      activeServerRequests.forEach((meta) => {
+        if (!meta.isOptional && meta.slowMarked && (meta.isWrite || !meta.originView || meta.originView === curView)) {
+          relevantSlow = true;
+        }
+      });
+      if (relevantSlow && !syncBannerStickyWrite) {
+        setGasSyncStatus('slow', 'Consulta demorada · Google tarda más de lo habitual…', null, { viewId: curView });
+      }
+    }
+  }, remaining);
+}
+
+function formatSyncErrorLabel_(errObj) {
+  if (!errObj) return 'Error de conexión con Google';
+  if (errObj.isWrite) {
+    if (errObj.kind === 'session_expired') return 'No se guardó · Sesión vencida';
+    if (errObj.kind === 'permission_denied') return 'No se guardó · Sin permisos para esta acción';
+    if (errObj.kind === 'timeout') return 'Guardado sin confirmar · Tiempo agotado (borrador protegido)';
+    if (errObj.kind === 'network_error') return 'Guardado pendiente · Sin conexión (borrador protegido)';
+    return 'No se pudo confirmar el guardado · Revisa el formulario';
+  }
+  switch (errObj.kind) {
+    case 'action_unavailable': return 'Operación no disponible en la versión actual del servidor';
+    case 'permission_denied': return 'Acceso denegado · Sin permisos para esta consulta';
+    case 'session_expired': return 'Sesión vencida · Inicia sesión nuevamente';
+    case 'timeout': return 'Consulta demorada · Tiempo de espera agotado';
+    case 'network_error': return 'Error de conexión con Google';
+    default: return 'Error interno al consultar el servidor';
+  }
+}
+
+function recomputeSyncConnectionStatus_() {
+  const info = getInFlightBreakdown_();
+  if (activeBatchError && activeBatchError.isWrite) {
+    syncConnectionState.status = 'save_error';
+    return syncConnectionState.status;
+  }
+  if (info.mandatory > 0) {
+    syncConnectionState.status = info.anyMandatorySlow ? 'slow' : 'loading';
+    return syncConnectionState.status;
+  }
+  if (activeBatchError) {
+    syncConnectionState.status = activeBatchError.kind || 'server_error';
+    return syncConnectionState.status;
+  }
+  if (info.optional > 0) {
+    syncConnectionState.status = 'loading_optional';
+    return syncConnectionState.status;
+  }
+  if (syncConnectionState.status !== 'empty_confirmed' && syncConnectionState.status !== 'pending_sync') {
+    syncConnectionState.status = syncConnectionState.lastOkAt > 0 ? 'ok' : 'idle';
+  }
+  return syncConnectionState.status;
+}
+
+function clearViewSyncAlert(nextViewId = '') {
+  const next = String(nextViewId || getActiveViewIdSafely() || '');
+  syncConnectionState.activeViewId = next;
+  // Nunca ocultar un error de guardado pendiente de atención del usuario.
+  if (syncBannerStickyWrite || (activeBatchError && activeBatchError.isWrite)) return;
+  let hasRelevantMandatory = false;
+  activeServerRequests.forEach((meta) => {
+    if (!meta.isOptional && (meta.isWrite || meta.originView === next)) {
+      hasRelevantMandatory = true;
+    }
+  });
+  if (activeBatchError && activeBatchError.originView && activeBatchError.originView !== next) {
+    activeBatchError = null;
+    syncFailureJ = false;
+    syncFailureKindJ = 'none';
+    syncFailureViewJ = '';
+    recomputeSyncConnectionStatus_();
+  }
+  if (hasRelevantMandatory) return;
+  const el = $('#gasSyncIndicator');
+  if (!el || el.classList.contains('hidden-control')) return;
+  if (el.classList.contains('error') || el.classList.contains('slow') || el.classList.contains('syncing')) {
+    if (!syncBannerViewId || syncBannerViewId !== next) {
+      syncBannerViewId = '';
+      setGasSyncStatus('hidden');
+    }
+  }
+}
+
+if (typeof window !== 'undefined') window.PORTAFOLIO_WEB_VERSION = '3.37';
+window.CarpetaSyncState = {
+  classifyError: classifyServerErrorKind,
+  isWriteAction: isWriteServerAction,
+  isOptionalAction: (action) => OPTIONAL_SERVER_PROBE_ACTIONS.has(String(action || '')),
+  isActionUnsupported: (action) => unsupportedServerActions.has(String(action || '')),
+  clearUnsupportedAction: (action) => {
+    if (action) unsupportedServerActions.delete(String(action));
+    else unsupportedServerActions.clear();
+  },
+  clearSaveError: () => {
+    if (activeBatchError && activeBatchError.isWrite) activeBatchError = null;
+    syncBannerStickyWrite = false;
+    syncFailureJ = false;
+    recomputeSyncConnectionStatus_();
+    if (getInFlightBreakdown_().mandatory === 0) setGasSyncStatus('hidden');
+  },
+  markEmptyConfirmed: (action = '') => {
+    if (getInFlightBreakdown_().mandatory === 0 && !activeBatchError) {
+      syncConnectionState.status = 'empty_confirmed';
+      syncConnectionState.lastAction = String(action || syncConnectionState.lastAction || '');
+    }
+  },
+  markPendingSync: (action = '') => {
+    syncConnectionState.status = 'pending_sync';
+    syncConnectionState.lastAction = String(action || syncConnectionState.lastAction || '');
+  },
+  getSnapshot: () => {
+    const info = getInFlightBreakdown_();
+    recomputeSyncConnectionStatus_();
+    return {
+      status: syncConnectionState.status,
+      lastAction: syncConnectionState.lastAction,
+      lastOkAt: syncConnectionState.lastOkAt,
+      lastOkAction: syncConnectionState.lastOkAction,
+      lastErrorAt: syncConnectionState.lastErrorAt,
+      lastErrorKind: syncConnectionState.lastErrorKind,
+      lastErrorAction: syncConnectionState.lastErrorAction,
+      lastErrorMessage: syncConnectionState.lastErrorMessage,
+      activeError: activeBatchError ? Object.assign({}, activeBatchError) : null,
+      lastDurationMs: syncConnectionState.lastDurationMs,
+      avgRecentMs: syncConnectionState.recentDurationsMs.length
+        ? +(syncConnectionState.recentDurationsMs.reduce((a, b) => a + b, 0) / syncConnectionState.recentDurationsMs.length).toFixed(1)
+        : null,
+      serverReachable: syncConnectionState.serverReachable,
+      inFlightCount: activeServerRequests.size,
+      inFlightMandatory: info.mandatory,
+      inFlightOptional: info.optional,
+      unsupportedActions: Array.from(unsupportedServerActions),
+      activeViewId: syncConnectionState.activeViewId
+    };
+  }
+};
+if (typeof window !== 'undefined') {
+  window.classifyServerErrorKind = classifyServerErrorKind;
+  window.clearViewSyncAlert = clearViewSyncAlert;
+}
 
 const familyAccessSelection = new Set();
 const paymentEventCache = new Map();
@@ -197,7 +451,7 @@ const VIEW_TITLES = {
   payments: 'Control de pagos',
   settings: 'Configuración',
   // 13/12/2026 · REG-001 · Título y restauración de la vista docente desde el historial.
-  'perf-center': 'Rendimiento y mantenimiento',
+  'perf-center': 'Sistema y mantenimiento',
   'school-cycles': 'Gestión de ciclos escolares',
   'enrollment-admin': 'Inscripción'
 };
@@ -215,13 +469,21 @@ document.addEventListener('DOMContentLoaded', () => {
 window.addEventListener('message', receiveApiMessage);
 window.addEventListener('storage', handleCrossTabStorageEvent);
 
-function setGasSyncStatus(status, text = '', retry = null) {
+function setGasSyncStatus(status, text = '', retry = null, options = {}) {
   const el = $('#gasSyncIndicator'), label = $('#gasSyncText');
   if (!el || !label) return;
   clearTimeout(gasSyncFadeTimer);
-  if (status === 'hidden') { el.classList.add('hidden-control'); return; }
+  if (status === 'hidden') {
+    syncBannerViewId = '';
+    syncBannerStickyWrite = false;
+    el.classList.add('hidden-control');
+    el.onclick = null;
+    return;
+  }
+  syncBannerViewId = String((options && options.viewId) || getActiveViewIdSafely() || '');
+  syncBannerStickyWrite = Boolean(options && options.stickyWrite);
   el.className = `gas-sync-indicator ${status}`;
-  label.textContent = text || (status === 'syncing' ? 'Conectando con Google…' : status === 'synced' ? '✓ Sincronizado' : status === 'slow' ? 'Google responde lento…' : '⚠️ Error de conexión');
+  label.textContent = text || (status === 'syncing' ? 'Consultando información…' : status === 'synced' ? '✓ Datos cargados correctamente' : status === 'slow' ? 'Consulta demorada · Google tarda más de lo habitual…' : 'Error de conexión');
   el.onclick = (status === 'error' && typeof retry === 'function') ? retry : null;
   el.classList.remove('hidden-control');
 }
@@ -796,6 +1058,28 @@ function resetGlobalSessionState() {
 
   draftTimers.forEach(t => { try { clearTimeout(t); } catch (_) {} });
   draftTimers.clear();
+  clearTimeout(gasSyncFadeTimer);
+  clearTimeout(gasSyncSlowTimer);
+  gasSyncSlowTimer = null;
+  activeServerRequests.clear();
+  activeBatchError = null;
+  syncFailureJ = false;
+  syncFailureKindJ = 'none';
+  syncFailureViewJ = '';
+  syncBannerViewId = '';
+  syncBannerStickyWrite = false;
+  unsupportedServerActions.clear();
+  syncConnectionState.status = 'idle';
+  syncConnectionState.lastAction = '';
+  syncConnectionState.lastOkAt = 0;
+  syncConnectionState.lastOkAction = '';
+  syncConnectionState.lastErrorAt = 0;
+  syncConnectionState.lastErrorKind = '';
+  syncConnectionState.lastErrorAction = '';
+  syncConnectionState.lastErrorMessage = '';
+  syncConnectionState.lastDurationMs = null;
+  syncConnectionState.recentDurationsMs = [];
+  syncConnectionState.serverReachable = null;
 
   state.user = null;
   state.config = {};
@@ -1201,34 +1485,161 @@ function apiRequest(action, args = [], token = sessionToken) {
  */
 function server(name, ...args) {
   const reqGen = sessionGeneration;
-  const key = reqGen + '|' + name + '|' + JSON.stringify(args);
+  const actionName = String(name || '');
+  const originView = getActiveViewIdSafely();
+  const key = reqGen + '|' + actionName + '|' + JSON.stringify(args);
   if (inFlightServerCalls.has(key)) {
     if (typeof window !== 'undefined' && window.carpetaPerf && window.carpetaPerf.isEnabled && window.carpetaPerf.isEnabled()) {
-      try { window.carpetaPerf.recordDeduped(name); } catch (_) {}
+      try { window.carpetaPerf.recordDeduped(actionName); } catch (_) {}
     }
     window.CarpetaPerfCenter?.countJ?.('deduped');
     return inFlightServerCalls.get(key);
   }
-  // 14/12/2026 · Un estado por grupo de solicitudes. No anunciar éxito después de un error.
+  // 31/12/2026 · Etapa F (REG-019) · Seguimiento concurrente coherente:
+  // - Cada consulta obligatoria activa su propio seguimiento de demora aunque una consulta opcional iniciara primero.
+  // - Una consulta exitosa nunca sobrescribe errores pendientes ni oculta solicitudes aún en vuelo.
+  // - Solo 'action_unavailable' en sondas opcionales se trata en silencio; errores reales de red/permisos/sesión sí se reportan.
+  const startedAt = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+  const isOptionalProbe = OPTIONAL_SERVER_PROBE_ACTIONS.has(actionName);
+  const isWrite = isWriteServerAction(actionName);
+  const hadMandatoryBefore = getInFlightBreakdown_().mandatory > 0;
+
   clearTimeout(gasSyncFadeTimer);
-  if(!inFlightServerCalls.size){
-    syncFailureJ=false;
-    setGasSyncStatus('syncing','Consultando Google…');
+  activeServerRequests.set(key, {
+    action: actionName,
+    isOptional: isOptionalProbe,
+    isWrite,
+    originView,
+    startedAt,
+    slowMarked: false
+  });
+  syncConnectionState.lastAction = actionName;
+
+  if (!isOptionalProbe) {
+    // Limpiar error de lectura previo de la misma vista al reintentar; conservar errores de guardado hasta nuevo guardado exitoso.
+    if (activeBatchError && !activeBatchError.isWrite && !hadMandatoryBefore) {
+      activeBatchError = null;
+      syncFailureJ = false;
+      syncFailureKindJ = 'none';
+      syncFailureViewJ = '';
+    }
+    if (!hadMandatoryBefore && !syncBannerStickyWrite) {
+      setGasSyncStatus('syncing', isWrite ? 'Guardando cambios en Google…' : 'Consultando información…', null, { viewId: originView });
+    }
+    scheduleMandatorySlowTimer_(reqGen);
   }
-  const request=apiRequest(name,args).catch(error=>{
-    if(reqGen===sessionGeneration)syncFailureJ=true;
+  recomputeSyncConnectionStatus_();
+
+  const request = apiRequest(actionName, args).then(result => {
+    if (reqGen === sessionGeneration) {
+      const elapsed = Math.max(0, ((typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now()) - startedAt);
+      syncConnectionState.lastAction = actionName;
+      syncConnectionState.lastOkAt = Date.now();
+      syncConnectionState.lastOkAction = actionName;
+      syncConnectionState.lastDurationMs = +elapsed.toFixed(1);
+      syncConnectionState.serverReachable = true;
+      syncConnectionState.recentDurationsMs.push(+elapsed.toFixed(1));
+      if (syncConnectionState.recentDurationsMs.length > 30) syncConnectionState.recentDurationsMs.shift();
+      unsupportedServerActions.delete(actionName);
+      // Solo limpiar un error previo si corresponde exactamente a esta misma acción o es un guardado exitoso que resuelve un fallo de guardado.
+      if (activeBatchError && (activeBatchError.action === actionName || (isWrite && activeBatchError.isWrite))) {
+        activeBatchError = null;
+        syncBannerStickyWrite = false;
+        syncFailureJ = false;
+        syncFailureKindJ = 'none';
+        syncFailureViewJ = '';
+      }
+    }
+    return result;
+  }).catch(error => {
+    if (reqGen === sessionGeneration) {
+      const kind = classifyServerErrorKind(error);
+      const errMsg = String((error && error.message) || error || '');
+      const isStale = /SESSION_STALE/i.test(errMsg);
+      syncConnectionState.lastAction = actionName;
+      syncConnectionState.lastErrorAt = Date.now();
+      syncConnectionState.lastErrorKind = kind;
+      syncConnectionState.lastErrorAction = actionName;
+      syncConnectionState.lastErrorMessage = errMsg;
+
+      if (kind === 'action_unavailable') {
+        unsupportedServerActions.add(actionName);
+        syncConnectionState.serverReachable = true;
+      } else if (kind === 'permission_denied' || kind === 'session_expired' || kind === 'server_error') {
+        syncConnectionState.serverReachable = true;
+      } else if (kind === 'network_error' || kind === 'timeout') {
+        syncConnectionState.serverReachable = false;
+      }
+
+      // Ocultar del estado global ÚNICAMENTE 'action_unavailable' en sondas opcionales o 'SESSION_STALE' intencional.
+      // Fallos reales de red, timeout, sesión o permisos en consultas opcionales SÍ se registran y muestran.
+      const suppressBanner = isStale || (isOptionalProbe && kind === 'action_unavailable');
+      if (!suppressBanner) {
+        const nextErr = {
+          kind,
+          action: actionName,
+          message: errMsg,
+          originView,
+          isWrite,
+          isOptional: isOptionalProbe,
+          at: Date.now()
+        };
+        // Nunca sobrescribir un error de guardado activo con un error de lectura secundario.
+        if (!activeBatchError || !activeBatchError.isWrite || isWrite) {
+          activeBatchError = nextErr;
+          syncFailureJ = true;
+          syncFailureKindJ = kind;
+          syncFailureViewJ = originView;
+        }
+      }
+    }
     throw error;
-  }).finally(()=>{
-    if(reqGen!==sessionGeneration || inFlightServerCalls.get(key)!==request)return;
+  }).finally(() => {
+    if (reqGen !== sessionGeneration || inFlightServerCalls.get(key) !== request) return;
     inFlightServerCalls.delete(key);
-    if(inFlightServerCalls.size)return;
-    if(syncFailureJ){
-      setGasSyncStatus('error','No se completó una consulta');
+    activeServerRequests.delete(key);
+
+    const remaining = getInFlightBreakdown_();
+    recomputeSyncConnectionStatus_();
+
+    if (remaining.mandatory > 0) {
+      // Aún hay consultas obligatorias en curso: recalcular el temporizador sobre la más antigua vigente.
+      scheduleMandatorySlowTimer_(reqGen);
+      if (remaining.anyMandatorySlow && !syncBannerStickyWrite) {
+        setGasSyncStatus('slow', 'Consulta demorada · Google tarda más de lo habitual…');
+      }
       return;
     }
-    gasSyncFadeTimer=setTimeout(()=>{
-      if(reqGen===sessionGeneration && !inFlightServerCalls.size)setGasSyncStatus('hidden');
-    },150);
+
+    clearTimeout(gasSyncSlowTimer);
+    gasSyncSlowTimer = null;
+
+    if (activeBatchError) {
+      const currentView = getActiveViewIdSafely();
+      // Los errores de guardado NUNCA se ocultan al cambiar de ventana; los de lectura sí si ya se abandonó la vista.
+      if (!activeBatchError.isWrite && activeBatchError.originView && currentView && activeBatchError.originView !== currentView) {
+        activeBatchError = null;
+        syncFailureJ = false;
+        syncFailureKindJ = 'none';
+        syncFailureViewJ = '';
+        recomputeSyncConnectionStatus_();
+        setGasSyncStatus('hidden');
+        return;
+      }
+      setGasSyncStatus('error', formatSyncErrorLabel_(activeBatchError), null, {
+        viewId: activeBatchError.originView,
+        stickyWrite: activeBatchError.isWrite
+      });
+      return;
+    }
+
+    if (!isOptionalProbe || !$('#gasSyncIndicator')?.classList.contains('hidden-control')) {
+      gasSyncFadeTimer = setTimeout(() => {
+        if (reqGen === sessionGeneration && getInFlightBreakdown_().mandatory === 0 && !activeBatchError) {
+          setGasSyncStatus('hidden');
+        }
+      }, 150);
+    }
   });
   inFlightServerCalls.set(key, request);
   return request;

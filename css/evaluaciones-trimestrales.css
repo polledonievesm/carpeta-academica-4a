@@ -6492,3 +6492,17 @@ body.eval-view-active #evaluaciones-trimestrales .eval-module-tabs {
   }
 }
 
+
+
+/* ETAPA F (31/12/2026) · ARMONIZACIÓN PALETA PORTAFOLIO DOCENTE */
+#evaluaciones-trimestrales .eval-trimester-btn.active,
+#evaluaciones-trimestrales .eval-seg-btn.active{background:var(--pd-petrol,#073242);border-color:var(--pd-petrol,#073242);color:#ffffff}
+#evaluaciones-trimestrales .eval-tab-btn.active{background:var(--pd-orange,#FB7F15);border-color:var(--pd-orange-hover,#E6700B);color:var(--pd-petrol,#073242);font-weight:800}
+#evaluaciones-trimestrales .eval-progress-bar-fill{background:linear-gradient(90deg,var(--pd-mint,#90D5C3),var(--pd-emerald,#4BD095))}
+#evaluaciones-trimestrales .btn.primary{background:var(--pd-orange,#FB7F15);border-color:var(--pd-orange-hover,#E6700B);color:var(--pd-petrol,#073242);font-weight:800}
+.topbar .btn.primary,.eval-topbar-controls-slot .btn.primary{background:var(--pd-orange,#FB7F15)!important;border-color:var(--pd-orange-hover,#E6700B)!important;color:var(--pd-petrol,#073242)!important;font-weight:800!important}
+.topbar .btn.primary svg,#evaluaciones-trimestrales .btn.primary svg,.eval-topbar-controls-slot .btn.primary svg{stroke:var(--pd-petrol,#073242)!important;color:var(--pd-petrol,#073242)!important}
+@media (min-width:1200px){#evaluaciones-trimestrales .eval-seg-months-grid{grid-template-columns:repeat(4,minmax(0,1fr))!important;gap:6px!important}}
+#evaluaciones-trimestrales .eval-stat-card{border-top:3px solid var(--pd-mint,#90D5C3)}
+#evaluaciones-trimestrales .eval-stat-card:first-child{border-top-color:var(--pd-petrol,#073242)}
+#evaluaciones-trimestrales .eval-stat-card:last-child{border-top-color:var(--pd-emerald,#4BD095)}

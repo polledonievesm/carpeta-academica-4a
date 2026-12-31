@@ -9,7 +9,18 @@ function renderAll(){
 }
 function cancunHour(){try{return Number(new Intl.DateTimeFormat('en-US',{hour:'2-digit',hour12:false,timeZone:'America/Cancun'}).format(new Date()))%24}catch(e){return new Date().getHours()}}
 function todayCancun(){try{const parts=new Intl.DateTimeFormat('en-CA',{year:'numeric',month:'2-digit',day:'2-digit',timeZone:'America/Cancun'}).formatToParts(new Date()).reduce((a,p)=>(a[p.type]=p.value,a),{});return `${parts.year}-${parts.month}-${parts.day}`}catch(e){return new Date().toISOString().slice(0,10)}}
-function renderGreeting(){const hour=cancunHour();const greeting=hour>=6&&hour<12?'Buenos días':hour>=12&&hour<19?'Buenas tardes':'Buenas noches';const teacher=String(state.config.docente||'Prof. Michel').replace(/^Prof\.\s*/i,'').split(/\s+/)[0]||'Michel';$('#welcomeGreeting').textContent=`¡${greeting}, Prof. ${teacher}!`}
+function renderGreeting(){
+  const hour=cancunHour();
+  const greeting=hour>=6&&hour<12?'Buenos días':hour>=12&&hour<19?'Buenas tardes':'Buenas noches';
+  const id = window.PortafolioIdentity?.get?.() || null;
+  const visibleName = id?.teacherVisible || String(state.config?.docenteVisible || state.config?.docente || '').trim() || 'Docente';
+  const el = $('#welcomeGreeting');
+  if (el) el.textContent = `¡${greeting}, ${visibleName}!`;
+  const eyebrow = $('#welcomeEyebrow');
+  if (eyebrow) eyebrow.textContent = (id?.school || 'PANEL PRINCIPAL').toUpperCase();
+  window.PortafolioIdentity?.applyToDom?.();
+  if (typeof updateSettingsStats === 'function') updateSettingsStats();
+}
 function renderStats(){const loaded=Boolean(state.bootstrapLoaded);const s=state.stats||{};$('#stats').innerHTML=[['Alumnos',loaded?(s.students||0):'—'],['Proyectos activos',loaded?(s.projects||0):'—'],['Clases registradas',loaded?(s.activities||0):'—'],['Requieren seguimiento',loaded?(s.followUp||0):'—']].map(([l,v])=>`<div class="stat"><b>${v}</b><span>${escapeHtml(l)}</span></div>`).join('')}
 function renderSubjects(){$('#subjectGrid').innerHTML=state.subjects.map((x,i)=>`<div class="subject"><b>${escapeHtml(x.nombre)}</b><p class="muted">${i<5?'Campo formativo':'Complementaria'}</p></div>`).join('')}
 function renderStudents(){const q=$('#studentSearch').value.toLowerCase();const rows=state.students.filter(s=>fullName(s).toLowerCase().includes(q));$('#studentCount').textContent=`${rows.length} alumnos`;$('#studentsTable').innerHTML=rows.length?rows.map(s=>`<tr><td><span class="student-name">${escapeHtml(fullName(s))}</span><br><span class="muted">${escapeHtml(s.tutorUsuario||'Sin acceso')}</span></td><td>${s.edad||'—'}</td><td>${escapeHtml(s.tutorNombre||'Sin registrar')}</td><td><span class="badge">${escapeHtml(s.estilo||'Sin evaluar')}</span></td><td><button class="link-button" data-action="open-student-record" data-id="${s.id}" style="color:var(--teal);font-weight:700;margin-right:6px;">Expediente</button><button class="link-button" data-action="edit-student" data-id="${s.id}">Editar</button> <button class="link-button danger-link" data-action="delete-student" data-id="${s.id}">Eliminar</button></td></tr>`).join(''):'<tr><td colspan="5" class="muted">No hay alumnos registrados.</td></tr>'}
