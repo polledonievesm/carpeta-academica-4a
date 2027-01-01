@@ -1,8 +1,8 @@
 /* ==========================================================================
    SERVICE WORKER — PORTAFOLIO DOCENTE (MODO OFFLINE Y CONTROL DE CACHÉ)
    Nombre técnico: sw.js
-   Última modificación: 01/01/2027 (Etapa J · v3.38 — Optimización real del
-   rendimiento P1–P7, caché RAM aislada por sesión/ciclo y renderizado diferido).
+   Última modificación: 01/01/2027 (Etapa K · v3.39 — Corrección de recargas
+   manuales multi-dispositivo, actualización de totales en Pagos y guardia tardía).
    ========================================================================== */
 const CACHE_PREFIX = 'carpeta-academica-';
 // 13/12/2026 · REG-001 · Renovar recursos de la vista docente corregida.
@@ -10,8 +10,9 @@ const CACHE_PREFIX = 'carpeta-academica-';
 // KLMN23 · 15/12/2026 · Recursos de gestión anual
 // 30/12/2026 · v3.36 · Autocarga Inscripción/Directorio, cero escrituras pasivas, escapeHtml(0) y PerfCenter
 // 31/12/2026 · v3.37 · Portafolio Docente, paleta oficial, menú de usuario, REG-019, respaldos v3, PerfCenter por visita, PDF/OCR diferidos.
-// 01/01/2027 · v3.38 (Etapa J) · Caché RAM aislada (PortafolioRamCache), renderizado diferido P1, eliminación de RPC redundantes en Asistencia, Evaluaciones, Calificaciones, Pagos, Directorio y Portal Familiar.
-const CACHE_NAME = 'carpeta-academica-v3.38';
+// 01/01/2027 · v3.38 (Etapa J) · Caché RAM aislada (PortafolioRamCache), renderizado diferido P1, eliminación de RPC redundantes P1–P7.
+// 01/01/2027 · v3.39 (Etapa K) · Recargas manuales limpian caché RAM para cambios multi-dispositivo, actualización de totales en backPaymentEvents() y descarte de detalle tardío fuera de #payments.
+const CACHE_NAME = 'carpeta-academica-v3.39';
 const STATIC_ASSETS = [
   './',
   './index.html',

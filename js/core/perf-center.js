@@ -62,24 +62,43 @@
 
   // Catálogo estático del historial de versiones (0 RPC, 0 PII, 0 IDs privados).
   const VERSION_SNAPSHOT = Object.freeze({
-    webPublished: 'v3.38',
-    publishedCommit: 'main (Etapa J · 01/01/2027)',
-    publishedSw: 'carpeta-academica-v3.38',
+    webPublished: 'v3.39',
+    publishedCommit: 'main (Etapa K · 01/01/2027)',
+    publishedSw: 'carpeta-academica-v3.39',
     appsScriptLastDocumented: 'v51 (última documentada: 30/12/2026)',
     appsScriptConfirmNote: 'Versión activa en el servidor pendiente de confirmar manualmente en el editor de Apps Script.',
-    recoverableStable: 'v3.37 (commit 9cfa0a1) · previa v3.36 (commit 9e1e284)',
-    recoverableShort: 'v3.37',
-    recoverableMeta: 'Commit 9cfa0a1 · previa v3.36 (9e1e284)',
+    recoverableStable: 'v3.38 (commit 01d06d2) · previa v3.37 (commit 9cfa0a1)',
+    recoverableShort: 'v3.38',
+    recoverableMeta: 'Commit 01d06d2 · previa v3.37 (9cfa0a1)',
     lastAuditDate: '01/01/2027'
   });
 
   const VERSION_HISTORY_ENTRIES = Object.freeze([
     {
-      version: 'v3.38',
+      version: 'v3.39',
       channel: 'Versión vigente publicada en main',
       badgeTone: 'published',
       date: '01/01/2027',
-      commit: 'main (Etapa J · Optimización real de rendimiento)',
+      commit: 'main (Etapa K · Integración y casos límite de caché)',
+      sw: 'carpeta-academica-v3.39',
+      gas: 'Sin cambios en producción (actualización consolidada v51 preparada en 5 archivos y verificada en V8 único; pendiente confirmación y autorización)',
+      validation: 'Verificada en 23/23 vistas y 9 casos límite §8 (CDP 9/9 + suites Node 100%) y publicada vía GitHub Actions con lista blanca',
+      modules: 'Control de pagos, Calificaciones, Evaluaciones trimestrales y Pase de lista (coherencia multi-dispositivo y respuestas tardías)',
+      improvements: [
+        'Recarga manual en Pagos, Calificaciones, Evaluaciones y Pase de lista invalida completamente las cachés RAM correspondientes para reflejar cambios realizados desde otro dispositivo.',
+        'Al regresar al listado de eventos de Control de pagos tras registrar un abono, corte o movimiento, se actualizan automáticamente los totales del listado.'
+      ],
+      fixes: [
+        'Descarte estricto de respuestas tardías de detalle de pago cuando el usuario ya cambió a otra ventana, evitando mutar la vista oculta o saltar el scroll.',
+        'Endurecimiento de la actualización consolidada de servidor (Grades.gs conserva verificación física de hojas en todas las escrituras).'
+      ]
+    },
+    {
+      version: 'v3.38',
+      channel: 'Última versión estable recuperable',
+      badgeTone: 'recoverable',
+      date: '01/01/2027',
+      commit: '01d06d2 (Etapa J · Optimización real de rendimiento)',
       sw: 'carpeta-academica-v3.38',
       gas: 'Sin cambios en producción (optimizaciones locales de AttendanceMonthly.gs, Grades.gs y Database.gs preparadas y verificadas, despliegue pendiente de autorización)',
       validation: 'Verificada localmente (9/9 suites Node + CDP multidispositivo 19/19) y publicada vía GitHub Actions con lista blanca',

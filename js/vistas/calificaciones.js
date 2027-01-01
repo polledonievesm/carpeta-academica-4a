@@ -39,6 +39,11 @@ function openGrades(){
 async function loadGrades(force=false){
   // Mostrar materias ya cargadas en bootstrap sin esperar RPC
   renderGradeOptions();
+  if (force === true) {
+    // 01/01/2027 · Etapa K (§8) · Recarga manual invalida también reportes/ponderaciones en RAM
+    // para reflejar cambios hechos desde otro dispositivo.
+    invalidateGradesCaches_();
+  }
   if(state.grades&&!force){
     window.CarpetaPerfCenter?.markVisitCacheHit?.('grades');
     return;
@@ -55,6 +60,9 @@ async function loadGrades(force=false){
     state.grades = data;
     renderGradeOptions();
   });
+  if (force === true && $('#gradeSubject')?.value && state.gradeReport) {
+    await generateGradeReport(true);
+  }
 }
 function renderGradeOptions(){const select=$('#gradeSubject');if(!select)return;const current=select.value;const list=(state.grades&&Array.isArray(state.grades.subjects))?state.grades.subjects:(Array.isArray(state.subjects)?state.subjects:[]);select.innerHTML='<option value="">Selecciona</option>'+list.map(s=>`<option>${escapeHtml(s.nombre||s.name||'')}</option>`).join('');if([...select.options].some(o=>o.value===current))select.value=current}
 async function loadGradeWeights(force=false){

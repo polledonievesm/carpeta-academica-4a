@@ -166,6 +166,13 @@ async function loadPayments(force = true) {
   const reqGen = paymentsCurrentSessionGen_();
   const isCurrentGen = () => paymentsCurrentSessionGen_() === reqGen;
 
+  // 01/01/2027 · Etapa K (§8) · Si el docente fuerza recarga manual (ej. cambios en otro dispositivo),
+  // invalidar también el detalle de eventos en RAM para evitar datos desactualizados al abrir un evento.
+  if (force === true) {
+    paymentEventCache.clear();
+    window.PortafolioRamCache?.invalidateMany?.(['paymentsInitial', 'paymentDetail']);
+  }
+
   // Error B: solo deduplicar solicitudes que pertenezcan exactamente a la misma generación de sesión.
   if (paymentsLoadPromise && paymentsLoadGen === reqGen) {
     return paymentsLoadPromise;
@@ -337,11 +344,17 @@ async function openPaymentEvent(eventId, force = false) {
   paymentViewMode = 'detail';
 
   const isCurrentGen = () => paymentsCurrentSessionGen_() === reqGen && paymentsHasActiveToken_();
-  const isStillCurrentTarget = () =>
-    isCurrentGen() &&
-    paymentViewMode === 'detail' &&
-    paymentDetailRequestSeq === reqSeq &&
-    paymentActiveEventId === targetId;
+  const isStillCurrentTarget = () => {
+    const activeViewEl = (typeof document !== 'undefined' && typeof document.querySelector === 'function')
+      ? document.querySelector('.view.active')
+      : null;
+    const paymentsStillActive = !activeViewEl || activeViewEl.id === 'payments';
+    return isCurrentGen() &&
+      paymentsStillActive &&
+      paymentViewMode === 'detail' &&
+      paymentDetailRequestSeq === reqSeq &&
+      paymentActiveEventId === targetId;
+  };
 
   // 01/01/2027 · Etapa J (P5) · Reutilizar caché RAM aislada con TTL 90 s sin disparar
   // revalidación redundante en cada clic; toda escritura actualiza/invalida de inmediato.
@@ -385,8 +398,12 @@ function backPaymentEvents() {
   paymentsCancelPendingDetail_();
   $('#paymentEventDetail')?.classList.add('hidden-control');
   $('#paymentsHome')?.classList.remove('hidden-control');
+  const isStaleOrInvalidated = !state.paymentsLoadedAt || (Date.now() - Number(state.paymentsLoadedAt || 0) >= 120000);
   if (state.paymentsInitial) {
     renderPaymentsHome();
+    if (isStaleOrInvalidated && paymentsHasActiveToken_()) {
+      loadPayments(true);
+    }
   } else if (paymentsHasActiveToken_()) {
     loadPayments(false);
   }

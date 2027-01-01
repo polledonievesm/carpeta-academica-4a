@@ -690,7 +690,7 @@ if (typeof window !== 'undefined') {
   window.getFamilySessionGeneration = () => familySessionGeneration;
 }
 
-if (typeof window !== 'undefined') window.PORTAFOLIO_WEB_VERSION = '3.38';
+if (typeof window !== 'undefined') window.PORTAFOLIO_WEB_VERSION = '3.39';
 window.CarpetaSyncState = {
   classifyError: classifyServerErrorKind,
   isWriteAction: isWriteServerAction,

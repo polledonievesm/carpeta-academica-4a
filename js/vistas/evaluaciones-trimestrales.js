@@ -16484,6 +16484,10 @@
     },
     'eval-refresh': () => {
       if (typeof toast === 'function') toast('Actualizando datos académicos desde Google Sheets…');
+      // 01/01/2027 · Etapa K (§8) · Invalidar también asistencia en RAM ante recarga manual (cambios en otro dispositivo).
+      evalState.attendanceMonthlyCache = {};
+      evalState.attendanceLoadState = { 1: 'idle', 2: 'idle', 3: 'idle' };
+      window.PortafolioRamCache?.invalidateMany?.(['attendanceDay', 'attendanceMonth', 'attendanceMonthReadOnly']);
       ensureAcademicSourcesLoaded(true);
       invalidateEvaluationHistory(evalState.trimester);
       hydrateTrimesterBundleFromServer(evalState.trimester, { force: true });

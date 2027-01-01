@@ -199,6 +199,11 @@ function openAttendance(force = false, options = {}){
   syncDailyTopBarActions();
   syncAttendanceConsolidatedHeader();
 
+  if (force === true) {
+    // 01/01/2027 · Etapa K (§8) · Recarga manual limpia caché RAM de asistencia para reflejar cambios en otro dispositivo.
+    invalidateAttendanceCaches_('');
+  }
+
   if (state.attendance && !force) {
     renderAttendance({ preserveCurrentSelection: true });
     window.CarpetaPerfCenter?.markVisitCacheHit?.('attendance');
