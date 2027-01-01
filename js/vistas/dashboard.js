@@ -1,11 +1,51 @@
 /* ==========================================================================
    MÓDULO DE VISTA: PANEL PRINCIPAL (DASHBOARD), PROYECTOS Y CAMPOS FORMATIVOS
+   Última modificación: 01/01/2027 (Etapa J P1: renderizado diferido de vistas inactivas en arranque)
    ========================================================================== */
-function renderAll(){
+const _dirtyViewRenders = new Set();
+const _LAZY_VIEW_RENDERERS = {
+  students: () => { if (typeof renderStudents === 'function') renderStudents(); },
+  styles: () => { if (typeof renderStyles === 'function') renderStyles(); },
+  projects: () => { if (typeof renderProjects === 'function') renderProjects(); },
+  daily: () => { if (typeof renderClassOptions === 'function') renderClassOptions(); },
+  attendance: () => { if (typeof renderAttendance === 'function') renderAttendance(); },
+  reports: () => { if (typeof renderAcademicOptions === 'function') renderAcademicOptions(); },
+  payments: () => { if (typeof renderPaymentsHome === 'function') renderPaymentsHome(); },
+  'school-cycles': () => { window.CarpetaSchoolCycles?.refreshCurrentRoster?.(); }
+};
+function flushLazyViewRender(viewId) {
+  const id = String(viewId || '').trim();
+  if (!id || !_dirtyViewRenders.has(id)) return false;
+  _dirtyViewRenders.delete(id);
+  const fn = _LAZY_VIEW_RENDERERS[id];
+  if (typeof fn === 'function') fn();
+  return true;
+}
+if (typeof window !== 'undefined') {
+  window.PortafolioLazyViews = {
+    flush: flushLazyViewRender,
+    isDirty: (id) => _dirtyViewRenders.has(String(id || '')),
+    markAllDirty: () => { Object.keys(_LAZY_VIEW_RENDERERS).forEach((k) => _dirtyViewRenders.add(k)); }
+  };
+}
+function renderAll(options = {}){
   renderGreeting();
   if(!$('#dailyReportDate').value)$('#dailyReportDate').value=state.attendance?.today||new Date().toISOString().slice(0,10);
-  renderStats();renderSubjects();renderStudents();renderStyles();renderProjects();renderActiveProjects();renderClassOptions();renderAttendance();renderAcademicOptions();renderPaymentsHome();renderProjectSubjectOptions();
-  window.CarpetaSchoolCycles?.refreshCurrentRoster?.();
+  renderStats();
+  renderSubjects();
+  renderActiveProjects();
+  renderProjectSubjectOptions();
+  if (options && options.eager === true) {
+    _dirtyViewRenders.clear();
+    renderStudents();renderStyles();renderProjects();renderClassOptions();renderAttendance();renderAcademicOptions();renderPaymentsHome();
+    window.CarpetaSchoolCycles?.refreshCurrentRoster?.();
+    return;
+  }
+  Object.keys(_LAZY_VIEW_RENDERERS).forEach((k) => _dirtyViewRenders.add(k));
+  const activeId = (typeof document !== 'undefined' && document.querySelector('.view.active')?.id) || 'dashboard';
+  if (_dirtyViewRenders.has(activeId)) {
+    flushLazyViewRender(activeId);
+  }
 }
 function cancunHour(){try{return Number(new Intl.DateTimeFormat('en-US',{hour:'2-digit',hour12:false,timeZone:'America/Cancun'}).format(new Date()))%24}catch(e){return new Date().getHours()}}
 function todayCancun(){try{const parts=new Intl.DateTimeFormat('en-CA',{year:'numeric',month:'2-digit',day:'2-digit',timeZone:'America/Cancun'}).formatToParts(new Date()).reduce((a,p)=>(a[p.type]=p.value,a),{});return `${parts.year}-${parts.month}-${parts.day}`}catch(e){return new Date().toISOString().slice(0,10)}}

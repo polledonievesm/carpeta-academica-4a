@@ -417,6 +417,10 @@ function showView(id, pushHistory = true){
   if (!window._isNavigatingView) {
     window._isNavigatingView = true;
     try {
+      // 01/01/2027 · Etapa J (P1) · Renderizado diferido bajo demanda de vistas inactivas en arranque.
+      if (window.PortafolioLazyViews && typeof window.PortafolioLazyViews.flush === 'function') {
+        window.PortafolioLazyViews.flush(id);
+      }
       if (id === 'student-record' && window.initStudentRecordModule) window.initStudentRecordModule();
       else if (id === 'payments' && typeof renderPayments === 'function') renderPayments();
       else if (id === 'directory' && typeof renderDirectory === 'function') { renderDirectory(); if (typeof renderDirectoryBuilder === 'function') renderDirectoryBuilder(); }

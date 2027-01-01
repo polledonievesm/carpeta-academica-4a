@@ -336,6 +336,19 @@ function fetchDirectoryAdminDataShared({ force = false, invalidate = false } = {
 
   if (force || invalidate) {
     invalidateDirectoryAdminCache();
+    window.PortafolioRamCache?.invalidate?.('directoryAdmin');
+  }
+
+  // 01/01/2027 · Etapa J (P6) · Reutilizar caché RAM compartida (TTL 3 min) entre Directorio,
+  // Accesos Familiares y Expediente del alumno sin consultas duplicadas.
+  const DIRECTORY_RAM_TTL_MS = 180000;
+  if (!force && !invalidate && typeof window !== 'undefined' && window.PortafolioRamCache) {
+    const cachedDir = window.PortafolioRamCache.get('directoryAdmin', 'all');
+    if (cachedDir.hit && cachedDir.value) {
+      state.directory = cachedDir.value;
+      if (!state.directoryLoadedAt) state.directoryLoadedAt = Date.now() - cachedDir.ageMs;
+      return Promise.resolve(cachedDir.value);
+    }
   }
 
   if (!force && !invalidate && _directoryAdminInFlight && _directoryAdminInFlightEpoch === _directoryAdminEpoch) {
@@ -350,6 +363,7 @@ function fetchDirectoryAdminDataShared({ force = false, invalidate = false } = {
       if (reqEpoch === _directoryAdminEpoch && reqSessionKey === getDirectoryAdminSessionKey()) {
         state.directory = data;
         state.directoryLoadedAt = Date.now();
+        window.PortafolioRamCache?.set?.('directoryAdmin', 'all', data, { ttlMs: DIRECTORY_RAM_TTL_MS });
       }
       return data;
     })
@@ -363,6 +377,7 @@ function fetchDirectoryAdminDataShared({ force = false, invalidate = false } = {
   _directoryAdminInFlightEpoch = reqEpoch;
   return promise;
 }
+if (typeof window !== 'undefined') window.fetchDirectoryAdminDataShared = fetchDirectoryAdminDataShared;
 
 if (typeof window !== 'undefined' && !window._familyEnterLockAttached) {
   window._familyEnterLockAttached = true;
@@ -6116,6 +6131,33 @@ window.familyMessage = familyMessage;
 
     const force = Boolean(opts && opts.force);
     const reqKey = `${activeToken}|${String(alumnoId || '')}`;
+    const evalCacheKey = String(alumnoId || 'default');
+
+    // 01/01/2027 · Etapa J (P7) · Caché RAM aislada por sesión familiar e hijo autorizado (TTL 3 min)
+    // para evitar RPC redundantes al cambiar pestañas o alternar entre hermanos.
+    if (!force && typeof window !== 'undefined' && window.PortafolioRamCache) {
+      const cachedEval = window.PortafolioRamCache.get('familyEvals', evalCacheKey, {
+        scope: 'family',
+        studentId: String(alumnoId || '*')
+      });
+      if (cachedEval.hit && cachedEval.value && cachedEval.value.trimesters && cachedEval.value.periodsStatus) {
+        const data = cachedEval.value;
+        familyEvalState.data = data;
+        familyEvalState.loading = false;
+        familyEvalState.refreshing = false;
+        familyEvalState.loadedAt = Date.now() - cachedEval.ageMs;
+        familyEvalState.error = null;
+        familyEvalState.sessionKey = activeToken;
+        familyEvalState.selectedStudentId = String(data.activeStudent?.id || alumnoId || '');
+        if (!opts.preserveTrimester || ![1, 2, 3].includes(Number(familyEvalState.selectedTrimester))) {
+          familyEvalState.selectedTrimester = Number(data.currentTrimester) || 1;
+        }
+        ensureModernShell();
+        if (familyActiveTab === 'familyOverview') renderModernOverview();
+        else if (familyActiveTab === 'familyEvaluaciones') renderModernEvaluaciones();
+        return data;
+      }
+    }
 
     // Reutilizar promesa equivalente en curso (0 solicitudes duplicadas)
     if (!force && familyEvalState.inFlightPromise && familyEvalState.inFlightKey === reqKey) {
@@ -6156,6 +6198,21 @@ window.familyMessage = familyMessage;
         familyEvalState.loadedAt = Date.now();
         familyEvalState.error = null;
         familyEvalState.selectedStudentId = String(data.activeStudent?.id || alumnoId || '');
+        if (typeof window !== 'undefined' && window.PortafolioRamCache) {
+          const ttlEval = (typeof FAMILY_CACHE_TTL_MS !== 'undefined' && FAMILY_CACHE_TTL_MS.evaluations) ? FAMILY_CACHE_TTL_MS.evaluations : 180000;
+          window.PortafolioRamCache.set('familyEvals', evalCacheKey, data, {
+            scope: 'family',
+            studentId: String(alumnoId || '*'),
+            ttlMs: ttlEval
+          });
+          if (data.activeStudent?.id && String(data.activeStudent.id) !== evalCacheKey) {
+            window.PortafolioRamCache.set('familyEvals', String(data.activeStudent.id), data, {
+              scope: 'family',
+              studentId: String(data.activeStudent.id),
+              ttlMs: ttlEval
+            });
+          }
+        }
 
         if (!opts.preserveTrimester || ![1, 2, 3].includes(Number(familyEvalState.selectedTrimester))) {
           familyEvalState.selectedTrimester = Number(data.currentTrimester) || 1;
@@ -6441,6 +6498,7 @@ window.familyMessage = familyMessage;
         familyEvalState.data.unreadNotificationsCount = familyEvalState.data.notifications.filter(n => !n.leido).length;
         try {
           await familyServer('markFamilyEvalNotificationRead', { notificationId: String(notifId) });
+          window.PortafolioRamCache?.invalidate?.('familyEvals');
         } catch (err) {
           // Conserva la navegación sin bloquear al tutor si hay latencia temporal
         }

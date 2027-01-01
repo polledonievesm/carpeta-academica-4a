@@ -1,16 +1,17 @@
 /* ==========================================================================
    SERVICE WORKER — PORTAFOLIO DOCENTE (MODO OFFLINE Y CONTROL DE CACHÉ)
    Nombre técnico: sw.js
-   Última modificación: 31/12/2026 (Candidata v3.37 — Portafolio Docente,
-   actualización atómica sin mezcla de versiones, preservación de borradores).
+   Última modificación: 01/01/2027 (Etapa J · v3.38 — Optimización real del
+   rendimiento P1–P7, caché RAM aislada por sesión/ciclo y renderizado diferido).
    ========================================================================== */
 const CACHE_PREFIX = 'carpeta-academica-';
 // 13/12/2026 · REG-001 · Renovar recursos de la vista docente corregida.
 // 14/12/2026 · Renovar calendario, diagnóstico y vistas docentes.
 // KLMN23 · 15/12/2026 · Recursos de gestión anual
 // 30/12/2026 · v3.36 · Autocarga Inscripción/Directorio, cero escrituras pasivas, escapeHtml(0) y PerfCenter
-// 31/12/2026 · v3.37 (Candidata) · Portafolio Docente, paleta oficial, menú de usuario, REG-019, respaldos v3, PerfCenter por visita, PDF/OCR diferidos.
-const CACHE_NAME = 'carpeta-academica-v3.37';
+// 31/12/2026 · v3.37 · Portafolio Docente, paleta oficial, menú de usuario, REG-019, respaldos v3, PerfCenter por visita, PDF/OCR diferidos.
+// 01/01/2027 · v3.38 (Etapa J) · Caché RAM aislada (PortafolioRamCache), renderizado diferido P1, eliminación de RPC redundantes en Asistencia, Evaluaciones, Calificaciones, Pagos, Directorio y Portal Familiar.
+const CACHE_NAME = 'carpeta-academica-v3.38';
 const STATIC_ASSETS = [
   './',
   './index.html',

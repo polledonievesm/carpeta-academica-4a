@@ -117,6 +117,7 @@ function renderPayments(options = false) {
 
   if (!force && state.paymentsInitial && Date.now() - Number(state.paymentsLoadedAt || 0) < 120000) {
     renderPaymentsHome();
+    window.CarpetaPerfCenter?.markVisitCacheHit?.('payments');
     return;
   }
   return loadPayments(force);
@@ -301,6 +302,7 @@ async function createPaymentEvent(e) {
   const ok = await runAction(async () => {
     const result = await server('createPaymentEvent', payload);
     if (paymentsCurrentSessionGen_() !== reqGen) return;
+    window.PortafolioRamCache?.invalidateMany?.(['paymentsInitial', 'paymentDetail']);
     $('#paymentEventFormPanel').classList.add('hidden-control');
     state.paymentsInitial = await server('getPaymentsInitialData');
     if (paymentsCurrentSessionGen_() !== reqGen) return;
@@ -341,25 +343,33 @@ async function openPaymentEvent(eventId, force = false) {
     paymentDetailRequestSeq === reqSeq &&
     paymentActiveEventId === targetId;
 
-  const cached = paymentEventCache.get(targetId);
+  // 01/01/2027 · Etapa J (P5) · Reutilizar caché RAM aislada con TTL 90 s sin disparar
+  // revalidación redundante en cada clic; toda escritura actualiza/invalida de inmediato.
+  const PAYMENT_DETAIL_TTL_MS = 90000;
+  let cached = null;
+  if (!force && typeof window !== 'undefined' && window.PortafolioRamCache) {
+    const hit = window.PortafolioRamCache.get('paymentDetail', targetId);
+    if (hit.hit && hit.value && hit.value.event) cached = hit.value;
+  }
   if (cached && !force) {
     state.paymentDetail = cached;
     renderPaymentDetail();
     $('#paymentsHome').classList.add('hidden-control');
     $('#paymentEventDetail').classList.remove('hidden-control');
+    window.CarpetaPerfCenter?.markVisitCacheHit?.('payments');
     window.scrollTo(0, 0);
-    server('getPaymentEventDetail', targetId).then(detail => {
-      if (!isCurrentGen()) return;
-      paymentEventCache.set(targetId, detail);
-      if (!isStillCurrentTarget()) return;
-      state.paymentDetail = detail;
-      renderPaymentDetail();
-    }).catch(err => console.warn('Revalidación en segundo plano:', err));
     return;
   }
 
   await runAction(async () => {
-    const detail = await server('getPaymentEventDetail', targetId);
+    const detail = (typeof window !== 'undefined' && window.PortafolioRamCache)
+      ? await window.PortafolioRamCache.getOrFetch(
+          'paymentDetail',
+          targetId,
+          () => server('getPaymentEventDetail', targetId),
+          { ttlMs: PAYMENT_DETAIL_TTL_MS, force: Boolean(force), viewId: 'payments', validate: (d) => Boolean(d && d.event) }
+        )
+      : await server('getPaymentEventDetail', targetId);
     if (!isCurrentGen()) return;
     paymentEventCache.set(targetId, detail);
     if (!isStillCurrentTarget()) return;
@@ -447,6 +457,9 @@ async function saveStudentPayment(e) {
     const result = await server('saveStudentPayment', payload);
     if (paymentsCurrentSessionGen_() !== reqGen) return;
     paymentEventCache.set(targetEventId, result.detail);
+    window.PortafolioRamCache?.set?.('paymentDetail', targetEventId, result.detail, { ttlMs: 90000 });
+    window.PortafolioRamCache?.invalidate?.('paymentsInitial');
+    state.paymentsLoadedAt = 0;
     $('#paymentDialog').close();
     if (paymentViewMode === 'detail' && paymentActiveEventId === targetEventId) {
       state.paymentDetail = result.detail;
@@ -473,6 +486,9 @@ async function savePaymentCut(e) {
     const result = await server('savePaymentCut', payload);
     if (paymentsCurrentSessionGen_() !== reqGen) return;
     paymentEventCache.set(targetEventId, result.detail);
+    window.PortafolioRamCache?.set?.('paymentDetail', targetEventId, result.detail, { ttlMs: 90000 });
+    window.PortafolioRamCache?.invalidate?.('paymentsInitial');
+    state.paymentsLoadedAt = 0;
     form.reset();
     if (paymentViewMode === 'detail' && paymentActiveEventId === targetEventId) {
       state.paymentDetail = result.detail;
@@ -499,6 +515,9 @@ async function savePaymentMovement(e) {
     const result = await server('savePaymentMovement', payload);
     if (paymentsCurrentSessionGen_() !== reqGen) return;
     paymentEventCache.set(targetEventId, result.detail);
+    window.PortafolioRamCache?.set?.('paymentDetail', targetEventId, result.detail, { ttlMs: 90000 });
+    window.PortafolioRamCache?.invalidate?.('paymentsInitial');
+    state.paymentsLoadedAt = 0;
     form.reset();
     if (paymentViewMode === 'detail' && paymentActiveEventId === targetEventId) {
       state.paymentDetail = result.detail;

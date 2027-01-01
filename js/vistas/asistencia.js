@@ -27,6 +27,61 @@ let attendanceMonthlyFocusedCell = null; // { studentId, date }
 let attendanceMonthlySaving = false;
 let attendanceMonthlyConfirmedMutations = new Set(); // clientMutationIds confirmados para evitar reintentos con duplicado
 let attendanceMonthlySyncedDataGen = 0; // sincronización con attendanceDataGen de Pase diario
+const ATTENDANCE_RAM_TTL_MS = 180000;
+
+/**
+ * 01/01/2027 · Etapa J (P2) · Invalidación atómica de cachés en RAM tras escrituras de asistencia
+ * (pase diario, captura mensual o días sin clases) y sincronización con Evaluaciones y Calificaciones.
+ */
+function invalidateAttendanceCaches_(dateOrMonth = '') {
+  const mk = String(dateOrMonth || '').slice(0, 7);
+  if (typeof window !== 'undefined' && window.PortafolioRamCache) {
+    window.PortafolioRamCache.invalidateMany([
+      'attendanceDay',
+      'attendanceMonth',
+      'attendanceMonthReadOnly',
+      'gradesReport',
+      'gradesConsolidated'
+    ]);
+  }
+  if (typeof state !== 'undefined' && state && state.attendanceMonthlyGrids) {
+    if (mk && /^\d{4}-\d{2}$/.test(mk)) {
+      delete state.attendanceMonthlyGrids[mk];
+    } else {
+      state.attendanceMonthlyGrids = {};
+    }
+  }
+}
+
+if (typeof window !== 'undefined' && !window._attendanceSessionCleanupBound) {
+  window._attendanceSessionCleanupBound = true;
+  const resetAttendanceLocalRuntime_ = () => {
+    attendanceFetchPromise = null;
+    attendanceRevalidatePromise = null;
+    attendanceDayPromise = null;
+    attendanceReportsCatalogPromise = null;
+    attendanceSaving = false;
+    attendanceDateSeq += 1;
+    attendanceDataGen += 1;
+    attendanceLoadStatus = 'idle';
+    attendanceLastErrorMessage = '';
+    attendanceMonthlyData = null;
+    attendanceMonthlyStatus = 'idle';
+    attendanceMonthlyError = '';
+    attendanceMonthlyErrorType = 'general';
+    attendanceMonthlyMonth = '';
+    attendanceMonthlySeq += 1;
+    attendanceMonthlyPromise = null;
+    attendanceMonthlyMutations.clear();
+    attendanceMonthlyConfirmedMutations.clear();
+    attendanceMonthlyFocusedCell = null;
+    attendanceMonthlySaving = false;
+    attendanceMonthlySyncedDataGen = 0;
+    if (typeof state !== 'undefined' && state) state.attendanceMonthlyGrids = {};
+  };
+  window.addEventListener('carpeta-session-ended', resetAttendanceLocalRuntime_);
+  window.addEventListener('carpeta-session-changed', resetAttendanceLocalRuntime_);
+}
 
 function isAttendanceDateSynced(){
   const dateInput = $('#attendanceDate');
@@ -146,6 +201,7 @@ function openAttendance(force = false, options = {}){
 
   if (state.attendance && !force) {
     renderAttendance({ preserveCurrentSelection: true });
+    window.CarpetaPerfCenter?.markVisitCacheHit?.('attendance');
     if (!attendanceFetchPromise && !attendanceRevalidatePromise && (Date.now() - (state.attendanceLoadedAt || 0) > 300000)) {
       revalidateAttendanceInBackground();
     }
@@ -168,6 +224,9 @@ function openAttendance(force = false, options = {}){
       }
       state.attendance = data;
       state.attendanceLoadedAt = Date.now();
+      if (data.day && data.day.date && window.PortafolioRamCache) {
+        window.PortafolioRamCache.set('attendanceDay', data.day.date, data.day, { ttlMs: ATTENDANCE_RAM_TTL_MS });
+      }
       attendanceLoadStatus = 'ready';
       attendanceLastErrorMessage = '';
       renderAttendance({ isInitialServerLoad: true });
@@ -322,9 +381,10 @@ function prepareAttendanceRecords(){
   });
 }
 
-async function loadAttendanceDay(forceDate){
+async function loadAttendanceDay(forceDate, opts = {}){
   const requestedDate = (typeof forceDate === 'string' && forceDate) ? forceDate : $('#attendanceDate')?.value;
   if (!requestedDate) return;
+  const forceReload = Boolean(opts && opts.force);
 
   // Si hay cambios locales sin guardar y se cambia a otra fecha, confirmar descarte
   if (state.attendanceDay?.date && requestedDate !== state.attendanceDay.date && hasUnsavedAttendanceChanges()) {
@@ -341,12 +401,30 @@ async function loadAttendanceDay(forceDate){
     $('#attendanceDate').value = date;
   }
 
-  // Ruta rápida: si la fecha ya está lista en memoria, preservar los registros locales (no reiniciar)
-  if (state.attendanceDay?.date === date && attendanceLoadStatus === 'ready' && Object.keys(state.attendanceRecords || {}).length > 0) {
+  // Ruta rápida 1: si la fecha ya está lista en memoria, preservar los registros locales (no reiniciar)
+  if (!forceReload && state.attendanceDay?.date === date && attendanceLoadStatus === 'ready' && Object.keys(state.attendanceRecords || {}).length > 0) {
     renderAttendanceList();
     renderAttendanceSavedSummary();
     syncAttendanceControlsState();
+    window.CarpetaPerfCenter?.markVisitCacheHit?.('attendance');
     return;
+  }
+
+  // Ruta rápida 2 (Etapa J P2): caché en RAM estrictamente aislada por sesión/ciclo (TTL 3 min)
+  if (!forceReload && typeof window !== 'undefined' && window.PortafolioRamCache) {
+    const cachedDay = window.PortafolioRamCache.get('attendanceDay', date);
+    if (cachedDay.hit && isValidDayData(cachedDay.value, date)) {
+      state.attendanceDay = cachedDay.value;
+      attendanceLoadStatus = 'ready';
+      attendanceLastErrorMessage = '';
+      state.attendanceSummary = null;
+      prepareAttendanceRecords();
+      renderAttendanceList();
+      renderAttendanceSavedSummary();
+      syncAttendanceControlsState();
+      window.CarpetaPerfCenter?.markVisitCacheHit?.('attendance');
+      return;
+    }
   }
 
   const isDateChange = Boolean(state.attendanceDay?.date && date !== state.attendanceDay.date);
@@ -369,7 +447,14 @@ async function loadAttendanceDay(forceDate){
 
   attendanceDayPromise = (async () => {
     try {
-      const dayData = await server('getDayData', date);
+      const dayData = (typeof window !== 'undefined' && window.PortafolioRamCache)
+        ? await window.PortafolioRamCache.getOrFetch(
+            'attendanceDay',
+            date,
+            () => server('getDayData', date),
+            { ttlMs: ATTENDANCE_RAM_TTL_MS, force: forceReload, validate: (d) => isValidDayData(d, date) }
+          )
+        : await server('getDayData', date);
       if (seq !== attendanceDateSeq || $('#attendanceDate')?.value !== date) {
         return; // Descartar respuesta desfasada
       }
@@ -558,9 +643,11 @@ async function saveAttendanceDay(){
 
   try {
     const r = await server('saveAttendance', payload);
+    invalidateAttendanceCaches_(targetDate);
 
     // Conservar la protección de fecha y secuencia al aplicar la lectura posterior
     if ($('#attendanceDate')?.value !== targetDate || currentSeq !== attendanceDateSeq) {
+      window.dispatchEvent(new CustomEvent('attendance-updated', { detail: { date: targetDate, month: targetDate.slice(0, 7) } }));
       toast(r?.message || '✓ Asistencia guardada correctamente');
       return;
     }
@@ -573,6 +660,8 @@ async function saveAttendanceDay(){
       refreshedDay = await server('getDayData', targetDate);
       if (!isValidDayData(refreshedDay, targetDate)) {
         readFailed = true;
+      } else if (window.PortafolioRamCache) {
+        window.PortafolioRamCache.set('attendanceDay', targetDate, refreshedDay, { ttlMs: ATTENDANCE_RAM_TTL_MS });
       }
     } catch (readErr) {
       console.warn('Error en la lectura posterior al guardado:', readErr);
@@ -593,7 +682,7 @@ async function saveAttendanceDay(){
       prepareAttendanceRecords();
       renderAttendanceList();
       renderAttendanceSavedSummary();
-      window.dispatchEvent(new CustomEvent('attendance-updated'));
+      window.dispatchEvent(new CustomEvent('attendance-updated', { detail: { date: targetDate, month: targetDate.slice(0, 7) } }));
       toast(r?.message || '✓ Asistencia guardada correctamente');
     }
   } catch (err) {
@@ -914,7 +1003,8 @@ if (typeof window !== 'undefined') {
           const titleEl = document.getElementById('currentViewTitle');
           if (contextEl && contextEl.querySelector('.topbar-eyebrow')) {
             const currentText = titleEl ? titleEl.textContent : 'Inicio';
-            contextEl.innerHTML = `<strong id="currentViewTitle">${escapeHtml(currentText)}</strong><span class="top-meta">Carpeta Académica</span>`;
+            contextEl.innerHTML = `<strong id="currentViewTitle">${escapeHtml(currentText)}</strong><span id="topbarIdentityMeta" class="top-meta">Portafolio Docente</span>`;
+            window.PortafolioIdentity?.applyToDom?.();
           }
         } else {
           syncAttendanceConsolidatedHeader();
@@ -1100,6 +1190,30 @@ async function loadAttendanceMonthly(targetMonth, forceReload = false, isReconci
   attendanceMonthlyMonth = month;
   const currentSeq = ++attendanceMonthlySeq;
 
+  // 01/01/2027 · Etapa J (P2) · Reutilizar cuadrícula mensual completa (con dateVersions) desde RAM en < 30 ms.
+  if (!forceReload && !isReconciliation && typeof window !== 'undefined' && window.PortafolioRamCache) {
+    const cachedGrid = window.PortafolioRamCache.get('attendanceMonth', month);
+    const gv = cachedGrid.hit ? cachedGrid.value : null;
+    if (
+      gv &&
+      gv.ok === true &&
+      gv.month === month &&
+      Array.isArray(gv.days) &&
+      gv.days.length > 0 &&
+      gv.dateVersions &&
+      Object.keys(gv.dateVersions).length > 0
+    ) {
+      attendanceMonthlyData = gv;
+      attendanceMonthlyStatus = 'ready';
+      attendanceMonthlyError = '';
+      attendanceMonthlyErrorType = 'general';
+      attendanceMonthlySyncedDataGen = attendanceDataGen;
+      renderAttendanceMonthlyView();
+      window.CarpetaPerfCenter?.markVisitCacheHit?.('attendance');
+      return;
+    }
+  }
+
   // Invalidar cualquier dato anterior si no coincide estrictamente con el mes solicitado o si es forzado (salvo en reconciliación controlada)
   if ((forceReload && !isReconciliation) || (attendanceMonthlyData && attendanceMonthlyData.month !== month)) {
     attendanceMonthlyData = null;
@@ -1111,7 +1225,18 @@ async function loadAttendanceMonthly(targetMonth, forceReload = false, isReconci
   renderAttendanceMonthlyView();
 
   try {
-    const data = await server('getMonthAttendanceGrid', { month });
+    const data = (!isReconciliation && typeof window !== 'undefined' && window.PortafolioRamCache)
+      ? await window.PortafolioRamCache.getOrFetch(
+          'attendanceMonth',
+          month,
+          () => server('getMonthAttendanceGrid', { month }),
+          {
+            ttlMs: ATTENDANCE_RAM_TTL_MS,
+            force: Boolean(forceReload),
+            validate: (d) => Boolean(d && d.ok === true && d.month === month && Array.isArray(d.days) && d.days.length > 0 && d.records && typeof d.records === 'object' && !Array.isArray(d.records))
+          }
+        )
+      : await server('getMonthAttendanceGrid', { month });
 
     if (currentSeq !== attendanceMonthlySeq) {
       return;
@@ -1169,6 +1294,12 @@ async function loadAttendanceMonthly(targetMonth, forceReload = false, isReconci
     attendanceMonthlyError = '';
     attendanceMonthlyErrorType = 'general';
     attendanceMonthlySyncedDataGen = attendanceDataGen;
+    // Compartir cuadrícula validada con Evaluaciones Trimestrales sin duplicar RPC
+    state.attendanceMonthlyGrids = state.attendanceMonthlyGrids || {};
+    state.attendanceMonthlyGrids[month] = attendanceMonthlyData;
+    if (window.PortafolioRamCache) {
+      window.PortafolioRamCache.set('attendanceMonth', month, attendanceMonthlyData, { ttlMs: ATTENDANCE_RAM_TTL_MS });
+    }
   } catch (err) {
     if (currentSeq !== attendanceMonthlySeq) return;
     console.warn('Aviso: no fue posible cargar getMonthAttendanceGrid:', err);
@@ -1600,14 +1731,21 @@ async function submitMonthlyNoClass() {
 
     closeMonthlyNoClassModal();
 
+    invalidateAttendanceCaches_(targetDate);
+    if (attendanceMonthlyData && attendanceMonthlyData.month === targetDate.slice(0, 7) && window.PortafolioRamCache) {
+      window.PortafolioRamCache.set('attendanceMonth', attendanceMonthlyData.month, attendanceMonthlyData, { ttlMs: ATTENDANCE_RAM_TTL_MS });
+      state.attendanceMonthlyGrids = state.attendanceMonthlyGrids || {};
+      state.attendanceMonthlyGrids[attendanceMonthlyData.month] = attendanceMonthlyData;
+    }
+
     if (attendanceViewMode === 'monthly') {
       renderAttendanceMonthlyView();
       syncNoClassColumnOverlays();
     } else {
-      loadAttendanceDay(targetDate);
+      loadAttendanceDay(targetDate, { force: true });
     }
 
-    window.dispatchEvent(new CustomEvent('attendance-updated'));
+    window.dispatchEvent(new CustomEvent('attendance-updated', { detail: { date: targetDate, month: targetDate.slice(0, 7) } }));
     if (res?.summaryWarning) {
       toast(`✓ Suspensión registrada correctamente: ${finalReason}. (Aviso: ${res.summaryWarning})`);
     } else {
@@ -1768,9 +1906,16 @@ async function removeMonthlyNoClass(date) {
         syncAttendanceControlsState();
       }
 
+      invalidateAttendanceCaches_(date);
+      if (attendanceMonthlyData && attendanceMonthlyData.month === date.slice(0, 7) && window.PortafolioRamCache) {
+        window.PortafolioRamCache.set('attendanceMonth', attendanceMonthlyData.month, attendanceMonthlyData, { ttlMs: ATTENDANCE_RAM_TTL_MS });
+        state.attendanceMonthlyGrids = state.attendanceMonthlyGrids || {};
+        state.attendanceMonthlyGrids[attendanceMonthlyData.month] = attendanceMonthlyData;
+      }
+
       renderAttendanceMonthlyView();
       syncNoClassColumnOverlays();
-      window.dispatchEvent(new CustomEvent('attendance-updated'));
+      window.dispatchEvent(new CustomEvent('attendance-updated', { detail: { date, month: date.slice(0, 7) } }));
 
       if (isCalendarBlocked) {
         toast(`✓ Suspensión retirada en el servidor para ${date}, pero la fecha continúa bloqueada por el calendario escolar (fin de semana o fuera de ciclo).`);
@@ -2809,7 +2954,13 @@ async function saveMonthlyAttendanceBatch(){
       state.attendanceSummary = null;
       ++attendanceDataGen;
       attendanceMonthlySyncedDataGen = attendanceDataGen;
-      window.dispatchEvent(new CustomEvent('attendance-updated'));
+      invalidateAttendanceCaches_(data.month);
+      if (totalConflicts === 0 && totalUncertain === 0 && totalBlocked === 0 && window.PortafolioRamCache) {
+        window.PortafolioRamCache.set('attendanceMonth', data.month, data, { ttlMs: ATTENDANCE_RAM_TTL_MS });
+        state.attendanceMonthlyGrids = state.attendanceMonthlyGrids || {};
+        state.attendanceMonthlyGrids[data.month] = data;
+      }
+      window.dispatchEvent(new CustomEvent('attendance-updated', { detail: { month: data.month } }));
     }
 
     attendanceMonthlySaving = false;

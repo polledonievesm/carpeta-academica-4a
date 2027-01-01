@@ -333,9 +333,6 @@ async function loadApp() {
       renderAll();
       const bootElapsedMs = Math.max(0, ((typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now()) - bootStartedAt);
       window.CarpetaPerfCenter?.recordBootstrapDuration?.(bootElapsedMs);
-      if (window.CarpetaSchoolLogo && typeof window.CarpetaSchoolLogo.loadFromServer === 'function') {
-        window.CarpetaSchoolLogo.loadFromServer().catch(() => {});
-      }
       unlockTeacherApp();
       // 30/12/2026 · REG-011 · Re-inicializar vista abierta por URL/recarga directa una vez autenticada la sesión.
       const activeViewEl = document.querySelector('.view.active');
@@ -344,6 +341,18 @@ async function loadApp() {
       }
       hideBoot();
       setLoading(false);
+      // 01/01/2027 · Etapa J (P1) · Diferir la sonda opcional de logotipo escolar tras el primer pintado
+      // para evitar competencia de red durante el arranque inicial y omitirla si ya resultó no disponible.
+      if (window.CarpetaSchoolLogo && typeof window.CarpetaSchoolLogo.loadFromServer === 'function') {
+        const logoUnsupported = Boolean(window.CarpetaSyncState?.isActionUnsupported?.('getSchoolLogo'));
+        if (!logoUnsupported) {
+          setTimeout(() => {
+            if (!isCurrentGen() || !sessionToken) return;
+            if (window.CarpetaSyncState?.isActionUnsupported?.('getSchoolLogo')) return;
+            window.CarpetaSchoolLogo.loadFromServer().catch(() => {});
+          }, 500);
+        }
+      }
       setGasSyncStatus('synced', '✓ Conectado');
       gasSyncFadeTimer = setTimeout(() => {
         if (isCurrentGen()) setGasSyncStatus('hidden');

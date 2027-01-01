@@ -158,6 +158,8 @@ const draftTimers = new Map();
 
 let sessionToken = localStorage.getItem(SESSION_KEY) || '';
 let sessionGeneration = 1;
+let familySessionGeneration = 1;
+const inFlightFamilyCalls = new Map();
 let isHandlingCrossTabSessionSync = false;
 let familySessionToken = sessionStorage.getItem(FAMILY_SESSION_KEY) || (localStorage.getItem(FAMILY_REMEMBER_KEY) === 'true' ? localStorage.getItem(FAMILY_SESSION_KEY) || '' : '');
 if (localStorage.getItem(FAMILY_REMEMBER_KEY) !== 'true') localStorage.removeItem(FAMILY_SESSION_KEY);
@@ -203,6 +205,37 @@ const syncConnectionState = {
 
 function isWriteServerAction(actionName) {
   return /^(save|create|update|delete|remove|close|activate|publish|reopen|sync|revoke|generate|set|approve|review|submit|upload|mark|authorize|register|reset|complete|add)/i.test(String(actionName || '').trim());
+}
+
+function invalidateRamCacheForConfirmedWrite_(actionName) {
+  const a = String(actionName || '').trim();
+  if (!a || !isWriteServerAction(a)) return;
+  if (/Attendance|NoClass/i.test(a)) {
+    PortafolioRamCache.invalidateMany(['attendanceDay', 'attendanceMonth', 'attendanceMonthReadOnly', 'gradesReport', 'gradesConsolidated']);
+    return;
+  }
+  if (/ClassRecord|Project|Subject|Instrument|TrimesterEvaluation|CloseStudent|ReopenStudent|CloseTrimester|PublishTrimester/i.test(a)) {
+    PortafolioRamCache.invalidateMany(['gradesReport', 'gradesConsolidated', 'gradesInitial']);
+    return;
+  }
+  if (/Student/i.test(a) && !/Payment/i.test(a)) {
+    PortafolioRamCache.invalidateMany(['gradesInitial', 'gradesReport', 'gradesConsolidated', 'directoryAdmin', 'attendanceDay', 'attendanceMonth', 'paymentsInitial']);
+    return;
+  }
+  if (/Grade/i.test(a)) {
+    PortafolioRamCache.invalidateMany(['gradesReport', 'gradesWeights', 'gradesConsolidated']);
+    return;
+  }
+  if (/Payment/i.test(a)) {
+    PortafolioRamCache.invalidate('paymentsInitial');
+    if (/createPaymentEvent|setPaymentEventActive|syncPaymentStudents|deletePayment/i.test(a)) {
+      PortafolioRamCache.invalidate('paymentDetail');
+    }
+    return;
+  }
+  if (/Directory|Family/i.test(a)) {
+    PortafolioRamCache.invalidate('directoryAdmin');
+  }
 }
 
 function getActiveViewIdSafely() {
@@ -368,7 +401,296 @@ function clearViewSyncAlert(nextViewId = '') {
   }
 }
 
-if (typeof window !== 'undefined') window.PORTAFOLIO_WEB_VERSION = '3.37';
+/**
+ * ============================================================================
+ * TÍTULO: Caché temporal en RAM estrictamente aislada por sesión, rol, usuario y ciclo
+ * NOMBRE TÉCNICO: PortafolioRamCache
+ * FECHA DE CREACIÓN: 01/01/2027 (Etapa J §6 — Optimización real del rendimiento)
+ * FECHA DE ÚLTIMA MODIFICACIÓN: 01/01/2027
+ * QUÉ HACE:
+ *   Administra reutilización temporal exclusivamente en RAM (Map en memoria; 0 escrituras en
+ *   localStorage/sessionStorage) con deduplicación in-flight e invalidación atómica por época.
+ *   Cada clave incluye generación de sesión, rol, usuario normalizado, ciclo y grupo.
+ * PARA QUÉ SIRVE:
+ *   Eliminar consultas RPC redundantes en navegación repetida sin riesgo de fuga entre
+ *   docentes, familias o ciclos escolares.
+ * ============================================================================
+ */
+const PortafolioRamCache = (() => {
+  const entries = new Map(); // fullKey -> { value, expiresAt, storedAt, namespace, scopeKey, gen, isFamily, epoch }
+  const inFlight = new Map(); // fullKey -> Promise
+  const namespaceEpochs = new Map(); // namespace -> number
+  const stats = {
+    hits: 0,
+    misses: 0,
+    deduped: 0,
+    invalidations: 0,
+    clears: 0,
+    staleDiscards: 0
+  };
+
+  function normSeg_(val, fallback = '_') {
+    const s = String(val === null || val === undefined ? '' : val).trim().toUpperCase().replace(/\s+/g, ' ');
+    return s || fallback;
+  }
+
+  function hashTokenPrefix_(tok) {
+    const s = String(tok || '').trim();
+    if (!s) return '';
+    let h = 2166136261;
+    for (let i = 0; i < s.length; i++) {
+      h ^= s.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return (h >>> 0).toString(36) + '_' + s.length;
+  }
+
+  function getEpoch_(ns) {
+    return namespaceEpochs.get(String(ns || '')) || 0;
+  }
+
+  function bumpEpoch_(ns) {
+    const key = String(ns || '');
+    const next = getEpoch_(key) + 1;
+    namespaceEpochs.set(key, next);
+    return next;
+  }
+
+  function getTeacherScopeKey(opts = {}) {
+    if (!sessionToken) return '';
+    const userObj = (state && state.user) || parseSessionTokenIdentity(sessionToken).user || null;
+    const uname = normSeg_(opts.user || (userObj && (userObj.username || userObj.id)), '');
+    if (!uname) return '';
+    const role = normSeg_(opts.role || (userObj && userObj.role), 'DOCENTE');
+    const cfg = (state && state.config) || {};
+    const cycle = normSeg_(opts.cycle || cfg.cicloEscolar || cfg.cycle, 'CICLO_ACTUAL');
+    const group = normSeg_(opts.group || cfg.gradoGrupo || cfg.group, 'GRUPO_ACTUAL');
+    return `T|${sessionGeneration}|${role}|${uname}|${cycle}|${group}`;
+  }
+
+  function getFamilyScopeKey(opts = {}) {
+    if (!familySessionToken) return '';
+    const tokFp = hashTokenPrefix_(familySessionToken);
+    if (!tokFp) return '';
+    const cfg = (familyPortalData && familyPortalData.school) || (state && state.config) || {};
+    const cycle = normSeg_(opts.cycle || cfg.cicloEscolar || cfg.cycle, 'CICLO_ACTUAL');
+    const studentId = normSeg_(opts.studentId || (familyPortalData && familyPortalData.student && familyPortalData.student.id), '*');
+    return `F|${familySessionGeneration}|${tokFp}|${cycle}|${studentId}`;
+  }
+
+  function resolveScope_(opts = {}) {
+    const isFamily = opts.scope === 'family';
+    const scopeKey = isFamily ? getFamilyScopeKey(opts) : getTeacherScopeKey(opts);
+    const gen = isFamily ? familySessionGeneration : sessionGeneration;
+    return { isFamily, scopeKey, gen };
+  }
+
+  function buildFullKey_(scopeKey, namespace, key) {
+    return `${scopeKey}||${String(namespace || '')}||${String(key === undefined || key === null ? '' : key)}`;
+  }
+
+  function get(namespace, key, opts = {}) {
+    const ns = String(namespace || '');
+    const { scopeKey, gen } = resolveScope_(opts);
+    if (!scopeKey) return { hit: false, value: null, ageMs: 0, expiresInMs: 0 };
+    const fullKey = buildFullKey_(scopeKey, ns, key);
+    const entry = entries.get(fullKey);
+    const now = Date.now();
+    if (
+      !entry ||
+      entry.scopeKey !== scopeKey ||
+      entry.gen !== gen ||
+      entry.epoch !== getEpoch_(ns) ||
+      now >= entry.expiresAt
+    ) {
+      if (entry && now >= entry.expiresAt) entries.delete(fullKey);
+      return { hit: false, value: null, ageMs: 0, expiresInMs: 0 };
+    }
+    stats.hits += 1;
+    if (typeof window !== 'undefined' && window.carpetaPerf && typeof window.carpetaPerf.recordCacheEvent === 'function') {
+      try { window.carpetaPerf.recordCacheEvent(ns, true); } catch (_) {}
+    }
+    window.CarpetaPerfCenter?.countJ?.('cacheHits', 1);
+    return {
+      hit: true,
+      value: entry.value,
+      ageMs: Math.max(0, now - entry.storedAt),
+      expiresInMs: Math.max(0, entry.expiresAt - now)
+    };
+  }
+
+  function set(namespace, key, value, opts = {}) {
+    const ns = String(namespace || '');
+    const ttlMs = Math.max(0, Number(opts.ttlMs != null ? opts.ttlMs : 120000));
+    if (ttlMs <= 0) return false;
+    const { isFamily, scopeKey, gen } = resolveScope_(opts);
+    if (!scopeKey) return false;
+    const fullKey = buildFullKey_(scopeKey, ns, key);
+    const now = Date.now();
+    entries.set(fullKey, {
+      value,
+      storedAt: now,
+      expiresAt: now + ttlMs,
+      namespace: ns,
+      scopeKey,
+      gen,
+      isFamily,
+      epoch: getEpoch_(ns)
+    });
+    return true;
+  }
+
+  async function getOrFetch(namespace, key, fetcher, opts = {}) {
+    const ns = String(namespace || '');
+    const force = Boolean(opts.force);
+    const ttlMs = Math.max(0, Number(opts.ttlMs != null ? opts.ttlMs : 120000));
+    const { isFamily, scopeKey, gen } = resolveScope_(opts);
+
+    if (!force && scopeKey) {
+      const cached = get(ns, key, opts);
+      if (cached.hit) {
+        if (opts.viewId && typeof window !== 'undefined' && window.CarpetaPerfCenter && typeof window.CarpetaPerfCenter.markVisitCacheHit === 'function') {
+          try { window.CarpetaPerfCenter.markVisitCacheHit(opts.viewId); } catch (_) {}
+        }
+        return cached.value;
+      }
+    }
+
+    const fullKey = scopeKey ? buildFullKey_(scopeKey, ns, key) : '';
+    if (!force && fullKey && inFlight.has(fullKey)) {
+      stats.deduped += 1;
+      window.CarpetaPerfCenter?.countJ?.('deduped', 1);
+      return inFlight.get(fullKey);
+    }
+
+    stats.misses += 1;
+    if (typeof window !== 'undefined' && window.carpetaPerf && typeof window.carpetaPerf.recordCacheEvent === 'function') {
+      try { window.carpetaPerf.recordCacheEvent(ns, false); } catch (_) {}
+    }
+    window.CarpetaPerfCenter?.countJ?.('cacheMisses', 1);
+
+    const startEpoch = getEpoch_(ns);
+    const task = Promise.resolve().then(() => fetcher()).then((result) => {
+      const currentScope = resolveScope_(opts);
+      const stillSameScope = Boolean(
+        scopeKey &&
+        currentScope.scopeKey === scopeKey &&
+        currentScope.gen === gen &&
+        getEpoch_(ns) === startEpoch
+      );
+      const valid = typeof opts.validate === 'function' ? Boolean(opts.validate(result)) : (result !== undefined && result !== null);
+      if (stillSameScope && valid && ttlMs > 0) {
+        const now = Date.now();
+        entries.set(fullKey, {
+          value: result,
+          storedAt: now,
+          expiresAt: now + ttlMs,
+          namespace: ns,
+          scopeKey,
+          gen,
+          isFamily,
+          epoch: startEpoch
+        });
+      } else if (scopeKey && !stillSameScope) {
+        stats.staleDiscards += 1;
+      }
+      return result;
+    }).finally(() => {
+      if (fullKey && inFlight.get(fullKey) === task) {
+        inFlight.delete(fullKey);
+      }
+    });
+
+    if (fullKey) inFlight.set(fullKey, task);
+    return task;
+  }
+
+  function invalidate(namespace, key = null) {
+    const ns = String(namespace || '');
+    if (!ns) return 0;
+    bumpEpoch_(ns);
+    let removed = 0;
+    const hasKey = key !== null && key !== undefined;
+    const keySuffix = hasKey ? `||${ns}||${String(key)}` : `||${ns}||`;
+    entries.forEach((_, k) => {
+      if (hasKey ? k.endsWith(keySuffix) : k.includes(keySuffix)) {
+        entries.delete(k);
+        removed += 1;
+      }
+    });
+    inFlight.forEach((_, k) => {
+      if (hasKey ? k.endsWith(keySuffix) : k.includes(keySuffix)) {
+        inFlight.delete(k);
+      }
+    });
+    stats.invalidations += 1;
+    return removed;
+  }
+
+  function invalidateMany(namespaces) {
+    if (!Array.isArray(namespaces)) return 0;
+    let total = 0;
+    namespaces.forEach((ns) => { total += invalidate(ns); });
+    return total;
+  }
+
+  function clearFamily() {
+    let removed = 0;
+    entries.forEach((entry, k) => {
+      if (entry && entry.isFamily) {
+        entries.delete(k);
+        removed += 1;
+      }
+    });
+    inFlight.forEach((_, k) => {
+      if (k.startsWith('F|')) inFlight.delete(k);
+    });
+    stats.clears += 1;
+    return removed;
+  }
+
+  function clearAll() {
+    const count = entries.size;
+    entries.clear();
+    inFlight.clear();
+    namespaceEpochs.forEach((val, k) => namespaceEpochs.set(k, val + 1));
+    stats.clears += 1;
+    return count;
+  }
+
+  function getStats() {
+    return {
+      entries: entries.size,
+      inFlight: inFlight.size,
+      hits: stats.hits,
+      misses: stats.misses,
+      deduped: stats.deduped,
+      invalidations: stats.invalidations,
+      clears: stats.clears,
+      staleDiscards: stats.staleDiscards,
+      hasTeacherScope: Boolean(getTeacherScopeKey()),
+      hasFamilyScope: Boolean(getFamilyScopeKey())
+    };
+  }
+
+  return Object.freeze({
+    getScopeKey: (opts = {}) => resolveScope_(opts).scopeKey,
+    get,
+    set,
+    getOrFetch,
+    invalidate,
+    invalidateMany,
+    clearFamily,
+    clearAll,
+    getStats
+  });
+})();
+if (typeof window !== 'undefined') {
+  window.PortafolioRamCache = PortafolioRamCache;
+  window.getFamilySessionGeneration = () => familySessionGeneration;
+}
+
+if (typeof window !== 'undefined') window.PORTAFOLIO_WEB_VERSION = '3.38';
 window.CarpetaSyncState = {
   classifyError: classifyServerErrorKind,
   isWriteAction: isWriteServerAction,
@@ -417,7 +739,8 @@ window.CarpetaSyncState = {
       inFlightMandatory: info.mandatory,
       inFlightOptional: info.optional,
       unsupportedActions: Array.from(unsupportedServerActions),
-      activeViewId: syncConnectionState.activeViewId
+      activeViewId: syncConnectionState.activeViewId,
+      ramCache: PortafolioRamCache.getStats()
     };
   }
 };
@@ -837,6 +1160,7 @@ function advanceSessionGeneration() {
   sessionGeneration += 1;
   // 15/12/2026 · Invalidar formularios y respuestas tardías del ciclo anterior.
   if(typeof window!=='undefined')window.CarpetaSchoolCycles?.reset?.();
+  PortafolioRamCache.clearAll();
   invalidateStalePendingRequests();
   return sessionGeneration;
 }
@@ -1110,6 +1434,7 @@ function resetGlobalSessionState() {
   state.projectMode = 'all';
   state.bootstrapLoaded = false;
 
+  PortafolioRamCache.clearAll();
   paymentEventCache.clear();
   gradeReportCache.clear();
   familyAccessSelection.clear();
@@ -1541,6 +1866,7 @@ function server(name, ...args) {
       syncConnectionState.recentDurationsMs.push(+elapsed.toFixed(1));
       if (syncConnectionState.recentDurationsMs.length > 30) syncConnectionState.recentDurationsMs.shift();
       unsupportedServerActions.delete(actionName);
+      if (isWrite) invalidateRamCacheForConfirmedWrite_(actionName);
       // Solo limpiar un error previo si corresponde exactamente a esta misma acción o es un guardado exitoso que resuelve un fallo de guardado.
       if (activeBatchError && (activeBatchError.action === actionName || (isWrite && activeBatchError.isWrite))) {
         activeBatchError = null;
@@ -1646,13 +1972,38 @@ function server(name, ...args) {
 }
 
 function familyServer(name, ...args) {
-  return apiRequest(name, args, familySessionToken);
+  const actionName = String(name || '');
+  const reqFamilyGen = familySessionGeneration;
+  const isWrite = isWriteServerAction(actionName);
+  const dedupeKey = !isWrite ? (reqFamilyGen + '|' + actionName + '|' + JSON.stringify(args)) : '';
+  if (dedupeKey && inFlightFamilyCalls.has(dedupeKey)) {
+    window.CarpetaPerfCenter?.countJ?.('deduped', 1);
+    return inFlightFamilyCalls.get(dedupeKey);
+  }
+  const req = apiRequest(actionName, args, familySessionToken).then((res) => {
+    if (reqFamilyGen !== familySessionGeneration) {
+      throw new Error('SESSION_STALE: La sesión familiar cambió antes de completar la consulta.');
+    }
+    if (isWrite) PortafolioRamCache.invalidate('familyEvals');
+    return res;
+  }).finally(() => {
+    if (dedupeKey && inFlightFamilyCalls.get(dedupeKey) === req) {
+      inFlightFamilyCalls.delete(dedupeKey);
+    }
+  });
+  if (dedupeKey) inFlightFamilyCalls.set(dedupeKey, req);
+  return req;
 }
 
 function storeFamilySession(token, remember = false) {
   const nextToken = token || '';
-  if (nextToken !== familySessionToken && typeof window !== 'undefined' && window.carpetaPerf && typeof window.carpetaPerf.clear === 'function') {
-    try { window.carpetaPerf.clear(); } catch (_) {}
+  if (nextToken !== familySessionToken) {
+    familySessionGeneration += 1;
+    inFlightFamilyCalls.clear();
+    PortafolioRamCache.clearFamily();
+    if (typeof window !== 'undefined' && window.carpetaPerf && typeof window.carpetaPerf.clear === 'function') {
+      try { window.carpetaPerf.clear(); } catch (_) {}
+    }
   }
   familySessionToken = nextToken;
   sessionStorage.setItem(FAMILY_SESSION_KEY, familySessionToken);

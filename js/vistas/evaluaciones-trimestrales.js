@@ -2311,9 +2311,9 @@
     const needStudents = force || !hasStudentsNow;
     const needActivities = force || (!hasActivitiesNow && evalState.sourcesState.activities !== 'loaded');
     const t = evalState.trimester || determineCurrentTrimester(evalState.config);
-    const pctAsis = Number(evalState.config?.porcentajes?.[t]?.asistencia || 0);
-    const pctPunt = Number(evalState.config?.porcentajes?.[t]?.puntualidad || 0);
-    const needAttendance = (pctAsis > 0 || pctPunt > 0) && (force || !state?.attendance);
+    // 01/01/2027 · Etapa J (P3) · ensureAttendanceForTrimester ya consulta las cuadrículas
+    // mensuales/trimestrales completas en paralelo; omitir getInitialData ahorra 1 RPC completo (~5 s).
+    const needAttendance = false;
 
     if (!needStudents && !needActivities && !needAttendance) {
       evalState.sourcesState.students = 'loaded';
@@ -2478,9 +2478,24 @@
    * HISTORIAL: - 05/12/2026 (Modificación funcional — Etapa 7B): Creación inicial.
    */
   const _attendanceTrimesterInFlight = {};
+  if (typeof window !== 'undefined' && !window._evalAttendanceInvalidationBound) {
+    window._evalAttendanceInvalidationBound = true;
+    window.addEventListener('attendance-updated', (evt) => {
+      const mk = String(evt?.detail?.month || '').slice(0, 7);
+      if (mk && evalState.attendanceMonthlyCache && evalState.attendanceMonthlyCache[mk]) {
+        delete evalState.attendanceMonthlyCache[mk];
+      } else {
+        evalState.attendanceMonthlyCache = {};
+      }
+      evalState.attendanceLoadState = { 1: 'idle', 2: 'idle', 3: 'idle' };
+    });
+  }
   async function ensureAttendanceForTrimester(trimester = evalState.trimester, force = false) {
     const t = Number(trimester) || 1;
-    const months = getTrimesterMonthKeys(t).filter(m=>m>='2026-08'&&m<='2027-07');
+    const gsScope = (typeof state !== 'undefined' && state) ? state : (window.state || {});
+    const cycleStartYm = String(gsScope?.config?.cycleStart || gsScope?.attendance?.config?.cycleStart || '2026-08-01').slice(0, 7);
+    const cycleEndYm = String(gsScope?.config?.cycleEnd || gsScope?.attendance?.config?.cycleEnd || '2027-07-31').slice(0, 7);
+    const months = getTrimesterMonthKeys(t).filter(m => m >= cycleStartYm && m <= cycleEndYm);
     if (!months.length) {evalState.attendanceLoadState[t]='partial';return false;}
 
     const requestUser = getAuthenticatedUser();
@@ -2494,10 +2509,24 @@
       ((typeof API_URL === 'string' && API_URL.length > 10) || (typeof window.API_URL === 'string' && window.API_URL.length > 10))
     );
 
-    const gs = (typeof state !== 'undefined' && state) ? state : (window.state || {});
-    if (gs.attendanceMonthlyGrids && typeof gs.attendanceMonthlyGrids === 'object') {
+    const gs = gsScope;
+    if (!force && gs.attendanceMonthlyGrids && typeof gs.attendanceMonthlyGrids === 'object') {
       Object.entries(gs.attendanceMonthlyGrids).forEach(([mk, grid]) => {
         if (grid && typeof grid === 'object') evalState.attendanceMonthlyCache[mk] = grid;
+      });
+    }
+    if (!force && typeof window !== 'undefined' && window.PortafolioRamCache) {
+      months.forEach((mk) => {
+        if (evalState.attendanceMonthlyCache[mk]) return;
+        const fullHit = window.PortafolioRamCache.get('attendanceMonth', mk);
+        if (fullHit.hit && fullHit.value && fullHit.value.ok === true) {
+          evalState.attendanceMonthlyCache[mk] = fullHit.value;
+          return;
+        }
+        const roHit = window.PortafolioRamCache.get('attendanceMonthReadOnly', mk);
+        if (roHit.hit && roHit.value && roHit.value.ok === true) {
+          evalState.attendanceMonthlyCache[mk] = roHit.value;
+        }
       });
     }
 
@@ -2510,6 +2539,7 @@
     if(missingMonths.length && !canCallServer){evalState.attendanceLoadState[t]='partial';return false;}
     if (!missingMonths.length) {
       evalState.attendanceLoadState[t] = 'loaded';
+      window.CarpetaPerfCenter?.markVisitCacheHit?.('evaluaciones-trimestrales');
       return true;
     }
 
@@ -2524,48 +2554,53 @@
       try {
         let anyMonthFailed = false;
         let usedTrimesterEndpoint = false;
-        try {
-          // 14/12/2026 · Separar meses por grupo físico autorizado incluso al editar un límite.
-          // Se preserva el mes entero para compartirlo. El cálculo filtra por fechas exactas.
-          const groups=new Map();
-          for(const mk of missingMonths){
-            const key=mk<'2026-12'?1:mk<'2027-04'?2:3;
-            if(!groups.has(key))groups.set(key,[]);
-            groups.get(key).push(mk);
-          }
-          const trimResp={ok:true,months:{}};
-          for(const [key,keys] of groups){
-            const result=await window.server('getTrimesterAttendanceGrid',{trimester:key,months:keys});
-            if(getActiveSessionGeneration()!==requestGen)return false;
-            if(result?.ok!==true || !result.months)throw Error('Respuesta de asistencia incompleta');
-            for(const mk of keys)trimResp.months[mk]=result.months[mk];
-          }
-          if (getAuthenticatedUser() !== requestUser || getActiveSessionGeneration() !== requestGen) return false;
-          if (trimResp && trimResp.ok === true && trimResp.months && typeof trimResp.months === 'object') {
-            usedTrimesterEndpoint = true;
-            missingMonths.forEach((mk) => {
-              const mGrid = trimResp.months[mk];
-              if (mGrid && mGrid.ok === true && Array.isArray(mGrid.days) && mGrid.records && typeof mGrid.records === 'object') {
-                evalState.attendanceMonthlyCache[mk] = mGrid;
-              } else {
-                anyMonthFailed = true;
-              }
-            });
-          }
-        } catch (trimErr) {
-          const errMsg = String(trimErr?.message || trimErr || '');
-          const isUnsupportedAction = /acción.*no.*(reconocida|soportada|válida|disponible)|unknown action|unsupported action/i.test(errMsg);
-          if (!isUnsupportedAction) {
-            anyMonthFailed = true;
-            console.warn('[EvaluacionesTrimestrales] Error en getTrimesterAttendanceGrid (sin fallback):', errMsg);
-          } else {
-            console.warn('[EvaluacionesTrimestrales] Fallback a getMonthAttendanceGrid (v49):', errMsg);
-          }
-          if (isUnsupportedAction) {
-            // Solo activar fallback mensual ante ausencia confirmada de la ruta en v49
-            usedTrimesterEndpoint = false;
-          } else {
-            usedTrimesterEndpoint = true;
+        const knownUnsupportedTrim = Boolean(window.CarpetaSyncState?.isActionUnsupported?.('getTrimesterAttendanceGrid'));
+        if (!knownUnsupportedTrim) {
+          try {
+            // 14/12/2026 · Separar meses por grupo físico autorizado incluso al editar un límite.
+            // Se preserva el mes entero para compartirlo. El cálculo filtra por fechas exactas.
+            const groups=new Map();
+            for(const mk of missingMonths){
+              const mm = Number(String(mk).slice(5, 7));
+              const key = (mm >= 8 && mm <= 11) ? 1 : (mm === 12 || (mm >= 1 && mm <= 3)) ? 2 : 3;
+              if(!groups.has(key))groups.set(key,[]);
+              groups.get(key).push(mk);
+            }
+            const trimResp={ok:true,months:{}};
+            for(const [key,keys] of groups){
+              const result=await window.server('getTrimesterAttendanceGrid',{trimester:key,months:keys});
+              if(getActiveSessionGeneration()!==requestGen)return false;
+              if(result?.ok!==true || !result.months)throw Error('Respuesta de asistencia incompleta');
+              for(const mk of keys)trimResp.months[mk]=result.months[mk];
+            }
+            if (getAuthenticatedUser() !== requestUser || getActiveSessionGeneration() !== requestGen) return false;
+            if (trimResp && trimResp.ok === true && trimResp.months && typeof trimResp.months === 'object') {
+              usedTrimesterEndpoint = true;
+              missingMonths.forEach((mk) => {
+                const mGrid = trimResp.months[mk];
+                if (mGrid && mGrid.ok === true && Array.isArray(mGrid.days) && mGrid.records && typeof mGrid.records === 'object') {
+                  evalState.attendanceMonthlyCache[mk] = mGrid;
+                  window.PortafolioRamCache?.set?.('attendanceMonthReadOnly', mk, mGrid, { ttlMs: 180000 });
+                } else {
+                  anyMonthFailed = true;
+                }
+              });
+            }
+          } catch (trimErr) {
+            const errMsg = String(trimErr?.message || trimErr || '');
+            const isUnsupportedAction = /acción.*no.*(reconocida|soportada|válida|disponible|permitida)|unknown action|unsupported action/i.test(errMsg);
+            if (!isUnsupportedAction) {
+              anyMonthFailed = true;
+              console.warn('[EvaluacionesTrimestrales] Error en getTrimesterAttendanceGrid (sin fallback):', errMsg);
+            } else {
+              console.warn('[EvaluacionesTrimestrales] Fallback a getMonthAttendanceGrid (v49):', errMsg);
+            }
+            if (isUnsupportedAction) {
+              // Solo activar fallback mensual ante ausencia confirmada de la ruta en v49
+              usedTrimesterEndpoint = false;
+            } else {
+              usedTrimesterEndpoint = true;
+            }
           }
         }
 
@@ -2576,6 +2611,9 @@
               if (getAuthenticatedUser() !== requestUser || getActiveSessionGeneration() !== requestGen) return;
               if (resp && resp.ok === true && Array.isArray(resp.days) && resp.records && typeof resp.records === 'object') {
                 evalState.attendanceMonthlyCache[month] = resp;
+                gs.attendanceMonthlyGrids = gs.attendanceMonthlyGrids || {};
+                gs.attendanceMonthlyGrids[month] = resp;
+                window.PortafolioRamCache?.set?.('attendanceMonth', month, resp, { ttlMs: 180000 });
               } else {
                 anyMonthFailed = true;
               }
@@ -3065,6 +3103,8 @@
         window.carpetaPerf.recordCacheEvent('eval-bundle', true);
       }
       window.CarpetaPerfCenter?.countJ?.('cacheHits',1);
+      window.CarpetaPerfCenter?.markVisitCacheHit?.('evaluaciones-trimestrales');
+      evalState.sourcesState.bundle = 'loaded';
       const hitSeq = ++activeHydrationSequence;
       evalState.latestHydrationSeqByScope[scopeKey] = hitSeq;
       applyHydratedTrimesterBundle(cachedEntry.bundle, t, ciclo, grupo, scopeKey, requestUser, requestGen, hitSeq);

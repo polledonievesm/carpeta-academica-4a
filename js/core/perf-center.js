@@ -62,27 +62,49 @@
 
   // Catálogo estático del historial de versiones (0 RPC, 0 PII, 0 IDs privados).
   const VERSION_SNAPSHOT = Object.freeze({
-    webPublished: 'v3.37',
-    publishedCommit: 'main (Etapa G · 31/12/2026)',
-    publishedSw: 'carpeta-academica-v3.37',
+    webPublished: 'v3.38',
+    publishedCommit: 'main (Etapa J · 01/01/2027)',
+    publishedSw: 'carpeta-academica-v3.38',
     appsScriptLastDocumented: 'v51 (última documentada: 30/12/2026)',
     appsScriptConfirmNote: 'Versión activa en el servidor pendiente de confirmar manualmente en el editor de Apps Script.',
-    recoverableStable: 'v3.36 (commit 9e1e284) · respaldo previo v3.35 (commit d931fa9)',
-    recoverableShort: 'v3.36',
-    recoverableMeta: 'Commit 9e1e284 · previa v3.35 (d931fa9)',
-    lastAuditDate: '31/12/2026'
+    recoverableStable: 'v3.37 (commit 9cfa0a1) · previa v3.36 (commit 9e1e284)',
+    recoverableShort: 'v3.37',
+    recoverableMeta: 'Commit 9cfa0a1 · previa v3.36 (9e1e284)',
+    lastAuditDate: '01/01/2027'
   });
 
   const VERSION_HISTORY_ENTRIES = Object.freeze([
     {
-      version: 'v3.37',
+      version: 'v3.38',
       channel: 'Versión vigente publicada en main',
       badgeTone: 'published',
+      date: '01/01/2027',
+      commit: 'main (Etapa J · Optimización real de rendimiento)',
+      sw: 'carpeta-academica-v3.38',
+      gas: 'Sin cambios en producción (optimizaciones locales de AttendanceMonthly.gs, Grades.gs y Database.gs preparadas y verificadas, despliegue pendiente de autorización)',
+      validation: 'Verificada localmente (9/9 suites Node + CDP multidispositivo 19/19) y publicada vía GitHub Actions con lista blanca',
+      modules: 'Arranque (P1), Asistencia diaria y mensual (P2), Evaluaciones trimestrales (P3), Calificaciones (P4), Control de pagos (P5), Directorio/Expediente (P6) y Portal Familiar (P7)',
+      improvements: [
+        'Motor centralizado de caché temporal exclusivamente en RAM (PortafolioRamCache) aislado por generación de sesión, rol, usuario, ciclo y grupo (0 PII en localStorage/sessionStorage).',
+        'Renderizado diferido bajo demanda de vistas inactivas en arranque (PortafolioLazyViews) y diferimiento de la sonda opcional de logotipo tras el primer pintado.',
+        'Reutilización instantánea (0 RPC) en reingresos a fechas/meses de Pase de lista, compartición de cuadrículas mensuales con Evaluaciones trimestrales y retiro de getInitialData redundante en Evaluaciones.',
+        'Eliminación de revalidaciones incondicionales redundantes en Calificaciones (getQuarterlyGradeReport) y Control de pagos (getPaymentEventDetail) dentro de TTL vigente, con invalidación atómica ante escrituras confirmadas.',
+        'Caché compartida de Directorio entre Directorio, Accesos Familiares y Expediente, y deduplicación + guardia de generación en familyServer() y evaluaciones del Portal Familiar.'
+      ],
+      fixes: [
+        'Restauración correcta de la identidad dinámica del docente (#topbarIdentityMeta) en la barra superior al salir de Pase de lista.',
+        'Descarte automático de respuestas tardías iniciadas antes de una escritura o cambio de sesión (protección por época).'
+      ]
+    },
+    {
+      version: 'v3.37',
+      channel: 'Última versión estable recuperable',
+      badgeTone: 'recoverable',
       date: '31/12/2026',
-      commit: 'main (Etapa G · Portafolio Docente)',
+      commit: '9cfa0a1 (lista blanca) · a42be69 (inicial)',
       sw: 'carpeta-academica-v3.37',
       gas: 'Sin cambios en producción (pendiente confirmar versión activa; compatible con servidor actual y con REG-018)',
-      validation: 'Verificada localmente (11/11 suites Node + CDP 16/16) y publicada en GitHub Pages (verificación física docente pendiente)',
+      validation: 'Publicada en GitHub Pages vía GitHub Actions con lista blanca exclusiva (56 archivos web verificados)',
       modules: 'Identidad Portafolio Docente, concurrencia REG-019, respaldos aislados v3, Sistema y mantenimiento por visita, menú de usuario, carga diferida PDF/OCR',
       improvements: [
         'Identidad pública Portafolio Docente y nombre visible local opcional (docenteVisible) sin alterar el nombre oficial.',
@@ -99,7 +121,7 @@
     },
     {
       version: 'v3.36',
-      channel: 'Última versión estable recuperable',
+      channel: 'Versión estable anterior recuperable',
       badgeTone: 'recoverable',
       date: '30/12/2026',
       commit: '9e1e284',

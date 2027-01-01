@@ -1007,11 +1007,16 @@ function renderStudentRecordIncidenciasTab(student, token) {
 function renderStudentRecordFamilyTab(student, token) {
   if (token && token !== _studentRecordLoadToken) return;
 
-  // Si el directorio no está cargado en memoria, solicitarlo automáticamente
-  if (!state.directory && typeof server === 'function') {
-    server('getDirectoryAdminData').then(data => {
-      state.directory = data;
-      state.directoryLoadedAt = Date.now();
+  // Si el directorio no está cargado en memoria, reutilizar la consulta compartida deduplicada (Etapa J P6)
+  if (!state.directory && (typeof window.fetchDirectoryAdminDataShared === 'function' || typeof server === 'function')) {
+    const dirPromise = (typeof window.fetchDirectoryAdminDataShared === 'function')
+      ? window.fetchDirectoryAdminDataShared({ force: false })
+      : server('getDirectoryAdminData').then(data => {
+          state.directory = data;
+          state.directoryLoadedAt = Date.now();
+          return data;
+        });
+    dirPromise.then(() => {
       if (_currentStudentRecordId === student.id) {
         renderStudentRecordFamilyTab(student, _studentRecordLoadToken);
         updateStudentRecordHeaderTutor(student);
