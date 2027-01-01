@@ -1,0 +1,55 @@
+name: Publicación exclusiva de Portafolio Docente (Lista Blanca)
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build_and_verify:
+    name: Verificar seguridad y construir artefacto web exclusivo
+    runs-on: ubuntu-latest
+    steps:
+      - name: Descargar rama main
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Auto-prueba del validador preventivo
+        run: node .github/scripts/verify-and-build-pages.cjs --self-test
+
+      - name: Auditar repositorio y empaquetar solo lista blanca web
+        run: node .github/scripts/verify-and-build-pages.cjs --out _site
+
+      - name: Configurar GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Subir artefacto web verificado (_site)
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    name: Desplegar en GitHub Pages
+    needs: build_and_verify
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Publicar artefacto en GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
